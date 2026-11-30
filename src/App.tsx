@@ -106,8 +106,95 @@ import {
   Sparkles,
   Maximize2,
   Minimize2,
-  Globe
+  Globe,
+  AlertTriangle,
+  RotateCcw
 } from 'lucide-react';
+
+interface ViewErrorBoundaryProps {
+  children: React.ReactNode;
+  onResetPresensiCache?: () => void;
+  onBackToDashboard?: () => void;
+}
+
+interface ViewErrorBoundaryState {
+  hasError: boolean;
+  errorMessage: string;
+}
+
+class ViewErrorBoundary extends React.Component<
+  ViewErrorBoundaryProps,
+  ViewErrorBoundaryState
+> {
+  constructor(props: ViewErrorBoundaryProps) {
+    super(props);
+    this.state = { hasError: false, errorMessage: '' };
+  }
+
+  static getDerivedStateFromError(error: Error): ViewErrorBoundaryState {
+    return {
+      hasError: true,
+      errorMessage: error?.message || 'Terjadi kesalahan saat menampilkan halaman.'
+    };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="bg-white rounded-2xl border border-rose-200 shadow-sm p-6 max-w-2xl mx-auto my-8 space-y-4">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                Gagal Memuat Tampilan Menu
+              </h2>
+              <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                Terjadi ketidaksesuaian data lokal saat membuka halaman ini ({this.state.errorMessage}). Anda dapat mencoba memuat ulang atau memulihkan cache tampilan di bawah.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => this.setState({ hasError: false, errorMessage: '' })}
+              className="px-3.5 py-2 text-xs font-bold bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg flex items-center gap-1.5 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Coba Muat Ulang</span>
+            </button>
+            {this.props.onResetPresensiCache && (
+              <button
+                type="button"
+                onClick={() => {
+                  this.props.onResetPresensiCache?.();
+                  this.setState({ hasError: false, errorMessage: '' });
+                }}
+                className="px-3.5 py-2 text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg cursor-pointer"
+              >
+                Pulihkan Cache Presensi &amp; Muat Ulang
+              </button>
+            )}
+            {this.props.onBackToDashboard && (
+              <button
+                type="button"
+                onClick={() => {
+                  this.props.onBackToDashboard?.();
+                  this.setState({ hasError: false, errorMessage: '' });
+                }}
+                className="px-3.5 py-2 text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-lg cursor-pointer"
+              >
+                Kembali ke Beranda
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export default function App() {
   // Navigation State
@@ -706,6 +793,17 @@ export default function App() {
         {/* Content Area */}
         <main className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8 transition-all duration-300 print:overflow-visible print:p-0 print:bg-white">
           <div className="max-w-7xl mx-auto print:max-w-none print:w-full print:m-0">
+            <ViewErrorBoundary
+              key={currentTab}
+              onBackToDashboard={() => setCurrentTab('dashboard')}
+              onResetPresensiCache={() => {
+                try {
+                  localStorage.removeItem('sip_tu_presensi_config_v1');
+                  localStorage.removeItem('sip_tu_presensi_map_v1');
+                  localStorage.removeItem('sip_tu_presensi_employees_v1');
+                } catch {}
+              }}
+            >
             {/* View 1: Dashboard Overview */}
             {currentTab === 'dashboard' && (
               <DashboardOverview
@@ -1021,6 +1119,7 @@ export default function App() {
                 currentUser={currentUser}
               />
             )}
+            </ViewErrorBoundary>
           </div>
         </main>
       </div>

@@ -90,39 +90,49 @@ export const PresensiMonthlyRepoModal: React.FC<PresensiMonthlyRepoModalProps> =
   const [archiveLabelInput, setArchiveLabelInput] = useState('');
   const [showArchiveBar, setShowArchiveBar] = useState(false);
 
+  const safeRepoList = useMemo(
+    () =>
+      (Array.isArray(repoList) ? repoList : []).filter(
+        (x): x is PresensiMonthlyRepoItem => Boolean(x && typeof x === 'object' && x.id)
+      ),
+    [repoList]
+  );
+
   const availableYears = useMemo(() => {
     const s = new Set<number>([selectedYear, 2025, 2026, 2027]);
-    repoList.forEach(item => s.add(item.year));
+    safeRepoList.forEach(item => {
+      if (typeof item.year === 'number') s.add(item.year);
+    });
     return Array.from(s).sort((a, b) => b - a);
-  }, [repoList, selectedYear]);
+  }, [safeRepoList, selectedYear]);
 
   const filteredList = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return repoList.filter(item => {
+    return safeRepoList.filter(item => {
       if (yearFilter !== 'ALL' && item.year !== Number(yearFilter)) return false;
       if (!q) return true;
-      const bulanName = (NAMA_BULAN_ID[item.month - 1] || '').toLowerCase();
+      const bulanName = (NAMA_BULAN_ID[(item.month || 1) - 1] || '').toLowerCase();
       return (
-        item.label.toLowerCase().includes(q) ||
+        (item.label || '').toLowerCase().includes(q) ||
         bulanName.includes(q) ||
-        String(item.year).includes(q) ||
+        String(item.year || '').includes(q) ||
         (item.fileName || '').toLowerCase().includes(q) ||
         (item.catatan || '').toLowerCase().includes(q)
       );
     });
-  }, [repoList, searchQuery, yearFilter]);
+  }, [safeRepoList, searchQuery, yearFilter]);
 
   const statsSummary = useMemo(() => {
-    const uniqueMonths = new Set(repoList.map(r => `${r.year}-${r.month}`)).size;
-    const rawExcelCount = repoList.filter(r => r.hasRawExcelFile).length;
-    const yearCountForSelected = repoList.filter(r => r.year === selectedYear).length;
+    const uniqueMonths = new Set(safeRepoList.map(r => `${r.year}-${r.month}`)).size;
+    const rawExcelCount = safeRepoList.filter(r => r.hasRawExcelFile).length;
+    const yearCountForSelected = safeRepoList.filter(r => r.year === selectedYear).length;
     return {
-      totalArchives: repoList.length,
+      totalArchives: safeRepoList.length,
       uniqueMonths,
       rawExcelCount,
       yearCountForSelected
     };
-  }, [repoList, selectedYear]);
+  }, [safeRepoList, selectedYear]);
 
   if (!isOpen) return null;
 
@@ -639,10 +649,10 @@ export const PresensiMonthlyRepoModal: React.FC<PresensiMonthlyRepoModalProps> =
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100 tabular-nums">
-                            {item.employees.slice(0, 30).map((emp, idx) => {
+                            {(Array.isArray(item.employees) ? item.employees : []).slice(0, 30).map((emp, idx) => {
                               const sum = calculateEmployeeMonthlySummary(
                                 emp,
-                                item.monthAttendanceMap[emp.id],
+                                item.monthAttendanceMap?.[emp.id],
                                 config,
                                 item.year,
                                 item.month

@@ -42,6 +42,14 @@ const openRepoDatabase = (): Promise<IDBDatabase | null> => {
     return Promise.resolve(null);
   }
   return new Promise(resolve => {
+    let settled = false;
+    const done = (val: IDBDatabase | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(val);
+    };
+    const timer = window.setTimeout(() => done(null), 2500);
     try {
       const req = window.indexedDB.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = () => {
@@ -56,10 +64,11 @@ const openRepoDatabase = (): Promise<IDBDatabase | null> => {
           db.createObjectStore(STORE_ACTIVE_STATE, { keyPath: 'key' });
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
+      req.onsuccess = () => done(req.result);
+      req.onerror = () => done(null);
+      req.onblocked = () => done(null);
     } catch {
-      resolve(null);
+      done(null);
     }
   });
 };
@@ -83,13 +92,17 @@ export const loadPresensiActiveStateFromIdb = async (): Promise<{
       req.onsuccess = () => {
         const rec = req.result as ActivePresensiIdbState | undefined;
         db.close();
-        if (!rec || !Array.isArray(rec.employees)) {
+        if (!rec || typeof rec !== 'object' || !Array.isArray(rec.employees)) {
           resolve(null);
           return;
         }
+        const safeMap =
+          rec.attendanceMap && typeof rec.attendanceMap === 'object' && !Array.isArray(rec.attendanceMap)
+            ? rec.attendanceMap
+            : {};
         resolve({
-          employees: rec.employees,
-          attendanceMap: rec.attendanceMap || {},
+          employees: deduplicatePresensiEmployees(rec.employees, true).employees,
+          attendanceMap: safeMap,
           updatedAt: rec.updatedAt || ''
         });
       };
@@ -285,10 +298,16 @@ export const buildPresensiMonthlyRepoItem = (params: {
 const sanitizeRepoItemDuplicates = (
   item: PresensiMonthlyRepoItem
 ): PresensiMonthlyRepoItem => {
-  const deduped = deduplicatePresensiEmployees(item.employees || [], true);
-  if (deduped.removedCount === 0) return item;
+  const safeEmployees = Array.isArray(item.employees) ? item.employees : [];
+  const safeAttendanceMap =
+    item.monthAttendanceMap &&
+    typeof item.monthAttendanceMap === 'object' &&
+    !Array.isArray(item.monthAttendanceMap)
+      ? item.monthAttendanceMap
+      : {};
+  const deduped = deduplicatePresensiEmployees(safeEmployees, true);
   const remappedMap = remapAttendanceMapByEmployeeAliases(
-    item.monthAttendanceMap || {},
+    safeAttendanceMap,
     deduped.idAliasMap
   );
   return {
@@ -302,7 +321,9 @@ const sanitizeRepoItemDuplicates = (
 };
 
 export const loadPresensiMonthlyRepo = async (): Promise<PresensiMonthlyRepoItem[]> => {
-  const lsList = getStoredPresensiMonthlyRepo().map(sanitizeRepoItemDuplicates);
+  const lsList = getStoredPresensiMonthlyRepo()
+    .filter((x): x is PresensiMonthlyRepoItem => Boolean(x && typeof x === 'object' && x.id))
+    .map(sanitizeRepoItemDuplicates);
   const db = await openRepoDatabase();
   if (!db) {
     return sortRepoList(lsList);
@@ -315,7 +336,9 @@ export const loadPresensiMonthlyRepo = async (): Promise<PresensiMonthlyRepoItem
       const req = store.getAll();
       req.onsuccess = () => {
         const idbList: PresensiMonthlyRepoItem[] = Array.isArray(req.result)
-          ? req.result.map(sanitizeRepoItemDuplicates)
+          ? req.result
+              .filter((x): x is PresensiMonthlyRepoItem => Boolean(x && typeof x === 'object' && x.id))
+              .map(sanitizeRepoItemDuplicates)
           : [];
         const byId = new Map<string, PresensiMonthlyRepoItem>();
         lsList.forEach(item => {

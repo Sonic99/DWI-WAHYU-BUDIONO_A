@@ -142,6 +142,32 @@ export const STATUS_PRESENSI_META: Record<
   }
 };
 
+export const normalizePresensiStatus = (rawStatus: unknown): PresensiStatusType => {
+  if (typeof rawStatus === 'string') {
+    const trimmed = rawStatus.trim().toUpperCase();
+    if (trimmed in STATUS_PRESENSI_META) {
+      return trimmed as PresensiStatusType;
+    }
+    if (trimmed === 'V' || trimmed === 'Y' || trimmed === 'H') return 'HADIR';
+    if (trimmed === 'T' || trimmed === 'TELAT') return 'TERLAMBAT';
+    if (trimmed === 'S') return 'SAKIT';
+    if (trimmed === 'I') return 'IZIN';
+    if (trimmed === 'C' || trimmed === 'CT') return 'CUTI';
+    if (trimmed === 'A' || trimmed === 'X' || trimmed === 'TK' || trimmed === 'ALPHA') return 'ALPA';
+    if (trimmed === 'L') return 'LIBUR';
+    if (trimmed === 'DL' || trimmed === 'DLDK' || trimmed === 'DLLK') return 'DL_PENUH';
+    if (trimmed === 'DLM') return 'DL_MASUK';
+    if (trimmed === 'DLP') return 'DL_PULANG';
+    if (trimmed === 'LA' || trimmed === 'TAD' || trimmed === 'TAP') return 'LUPA_ABSEN';
+  }
+  return 'HADIR';
+};
+
+export const resolvePresensiStatusMeta = (rawStatus: unknown) => {
+  const normalized = normalizePresensiStatus(rawStatus);
+  return STATUS_PRESENSI_META[normalized] || STATUS_PRESENSI_META.HADIR;
+};
+
 export const DEFAULT_HOLIDAYS_2026: PresensiHolidayItem[] = [
   { id: 'hol-2026-01', date: '2026-01-01', name: 'Tahun Baru 2026 Masehi', type: 'NASIONAL' },
   { id: 'hol-2026-02', date: '2026-01-16', name: 'Isra Mikraj Nabi Muhammad SAW', type: 'NASIONAL' },
@@ -350,8 +376,22 @@ export const deduplicatePresensiEmployees = (
     };
   };
 
-  for (const item of list || []) {
-    if (!item || !item.nama?.trim()) continue;
+  for (const rawItem of Array.isArray(list) ? list : []) {
+    if (!rawItem || typeof rawItem !== 'object') continue;
+    const namaStr = String(rawItem.nama ?? '').trim();
+    if (!namaStr) continue;
+    const item: PresensiEmployeeItem = {
+      ...rawItem,
+      id: String(rawItem.id || `pres-emp-${result.length + 1}`),
+      nama: namaStr,
+      nip: String(rawItem.nip ?? '-').trim() || '-',
+      jabatan: String(rawItem.jabatan ?? '').trim() || 'Pegawai',
+      kategori: rawItem.kategori === 'Karyawan / Tendik' ? 'Karyawan / Tendik' : 'Guru',
+      statusKepegawaian: rawItem.statusKepegawaian || 'PNS',
+      pangkatGolongan: String(rawItem.pangkatGolongan ?? '-').trim() || '-',
+      jamKerja: String(rawItem.jamKerja ?? '5 HK (06:45 - 15:15)'),
+      tppNominal: Number.isFinite(Number(rawItem.tppNominal)) ? Number(rawItem.tppNominal) : 0
+    };
     const idKey = item.id ? `id::${item.id.trim()}` : '';
     const nipKey = normalizeEmployeeNipKey(item.nip)
       ? `nip::${normalizeEmployeeNipKey(item.nip)}`
@@ -759,7 +799,12 @@ export const calculateEmployeeMonthlySummary = (
   month1To12: number
 ): EmployeeMonthlyPresensiSummary => {
   const days = getDaysInMonth(year, month1To12);
-  const holidaySet = new Set((config.holidays || []).map(h => h.date));
+  const holidaySet = new Set(
+    (Array.isArray(config?.holidays) ? config.holidays : [])
+      .filter(h => h && typeof h.date === 'string')
+      .map(h => h.date)
+  );
+  const safeRecords = empRecords && typeof empRecords === 'object' ? empRecords : undefined;
 
   let hariKerjaEfektif = 0;
   let hadirTepat = 0;
@@ -780,23 +825,24 @@ export const calculateEmployeeMonthlySummary = (
     const dow = getDayOfWeekFromIso(dateStr);
     const isWeekend = dow === 0 || dow === 6;
     const isHol = holidaySet.has(dateStr);
-    const rec = empRecords?.[dateStr];
+    const rawRec = safeRecords?.[dateStr];
+    const rec = rawRec && typeof rawRec === 'object' ? rawRec : undefined;
+    const st = rec ? normalizePresensiStatus(rec.status) : undefined;
 
-    if (rec?.status === 'LIBUR' || ((isWeekend || isHol) && !rec)) {
+    if (st === 'LIBUR' || ((isWeekend || isHol) && !rec)) {
       libur++;
       continue;
     }
 
     hariKerjaEfektif++;
-    if (!rec) {
+    if (!rec || !st) {
       // Hari kerja belum memiliki data presensi — tidak diisi status Hadir dummy
       continue;
     }
-    const st = rec.status;
     if (st === 'HADIR') hadirTepat++;
     else if (st === 'TERLAMBAT') {
       terlambatHari++;
-      totalMenitTerlambat += rec.menitTerlambat || 0;
+      totalMenitTerlambat += Number(rec.menitTerlambat) || 0;
     } else if (st === 'SAKIT') sakit++;
     else if (st === 'IZIN') izin++;
     else if (st === 'CUTI') cuti++;
@@ -804,9 +850,9 @@ export const calculateEmployeeMonthlySummary = (
     else if (st === 'DL_PENUH' || st === 'DL_MASUK' || st === 'DL_PULANG') dinasLuar++;
     else if (st === 'LUPA_ABSEN') lupaAbsen++;
 
-    if (rec.menitPulangAwal && rec.menitPulangAwal > 0) {
+    if (rec.menitPulangAwal && Number(rec.menitPulangAwal) > 0) {
       pulangAwalHari++;
-      totalMenitPulangAwal += rec.menitPulangAwal;
+      totalMenitPulangAwal += Number(rec.menitPulangAwal);
     }
   }
 
@@ -816,11 +862,15 @@ export const calculateEmployeeMonthlySummary = (
 
   const totalMenitPelanggaran = totalMenitTerlambat + totalMenitPulangAwal;
   const rawPotongan =
-    totalMenitPelanggaran * (config.potonganTppPerMenitPersen || 0.05) +
-    alpa * (config.potonganAlpaPersen || 3);
-  const potonganPersen = Math.min(100, Math.round(rawPotongan * 100) / 100);
-  const potonganNominalRp = Math.round(((employee.tppNominal || 0) * potonganPersen) / 100);
-  const uangMakanRp = (hadirTepat + terlambatHari + dinasLuar) * (config.tarifMakanHarian || 37000);
+    totalMenitPelanggaran * (Number(config?.potonganTppPerMenitPersen) || 0.05) +
+    alpa * (Number(config?.potonganAlpaPersen) || 3);
+  const potonganPersen = Number.isFinite(rawPotongan)
+    ? Math.min(100, Math.round(rawPotongan * 100) / 100)
+    : 0;
+  const tppNominal = Number.isFinite(Number(employee?.tppNominal)) ? Number(employee.tppNominal) : 0;
+  const potonganNominalRp = Math.round((tppNominal * potonganPersen) / 100);
+  const uangMakanRp =
+    (hadirTepat + terlambatHari + dinasLuar) * (Number(config?.tarifMakanHarian) || 37000);
 
   return {
     employee,

@@ -169,8 +169,21 @@ export const PresensiMonthlyTrendChart: React.FC<PresensiMonthlyTrendChartProps>
 }) => {
   const [viewMode, setViewMode] = useState<ChartViewMode>('trend');
 
+  const safeEmployees = useMemo(
+    () =>
+      (Array.isArray(employees) ? employees : []).filter(
+        (e): e is PresensiEmployeeItem => Boolean(e && typeof e === 'object' && e.id)
+      ),
+    [employees]
+  );
+
+  const safeAttendanceMap =
+    attendanceMap && typeof attendanceMap === 'object' && !Array.isArray(attendanceMap)
+      ? attendanceMap
+      : {};
+
   const monthlySeries: MonthlyTrendDatum[] = useMemo(() => {
-    if (employees.length === 0) {
+    if (safeEmployees.length === 0) {
       return BULAN_SINGKAT.map((b, idx) => ({
         month: idx + 1,
         bulanSingkat: b,
@@ -188,8 +201,8 @@ export const PresensiMonthlyTrendChart: React.FC<PresensiMonthlyTrendChartProps>
       }));
     }
 
-    const guruEmps = employees.filter(e => e.kategori === 'Guru');
-    const tendikEmps = employees.filter(e => e.kategori !== 'Guru');
+    const guruEmps = safeEmployees.filter(e => e.kategori === 'Guru');
+    const tendikEmps = safeEmployees.filter(e => e.kategori !== 'Guru');
 
     return BULAN_SINGKAT.map((bShort, idx) => {
       const m = idx + 1;
@@ -197,9 +210,9 @@ export const PresensiMonthlyTrendChart: React.FC<PresensiMonthlyTrendChartProps>
 
       // Check if attendanceMap already contains entries for this month
       let hasRecorded = false;
-      for (const emp of employees) {
-        const recs = attendanceMap[emp.id];
-        if (recs && Object.keys(recs).some(k => k.startsWith(prefix))) {
+      for (const emp of safeEmployees) {
+        const recs = safeAttendanceMap[emp.id];
+        if (recs && typeof recs === 'object' && Object.keys(recs).some(k => k.startsWith(prefix))) {
           hasRecorded = true;
           break;
         }
@@ -224,10 +237,10 @@ export const PresensiMonthlyTrendChart: React.FC<PresensiMonthlyTrendChartProps>
       }
 
       const guruSums = guruEmps.map(emp =>
-        calculateEmployeeMonthlySummary(emp, attendanceMap[emp.id], config, selectedYear, m)
+        calculateEmployeeMonthlySummary(emp, safeAttendanceMap[emp.id], config, selectedYear, m)
       );
       const tendikSums = tendikEmps.map(emp =>
-        calculateEmployeeMonthlySummary(emp, attendanceMap[emp.id], config, selectedYear, m)
+        calculateEmployeeMonthlySummary(emp, safeAttendanceMap[emp.id], config, selectedYear, m)
       );
       const allSums = [...guruSums, ...tendikSums];
 

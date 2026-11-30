@@ -129,6 +129,7 @@ export const getStoredPrintTypography = (
     const raw = localStorage.getItem(storageKey);
     if (!raw) return base;
     const parsed = JSON.parse(raw) as Partial<PrintTypographySettings>;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return base;
     return {
       fontFamily: PRINT_FONT_OPTIONS.some(f => f.id === parsed.fontFamily)
         ? (parsed.fontFamily as PrintFontKey)

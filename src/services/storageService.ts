@@ -84,6 +84,7 @@ import {
   buildEmployeesFromGtkMaster,
   deduplicatePresensiEmployees,
   normalizePresensiAtasanJabatan,
+  normalizePresensiStatus,
   purgeSeededDummyAttendanceRecords,
   remapAttendanceMapByEmployeeAliases,
   sanitizeHolidaysInAttendanceMap
@@ -1098,24 +1099,61 @@ export const exportBeritaAcaraUjianExcel = (records: BeritaAcaraUjianRecord[]): 
 };
 
 // ================= PRESENSI KEHADIRAN GURU & KARYAWAN (E-PRESENSI BKD) =================
+const safeLocalStorageSet = (key: string, value: string): void => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // ignore quota/private mode errors
+  }
+};
+
 export const getStoredPresensiConfig = (): PresensiConfig => {
   const profile = getStoredSchoolProfile();
   const base = buildDefaultPresensiConfig(profile);
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.PRESENSI_CONFIG);
     if (!raw) return base;
-    const parsed = JSON.parse(raw) as Partial<PresensiConfig>;
+    const parsed = JSON.parse(raw) as Partial<PresensiConfig> | null;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return base;
+    }
+    const cleanHolidays = Array.isArray(parsed.holidays)
+      ? parsed.holidays.filter(
+          h => Boolean(h && typeof h === 'object' && typeof h.date === 'string' && h.date.trim())
+        )
+      : [];
     return {
       ...base,
       ...parsed,
+      namaInstansi: typeof parsed.namaInstansi === 'string' && parsed.namaInstansi ? parsed.namaInstansi : base.namaInstansi,
+      namaSubUnit: typeof parsed.namaSubUnit === 'string' && parsed.namaSubUnit ? parsed.namaSubUnit : base.namaSubUnit,
+      kodeUnitKerja: typeof parsed.kodeUnitKerja === 'string' && parsed.kodeUnitKerja ? parsed.kodeUnitKerja : base.kodeUnitKerja,
+      zonaWaktu: typeof parsed.zonaWaktu === 'string' && parsed.zonaWaktu ? parsed.zonaWaktu : base.zonaWaktu,
+      defaultJamMasuk: typeof parsed.defaultJamMasuk === 'string' && parsed.defaultJamMasuk ? parsed.defaultJamMasuk : base.defaultJamMasuk,
+      defaultJamPulang: typeof parsed.defaultJamPulang === 'string' && parsed.defaultJamPulang ? parsed.defaultJamPulang : base.defaultJamPulang,
+      defaultJamPulangJumat: typeof parsed.defaultJamPulangJumat === 'string' && parsed.defaultJamPulangJumat ? parsed.defaultJamPulangJumat : base.defaultJamPulangJumat,
+      toleransiKeterlambatanMenit: Number.isFinite(Number(parsed.toleransiKeterlambatanMenit))
+        ? Number(parsed.toleransiKeterlambatanMenit)
+        : base.toleransiKeterlambatanMenit,
+      potonganTppPerMenitPersen: Number.isFinite(Number(parsed.potonganTppPerMenitPersen))
+        ? Number(parsed.potonganTppPerMenitPersen)
+        : base.potonganTppPerMenitPersen,
+      potonganAlpaPersen: Number.isFinite(Number(parsed.potonganAlpaPersen))
+        ? Number(parsed.potonganAlpaPersen)
+        : base.potonganAlpaPersen,
+      tarifMakanHarian: Number.isFinite(Number(parsed.tarifMakanHarian))
+        ? Number(parsed.tarifMakanHarian)
+        : base.tarifMakanHarian,
+      kotaTandaTangan: typeof parsed.kotaTandaTangan === 'string' && parsed.kotaTandaTangan ? parsed.kotaTandaTangan : base.kotaTandaTangan,
+      ttdAtasanNama: typeof parsed.ttdAtasanNama === 'string' && parsed.ttdAtasanNama ? parsed.ttdAtasanNama : base.ttdAtasanNama,
+      ttdAtasanNip: typeof parsed.ttdAtasanNip === 'string' && parsed.ttdAtasanNip ? parsed.ttdAtasanNip : base.ttdAtasanNip,
+      ttdOperatorNama: typeof parsed.ttdOperatorNama === 'string' && parsed.ttdOperatorNama ? parsed.ttdOperatorNama : base.ttdOperatorNama,
+      ttdOperatorNip: typeof parsed.ttdOperatorNip === 'string' && parsed.ttdOperatorNip ? parsed.ttdOperatorNip : base.ttdOperatorNip,
       ttdAtasanJabatan: normalizePresensiAtasanJabatan(
-        parsed.ttdAtasanJabatan,
+        typeof parsed.ttdAtasanJabatan === 'string' ? parsed.ttdAtasanJabatan : undefined,
         profile.namaSekolah
       ),
-      holidays:
-        Array.isArray(parsed.holidays) && parsed.holidays.length > 0
-          ? parsed.holidays
-          : base.holidays
+      holidays: cleanHolidays.length > 0 ? cleanHolidays : base.holidays
     };
   } catch {
     return base;
@@ -1126,12 +1164,13 @@ export const saveStoredPresensiConfig = (cfg: PresensiConfig): void => {
   const profile = getStoredSchoolProfile();
   const normalizedCfg: PresensiConfig = {
     ...cfg,
+    holidays: Array.isArray(cfg.holidays) ? cfg.holidays : [],
     ttdAtasanJabatan: normalizePresensiAtasanJabatan(
       cfg.ttdAtasanJabatan,
       profile.namaSekolah
     )
   };
-  localStorage.setItem(STORAGE_KEYS.PRESENSI_CONFIG, JSON.stringify(normalizedCfg));
+  safeLocalStorageSet(STORAGE_KEYS.PRESENSI_CONFIG, JSON.stringify(normalizedCfg));
 };
 
 export const getStoredPresensiEmployees = (): PresensiEmployeeItem[] => {
@@ -1146,9 +1185,11 @@ export const getStoredPresensiEmployees = (): PresensiEmployeeItem[] => {
     if (Array.isArray(parsed) && parsed.length > 0) {
       const deduped = deduplicatePresensiEmployees(parsed);
       if (deduped.removedCount > 0) {
-        localStorage.setItem(STORAGE_KEYS.PRESENSI_EMPLOYEES, JSON.stringify(deduped.employees));
+        safeLocalStorageSet(STORAGE_KEYS.PRESENSI_EMPLOYEES, JSON.stringify(deduped.employees));
       }
-      return deduped.employees;
+      if (deduped.employees.length > 0) {
+        return deduped.employees;
+      }
     }
     return buildEmployeesFromGtkMaster(guruList, tendikList);
   } catch {
@@ -1158,14 +1199,32 @@ export const getStoredPresensiEmployees = (): PresensiEmployeeItem[] => {
 
 export const saveStoredPresensiEmployees = (list: PresensiEmployeeItem[]): void => {
   const deduped = deduplicatePresensiEmployees(list);
-  try {
-    localStorage.setItem(STORAGE_KEYS.PRESENSI_EMPLOYEES, JSON.stringify(deduped.employees));
-  } catch {
-    // IndexedDB persists active employee list safely when localStorage is full
-  }
+  safeLocalStorageSet(STORAGE_KEYS.PRESENSI_EMPLOYEES, JSON.stringify(deduped.employees));
 };
 
 const PRESENSI_DUMMY_PURGE_FLAG = 'sip_tu_presensi_purged_dummy_v1';
+
+const sanitizeAttendanceMapStructure = (
+  rawMap: Record<string, Record<string, DailyPresensiRecord>>
+): Record<string, Record<string, DailyPresensiRecord>> => {
+  const clean: Record<string, Record<string, DailyPresensiRecord>> = {};
+  Object.entries(rawMap || {}).forEach(([empId, empRecs]) => {
+    if (!empId || !empRecs || typeof empRecs !== 'object' || Array.isArray(empRecs)) return;
+    const cleanRecs: Record<string, DailyPresensiRecord> = {};
+    Object.entries(empRecs).forEach(([dStr, rec]) => {
+      if (!dStr || !rec || typeof rec !== 'object' || Array.isArray(rec)) return;
+      cleanRecs[dStr] = {
+        ...rec,
+        date: typeof rec.date === 'string' && rec.date ? rec.date : dStr,
+        status: normalizePresensiStatus(rec.status)
+      };
+    });
+    if (Object.keys(cleanRecs).length > 0) {
+      clean[empId] = cleanRecs;
+    }
+  });
+  return clean;
+};
 
 export const getStoredPresensiMap = (
   _year = 2026,
@@ -1192,20 +1251,23 @@ export const getStoredPresensiMap = (
     if (!raw) {
       return {};
     }
-    let parsed = JSON.parse(raw) as Record<string, Record<string, DailyPresensiRecord>>;
-    if (!parsed || typeof parsed !== 'object') return {};
+    const rawParsed = JSON.parse(raw);
+    if (!rawParsed || typeof rawParsed !== 'object' || Array.isArray(rawParsed)) return {};
+    let parsed = sanitizeAttendanceMapStructure(
+      rawParsed as Record<string, Record<string, DailyPresensiRecord>>
+    );
 
     // Remap any attendance entries belonging to duplicate employee IDs into canonical ID
     if (Object.keys(dedupedInfo.idAliasMap).length > 0) {
       parsed = remapAttendanceMapByEmployeeAliases(parsed, dedupedInfo.idAliasMap);
-      localStorage.setItem(STORAGE_KEYS.PRESENSI_MAP, JSON.stringify(parsed));
+      safeLocalStorageSet(STORAGE_KEYS.PRESENSI_MAP, JSON.stringify(parsed));
     }
 
     // One-time cleanup of legacy auto-seeded dummy attendance records
     if (!localStorage.getItem(PRESENSI_DUMMY_PURGE_FLAG)) {
       const purged = purgeSeededDummyAttendanceRecords(parsed, employees);
-      localStorage.setItem(STORAGE_KEYS.PRESENSI_MAP, JSON.stringify(purged));
-      localStorage.setItem(PRESENSI_DUMMY_PURGE_FLAG, '1');
+      safeLocalStorageSet(STORAGE_KEYS.PRESENSI_MAP, JSON.stringify(purged));
+      safeLocalStorageSet(PRESENSI_DUMMY_PURGE_FLAG, '1');
       return sanitizeHolidaysInAttendanceMap(purged, cfg.holidays || [], employees, cfg, false);
     }
 
@@ -1264,18 +1326,16 @@ export const getStoredPresensiBukti = (): PresensiBuktiIzinItem[] => {
     const raw = localStorage.getItem(STORAGE_KEYS.PRESENSI_BUKTI);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is PresensiBuktiIzinItem => Boolean(x && typeof x === 'object' && x.id))
+      : [];
   } catch {
     return [];
   }
 };
 
 export const saveStoredPresensiBukti = (list: PresensiBuktiIzinItem[]): void => {
-  try {
-    localStorage.setItem(STORAGE_KEYS.PRESENSI_BUKTI, JSON.stringify(list));
-  } catch {
-    // ignore localStorage quota errors
-  }
+  safeLocalStorageSet(STORAGE_KEYS.PRESENSI_BUKTI, JSON.stringify(list));
 };
 
 export const getStoredPresensiMonthlyRepo = (): PresensiMonthlyRepoItem[] => {
@@ -1283,7 +1343,19 @@ export const getStoredPresensiMonthlyRepo = (): PresensiMonthlyRepoItem[] => {
     const raw = localStorage.getItem(STORAGE_KEYS.PRESENSI_MONTHLY_REPO);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((x): x is PresensiMonthlyRepoItem => Boolean(x && typeof x === 'object' && x.id))
+      .map(item => ({
+        ...item,
+        employees: Array.isArray(item.employees) ? item.employees : [],
+        monthAttendanceMap:
+          item.monthAttendanceMap &&
+          typeof item.monthAttendanceMap === 'object' &&
+          !Array.isArray(item.monthAttendanceMap)
+            ? item.monthAttendanceMap
+            : {}
+      }));
   } catch {
     return [];
   }

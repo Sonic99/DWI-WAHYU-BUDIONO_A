@@ -42,6 +42,7 @@ import {
   parseImportedPresensiExcel,
   recalculateAttendanceMapWithConfig,
   remapAttendanceMapByEmployeeAliases,
+  resolvePresensiStatusMeta,
   sanitizeHolidaysInAttendanceMap,
   STATUS_PRESENSI_META,
   syncEmployeesFromGtkDatabase
@@ -114,6 +115,29 @@ interface KehadiranPegawaiViewProps {
 
 type PrintTargetMode = 'matrix' | 'individual';
 type PrintPaperSize = 'F4' | 'A4';
+
+class ChartSafeBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="bg-white rounded-xl border border-slate-200 p-4 text-xs text-slate-600 print:hidden">
+          Grafik tren bulanan tidak dapat dimuat sementara. Data tabel presensi tetap aktif di bawah.
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const formatRupiah = (n: number): string =>
   new Intl.NumberFormat('id-ID', {
@@ -298,18 +322,20 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
 
   useEffect(() => {
     let active = true;
-    Promise.all([loadPresensiMonthlyRepo(), loadPresensiActiveStateFromIdb()]).then(
-      ([repoList, idbActive]) => {
+    Promise.all([loadPresensiMonthlyRepo(), loadPresensiActiveStateFromIdb()])
+      .then(([repoList, idbActive]) => {
         if (!active) return;
-        setMonthlyRepo(repoList);
+        setMonthlyRepo(Array.isArray(repoList) ? repoList : []);
 
-        if (idbActive) {
+        if (idbActive && Array.isArray(idbActive.employees)) {
           const countMapDates = (
             map: Record<string, Record<string, DailyPresensiRecord>>
           ): number => {
             let total = 0;
             Object.values(map || {}).forEach(recs => {
-              total += Object.keys(recs || {}).length;
+              if (recs && typeof recs === 'object') {
+                total += Object.keys(recs).length;
+              }
             });
             return total;
           };
@@ -317,10 +343,13 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
           const idbDateCount = countMapDates(idbActive.attendanceMap);
           const localDateCount = countMapDates(attendanceMap);
 
-          if (idbDateCount > localDateCount || (idbActive.employees.length > 0 && employees.length === 0)) {
+          if (
+            idbDateCount > localDateCount ||
+            (idbActive.employees.length > 0 && employees.length === 0)
+          ) {
             const dedupedIdb = deduplicatePresensiEmployees(idbActive.employees, true);
             const remappedIdb = remapAttendanceMapByEmployeeAliases(
-              idbActive.attendanceMap,
+              idbActive.attendanceMap || {},
               dedupedIdb.idAliasMap
             );
             setEmployees(dedupedIdb.employees);
@@ -328,8 +357,10 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
             return;
           }
         }
-      }
-    );
+      })
+      .catch(() => {
+        // IndexedDB opsional — abaikan jika storage diblokir browser
+      });
     return () => {
       active = false;
     };
@@ -400,7 +431,7 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
     const activeMonths = new Set<number>();
     const prefixYear = `${selectedYear}-`;
     Object.values(attendanceMap || {}).forEach(recs => {
-      if (!recs) return;
+      if (!recs || typeof recs !== 'object') return;
       Object.keys(recs).forEach(dStr => {
         if (dStr.startsWith(prefixYear)) {
           const m = Number(dStr.slice(5, 7));
@@ -410,8 +441,8 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
     });
 
     const repoMonths = new Map<number, PresensiMonthlyRepoItem>();
-    monthlyRepo.forEach(item => {
-      if (item.year === selectedYear && !repoMonths.has(item.month)) {
+    (Array.isArray(monthlyRepo) ? monthlyRepo : []).forEach(item => {
+      if (item && typeof item === 'object' && item.year === selectedYear && !repoMonths.has(item.month)) {
         repoMonths.set(item.month, item);
       }
     });
@@ -434,12 +465,13 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
 
   const filteredEmployees = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return employees.filter(e => {
+    return (Array.isArray(employees) ? employees : []).filter(e => {
+      if (!e || typeof e !== 'object') return false;
       if (filterKategori !== 'ALL' && e.kategori !== filterKategori) return false;
       if (filterStatusPegawai !== 'ALL' && e.statusKepegawaian !== filterStatusPegawai)
         return false;
       if (!q) return true;
-      return `${e.nama} ${e.nip} ${e.jabatan} ${e.statusKepegawaian}`
+      return `${e.nama || ''} ${e.nip || ''} ${e.jabatan || ''} ${e.statusKepegawaian || ''}`
         .toLowerCase()
         .includes(q);
     });
@@ -699,7 +731,7 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
       sanitizeHolidaysInAttendanceMap(prev, config.holidays || [], employees, config, true)
     );
     notify(
-      `Seluruh akhir pekan & ${config.holidays.length} hari libur resmi telah diselaraskan.`
+      `Seluruh akhir pekan & ${(config.holidays || []).length} hari libur resmi telah diselaraskan.`
     );
   };
 
@@ -1042,6 +1074,7 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
         const existingSamePeriod = !importArchiveLabel.trim()
           ? monthlyRepo.find(
               r =>
+                r &&
                 r.year === targetYear &&
                 r.month === targetMonth &&
                 r.sourceType === 'excel_import' &&
@@ -1216,12 +1249,14 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
   };
 
   const handleMergeYearArchivesToChart = (year: number) => {
-    const matching = monthlyRepo.filter(r => r.year === year);
+    const matching = monthlyRepo.filter(r => r && r.year === year);
     if (matching.length === 0) return;
 
     const combinedEmployees = [...employees];
     matching.forEach(item => {
-      item.employees.forEach(e => combinedEmployees.push({ ...e }));
+      (item.employees || []).forEach(e => {
+        if (e) combinedEmployees.push({ ...e });
+      });
     });
     const deduped = deduplicatePresensiEmployees(combinedEmployees, true);
     setEmployees(deduped.employees);
@@ -1403,7 +1438,7 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
               </h1>
               <p className="text-xs text-emerald-100/85 mt-0.5">
                 {config.namaSubUnit} · Periode {bulanLabel} {selectedYear} · Terhubung Master Guru &amp; Tendik ({employees.length} GTK)
-                {monthlyRepo.some(r => r.year === selectedYear && r.month === selectedMonth) && (
+                {monthlyRepo.some(r => r && r.year === selectedYear && r.month === selectedMonth) && (
                   <> · Arsip periode ini tersimpan di Repositori</>
                 )}
               </p>
@@ -1496,7 +1531,7 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
             className="px-3 py-1.5 text-xs font-semibold bg-emerald-800/80 hover:bg-emerald-700 text-white border border-emerald-600/70 rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
           >
             <CalendarCheck className="w-3.5 h-3.5 text-rose-300" />
-            <span>Hari Libur ({config.holidays.length})</span>
+            <span>Hari Libur ({(config.holidays || []).length})</span>
           </button>
 
           <button
@@ -1787,14 +1822,16 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
 
       {/* Visualisasi Tren Kehadiran Guru & Karyawan Per Bulan (Recharts) */}
       {isDashboardOpen && (
-        <PresensiMonthlyTrendChart
-          employees={employees}
-          attendanceMap={attendanceMap}
-          config={config}
-          selectedYear={selectedYear}
-          selectedMonth={selectedMonth}
-          onSelectMonth={m => void handleSelectPeriod(selectedYear, m)}
-        />
+        <ChartSafeBoundary>
+          <PresensiMonthlyTrendChart
+            employees={employees}
+            attendanceMap={attendanceMap}
+            config={config}
+            selectedYear={selectedYear}
+            selectedMonth={selectedMonth}
+            onSelectMonth={m => void handleSelectPeriod(selectedYear, m)}
+          />
+        </ChartSafeBoundary>
       )}
 
       {/* Filter & Search Bar */}
@@ -1962,7 +1999,7 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                         const isUnrecordedWeekday = !rec && !col.isWeekend && !col.holiday;
                         const status: PresensiStatusType =
                           rec?.status || (col.isWeekend || col.holiday ? 'LIBUR' : 'HADIR');
-                        const meta = STATUS_PRESENSI_META[status];
+                        const meta = resolvePresensiStatusMeta(status);
                         return (
                           <td
                             key={`${emp.id}-${col.dateStr}`}
@@ -2460,7 +2497,7 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
             <div className="flex border-b border-slate-200 bg-slate-50 px-5 gap-2 pt-2 text-xs shrink-0">
               {[
                 { id: 'jam', label: 'Jam Kerja & Penandatangan' },
-                { id: 'holidays', label: `Kalender Libur (${configDraft.holidays.length})` },
+                { id: 'holidays', label: `Kalender Libur (${(configDraft.holidays || []).length})` },
                 { id: 'potongan', label: 'Aturan TPP & Uang Makan' }
               ].map(t => (
                 <button
@@ -2649,9 +2686,9 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                   </div>
 
                   <div className="max-h-60 overflow-y-auto divide-y divide-slate-200 border border-slate-200 rounded-xl">
-                    {configDraft.holidays
+                    {(configDraft.holidays || [])
                       .slice()
-                      .sort((a, b) => a.date.localeCompare(b.date))
+                      .sort((a, b) => (a.date || '').localeCompare(b.date || ''))
                       .map(h => (
                         <div
                           key={h.id}
@@ -3454,7 +3491,7 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                             const st: PresensiStatusType =
                               rec?.status ||
                               (col.isWeekend || col.holiday ? 'LIBUR' : 'HADIR');
-                            const code = isUnrecordedWeekday ? '—' : STATUS_PRESENSI_META[st].code;
+                            const code = isUnrecordedWeekday ? '—' : resolvePresensiStatusMeta(st).code;
                             return (
                               <td
                                 key={col.dateStr}

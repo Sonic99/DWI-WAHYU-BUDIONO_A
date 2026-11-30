@@ -13,6 +13,7 @@ import {
   NAMA_HARI_SINGKAT,
   normalizePresensiAtasanJabatan,
   PRESENSI_PREDICATE_SCALE,
+  resolvePresensiStatusMeta,
   STATUS_PRESENSI_META
 } from '../utils/presensiBkd';
 import { OfficialKopSurat } from './OfficialKopSurat';
@@ -477,7 +478,7 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
           const isUnrecordedWeekday = !rec && !col.isWeekend && !col.holiday;
           const st: PresensiStatusType =
             rec?.status || (col.isWeekend || col.holiday ? 'LIBUR' : 'HADIR');
-          const meta = STATUS_PRESENSI_META[st];
+          const meta = resolvePresensiStatusMeta(st);
           const isOff = st === 'LIBUR';
           const badgeStyle = isUnrecordedWeekday
             ? { color: '#64748b', backgroundColor: '#f8fafc', borderColor: '#cbd5e1' }
@@ -580,7 +581,7 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
             const isUnrecordedWeekday = !rec && !col.isWeekend && !col.holiday;
             const st: PresensiStatusType =
               rec?.status || (col.isWeekend || col.holiday ? 'LIBUR' : 'HADIR');
-            const meta = STATUS_PRESENSI_META[st];
+            const meta = resolvePresensiStatusMeta(st);
             const badge = isUnrecordedWeekday
               ? { color: '#94a3b8', backgroundColor: '#f8fafc', borderColor: '#cbd5e1' }
               : getStatusInlineBadgeStyle(st);
@@ -1060,7 +1061,7 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                     style={{ fontFamily: activeFonts.monoFont }}
                   >
                     <span>
-                      DOKUMEN DISIPLIN GTK · {profile.namaSekolah.toUpperCase()}
+                      DOKUMEN DISIPLIN GTK · {(profile.namaSekolah || 'SMA NEGERI 9 SURABAYA').toUpperCase()}
                     </span>
                     <span>
                       PERIODE {bulanLabel.toUpperCase()} {selectedYear} · REF. BKD/{selectedYear}/
@@ -1242,7 +1243,7 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                       const isUnrecordedWeekday = !rec && !col.isWeekend && !col.holiday;
                       const st: PresensiStatusType =
                         rec?.status || (col.isWeekend || col.holiday ? 'LIBUR' : 'HADIR');
-                      const meta = STATUS_PRESENSI_META[st];
+                      const meta = resolvePresensiStatusMeta(st);
                       const isOff = st === 'LIBUR';
                       return (
                         <tr
@@ -1335,7 +1336,7 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                         <span>Tervalidasi BKD</span>
                       </div>
                       <div className="text-[9.5px] text-slate-600 tabular-nums">
-                        TPP Bersih: {formatRupiah(selectedEmp.tppNominal - summary.potonganNominalRp)}
+                        TPP Bersih: {formatRupiah((selectedEmp.tppNominal || 0) - (summary.potonganNominalRp || 0))}
                       </div>
                     </div>
                     <div
