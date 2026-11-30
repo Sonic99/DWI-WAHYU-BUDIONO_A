@@ -82,9 +82,11 @@ import {
 import {
   buildDefaultPresensiConfig,
   buildEmployeesFromGtkMaster,
+  deduplicatePresensiEmployees,
   normalizePresensiAtasanJabatan,
-  sanitizeHolidaysInAttendanceMap,
-  seedAttendanceMonthForEmployees
+  purgeSeededDummyAttendanceRecords,
+  remapAttendanceMapByEmployeeAliases,
+  sanitizeHolidaysInAttendanceMap
 } from '../utils/presensiBkd';
 import {
   compactStrukturBundleForLocalStorage,
@@ -1141,33 +1143,71 @@ export const getStoredPresensiEmployees = (): PresensiEmployeeItem[] => {
       return buildEmployeesFromGtkMaster(guruList, tendikList);
     }
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0
-      ? parsed
-      : buildEmployeesFromGtkMaster(guruList, tendikList);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      const deduped = deduplicatePresensiEmployees(parsed);
+      if (deduped.removedCount > 0) {
+        localStorage.setItem(STORAGE_KEYS.PRESENSI_EMPLOYEES, JSON.stringify(deduped.employees));
+      }
+      return deduped.employees;
+    }
+    return buildEmployeesFromGtkMaster(guruList, tendikList);
   } catch {
     return buildEmployeesFromGtkMaster(guruList, tendikList);
   }
 };
 
 export const saveStoredPresensiEmployees = (list: PresensiEmployeeItem[]): void => {
-  localStorage.setItem(STORAGE_KEYS.PRESENSI_EMPLOYEES, JSON.stringify(list));
+  const deduped = deduplicatePresensiEmployees(list);
+  localStorage.setItem(STORAGE_KEYS.PRESENSI_EMPLOYEES, JSON.stringify(deduped.employees));
 };
 
+const PRESENSI_DUMMY_PURGE_FLAG = 'sip_tu_presensi_purged_dummy_v1';
+
 export const getStoredPresensiMap = (
-  year = 2026,
-  month = 11
+  _year = 2026,
+  _month = 11
 ): Record<string, Record<string, DailyPresensiRecord>> => {
   const cfg = getStoredPresensiConfig();
-  const employees = getStoredPresensiEmployees();
+  let rawEmployees: PresensiEmployeeItem[] = [];
+  try {
+    const rawEmpStr = localStorage.getItem(STORAGE_KEYS.PRESENSI_EMPLOYEES);
+    if (rawEmpStr) {
+      const parsedEmp = JSON.parse(rawEmpStr);
+      if (Array.isArray(parsedEmp)) rawEmployees = parsedEmp;
+    }
+  } catch {
+    rawEmployees = [];
+  }
+  const dedupedInfo = deduplicatePresensiEmployees(
+    rawEmployees.length > 0 ? rawEmployees : getStoredPresensiEmployees()
+  );
+  const employees = dedupedInfo.employees;
+
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.PRESENSI_MAP);
     if (!raw) {
-      return seedAttendanceMonthForEmployees({}, employees, cfg, year, month);
+      return {};
     }
-    const parsed = JSON.parse(raw) as Record<string, Record<string, DailyPresensiRecord>>;
-    return sanitizeHolidaysInAttendanceMap(parsed || {}, cfg.holidays || [], employees, cfg);
+    let parsed = JSON.parse(raw) as Record<string, Record<string, DailyPresensiRecord>>;
+    if (!parsed || typeof parsed !== 'object') return {};
+
+    // Remap any attendance entries belonging to duplicate employee IDs into canonical ID
+    if (Object.keys(dedupedInfo.idAliasMap).length > 0) {
+      parsed = remapAttendanceMapByEmployeeAliases(parsed, dedupedInfo.idAliasMap);
+      localStorage.setItem(STORAGE_KEYS.PRESENSI_MAP, JSON.stringify(parsed));
+    }
+
+    // One-time cleanup of legacy auto-seeded dummy attendance records
+    if (!localStorage.getItem(PRESENSI_DUMMY_PURGE_FLAG)) {
+      const purged = purgeSeededDummyAttendanceRecords(parsed, employees);
+      localStorage.setItem(STORAGE_KEYS.PRESENSI_MAP, JSON.stringify(purged));
+      localStorage.setItem(PRESENSI_DUMMY_PURGE_FLAG, '1');
+      return sanitizeHolidaysInAttendanceMap(purged, cfg.holidays || [], employees, cfg, false);
+    }
+
+    return sanitizeHolidaysInAttendanceMap(parsed, cfg.holidays || [], employees, cfg, false);
   } catch {
-    return seedAttendanceMonthForEmployees({}, employees, cfg, year, month);
+    return {};
   }
 };
 

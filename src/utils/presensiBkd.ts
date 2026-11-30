@@ -285,6 +285,113 @@ const inferDefaultTpp = (status: PresensiEmployeeItem['statusKepegawaian'], jaba
   return 1500000;
 };
 
+export const normalizeEmployeeNameKey = (nama?: string): string =>
+  (nama || '')
+    .toLowerCase()
+    .replace(/[.,]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+export const normalizeEmployeeNipKey = (nip?: string): string => {
+  const clean = (nip || '').replace(/^'+|\s+/g, '').trim();
+  return clean && clean !== '-' && clean.length >= 6 ? clean : '';
+};
+
+export const deduplicatePresensiEmployees = (
+  list: PresensiEmployeeItem[],
+  preferLatest = false
+): {
+  employees: PresensiEmployeeItem[];
+  idAliasMap: Record<string, string>;
+  removedCount: number;
+} => {
+  const result: PresensiEmployeeItem[] = [];
+  const keyToIndex = new Map<string, number>();
+  const idAliasMap: Record<string, string> = {};
+  let removedCount = 0;
+
+  const mergeEmployeeRecords = (
+    base: PresensiEmployeeItem,
+    incoming: PresensiEmployeeItem
+  ): PresensiEmployeeItem => {
+    const first = preferLatest ? incoming : base;
+    const second = preferLatest ? base : incoming;
+    const baseNip = normalizeEmployeeNipKey(first.nip);
+    const altNip = normalizeEmployeeNipKey(second.nip);
+    return {
+      ...second,
+      ...first,
+      id: base.id, // Always preserve canonical first ID so existing maps keep stable anchor
+      nip: baseNip ? first.nip : altNip ? second.nip : first.nip || second.nip || '-',
+      pangkatGolongan:
+        first.pangkatGolongan && first.pangkatGolongan !== '-'
+          ? first.pangkatGolongan
+          : second.pangkatGolongan || '-',
+      jabatan: first.jabatan || second.jabatan,
+      tppNominal: first.tppNominal || second.tppNominal,
+      sourceType:
+        base.sourceType === 'guru' || base.sourceType === 'tendik'
+          ? base.sourceType
+          : incoming.sourceType,
+      sourceId: base.sourceId || incoming.sourceId
+    };
+  };
+
+  for (const item of list || []) {
+    if (!item || !item.nama?.trim()) continue;
+    const idKey = item.id ? `id::${item.id.trim()}` : '';
+    const nipKey = normalizeEmployeeNipKey(item.nip)
+      ? `nip::${normalizeEmployeeNipKey(item.nip)}`
+      : '';
+    const nameKey = normalizeEmployeeNameKey(item.nama)
+      ? `name::${normalizeEmployeeNameKey(item.nama)}`
+      : '';
+
+    const existingIdx =
+      (idKey && keyToIndex.has(idKey) ? keyToIndex.get(idKey) : undefined) ??
+      (nipKey && keyToIndex.has(nipKey) ? keyToIndex.get(nipKey) : undefined) ??
+      (nameKey && keyToIndex.has(nameKey) ? keyToIndex.get(nameKey) : undefined);
+
+    if (existingIdx !== undefined) {
+      const canonical = result[existingIdx];
+      const merged = mergeEmployeeRecords(canonical, item);
+      result[existingIdx] = merged;
+      if (item.id && item.id !== merged.id) {
+        idAliasMap[item.id] = merged.id;
+      }
+      if (idKey) keyToIndex.set(idKey, existingIdx);
+      if (nipKey) keyToIndex.set(nipKey, existingIdx);
+      if (nameKey) keyToIndex.set(nameKey, existingIdx);
+      removedCount++;
+    } else {
+      const idx = result.length;
+      const cloned = { ...item };
+      result.push(cloned);
+      if (idKey) keyToIndex.set(idKey, idx);
+      if (nipKey) keyToIndex.set(nipKey, idx);
+      if (nameKey) keyToIndex.set(nameKey, idx);
+    }
+  }
+
+  return { employees: result, idAliasMap, removedCount };
+};
+
+export const remapAttendanceMapByEmployeeAliases = (
+  currentMap: Record<string, Record<string, DailyPresensiRecord>>,
+  idAliasMap: Record<string, string>
+): Record<string, Record<string, DailyPresensiRecord>> => {
+  if (!idAliasMap || Object.keys(idAliasMap).length === 0) return currentMap;
+  const next: Record<string, Record<string, DailyPresensiRecord>> = {};
+  Object.entries(currentMap || {}).forEach(([empId, recs]) => {
+    const targetId = idAliasMap[empId] || empId;
+    next[targetId] = {
+      ...(next[targetId] || {}),
+      ...(recs || {})
+    };
+  });
+  return next;
+};
+
 export const buildEmployeesFromGtkMaster = (
   guruList: Guru[],
   tendikList: Tendik[]
@@ -294,44 +401,44 @@ export const buildEmployeesFromGtkMaster = (
   guruList
     .filter(g => !g.statusAktif || g.statusAktif === 'Aktif')
     .forEach(g => {
-    const status = normalizeStatusKepegawaian(g.statusKepegawaian || g.status);
-    const jab = g.jabatan || (g.mapel ? `Guru ${g.mapel}` : 'Guru Mata Pelajaran');
-    items.push({
-      id: `pres-g-${g.id}`,
-      nip: g.nip && g.nip !== '-' ? g.nip : '-',
-      nama: formatDisplayGtkName(g.nama, g.gelar),
-      jabatan: jab,
-      kategori: 'Guru',
-      statusKepegawaian: status,
-      pangkatGolongan: g.pangkatGolongan || '-',
-      jamKerja: '5 HK (06:45 - 15:15)',
-      tppNominal: inferDefaultTpp(status, jab),
-      sourceType: 'guru',
-      sourceId: g.id
+      const status = normalizeStatusKepegawaian(g.statusKepegawaian || g.status);
+      const jab = g.jabatan || (g.mapel ? `Guru ${g.mapel}` : 'Guru Mata Pelajaran');
+      items.push({
+        id: `pres-g-${g.id}`,
+        nip: g.nip && g.nip !== '-' ? g.nip : '-',
+        nama: formatDisplayGtkName(g.nama, g.gelar),
+        jabatan: jab,
+        kategori: 'Guru',
+        statusKepegawaian: status,
+        pangkatGolongan: g.pangkatGolongan || '-',
+        jamKerja: '5 HK (06:45 - 15:15)',
+        tppNominal: inferDefaultTpp(status, jab),
+        sourceType: 'guru',
+        sourceId: g.id
+      });
     });
-  });
 
   tendikList
     .filter(t => !t.statusAktif || t.statusAktif === 'Aktif')
     .forEach(t => {
-    const status = normalizeStatusKepegawaian(t.statusKepegawaian || t.status);
-    const jab = t.jabatan || t.tugasUtama || 'Staf Tata Usaha';
-    items.push({
-      id: `pres-t-${t.id}`,
-      nip: t.nip && t.nip !== '-' ? t.nip : '-',
-      nama: formatDisplayGtkName(t.nama, t.gelar),
-      jabatan: jab,
-      kategori: 'Karyawan / Tendik',
-      statusKepegawaian: status,
-      pangkatGolongan: t.pangkatGolongan || '-',
-      jamKerja: '5 HK (06:45 - 15:15)',
-      tppNominal: inferDefaultTpp(status, jab),
-      sourceType: 'tendik',
-      sourceId: t.id
+      const status = normalizeStatusKepegawaian(t.statusKepegawaian || t.status);
+      const jab = t.jabatan || t.tugasUtama || 'Staf Tata Usaha';
+      items.push({
+        id: `pres-t-${t.id}`,
+        nip: t.nip && t.nip !== '-' ? t.nip : '-',
+        nama: formatDisplayGtkName(t.nama, t.gelar),
+        jabatan: jab,
+        kategori: 'Karyawan / Tendik',
+        statusKepegawaian: status,
+        pangkatGolongan: t.pangkatGolongan || '-',
+        jamKerja: '5 HK (06:45 - 15:15)',
+        tppNominal: inferDefaultTpp(status, jab),
+        sourceType: 'tendik',
+        sourceId: t.id
+      });
     });
-  });
 
-  return items;
+  return deduplicatePresensiEmployees(items).employees;
 };
 
 export const syncEmployeesFromGtkDatabase = (
@@ -344,14 +451,20 @@ export const syncEmployeesFromGtkDatabase = (
   existing.forEach(e => {
     if (e.sourceId) existingBySource.set(`${e.sourceType || 'manual'}::${e.sourceId}`, e);
     existingBySource.set(`id::${e.id}`, e);
-    if (e.nip && e.nip !== '-') existingBySource.set(`nip::${e.nip}`, e);
+    const nipKey = normalizeEmployeeNipKey(e.nip);
+    if (nipKey) existingBySource.set(`nip::${nipKey}`, e);
+    const nameKey = normalizeEmployeeNameKey(e.nama);
+    if (nameKey) existingBySource.set(`name::${nameKey}`, e);
   });
 
   const merged: PresensiEmployeeItem[] = fromMaster.map(m => {
+    const nipKey = normalizeEmployeeNipKey(m.nip);
+    const nameKey = normalizeEmployeeNameKey(m.nama);
     const match =
       existingBySource.get(`${m.sourceType}::${m.sourceId}`) ||
       existingBySource.get(`id::${m.id}`) ||
-      (m.nip !== '-' ? existingBySource.get(`nip::${m.nip}`) : undefined);
+      (nipKey ? existingBySource.get(`nip::${nipKey}`) : undefined) ||
+      (nameKey ? existingBySource.get(`name::${nameKey}`) : undefined);
     if (match) {
       return {
         ...match,
@@ -368,21 +481,21 @@ export const syncEmployeesFromGtkDatabase = (
     return m;
   });
 
-  const mergedIds = new Set(merged.map(m => m.id));
   existing.forEach(e => {
-    if (e.sourceType === 'manual' && !mergedIds.has(e.id)) {
+    if (e.sourceType === 'manual') {
       merged.push(e);
     }
   });
 
-  return merged;
+  return deduplicatePresensiEmployees(merged).employees;
 };
 
 export const sanitizeHolidaysInAttendanceMap = (
   currentMap: Record<string, Record<string, DailyPresensiRecord>>,
   holidays: PresensiHolidayItem[],
   employeeList: PresensiEmployeeItem[],
-  config?: PresensiConfig
+  config?: PresensiConfig,
+  overwriteExisting = false
 ): Record<string, Record<string, DailyPresensiRecord>> => {
   const newMap: Record<string, Record<string, DailyPresensiRecord>> = { ...currentMap };
   const holidayDateMap = new Map<string, PresensiHolidayItem>();
@@ -392,33 +505,32 @@ export const sanitizeHolidaysInAttendanceMap = (
   const toleransi = config?.toleransiKeterlambatanMenit || 0;
 
   for (const emp of employeeList) {
-    const empRecords: Record<string, DailyPresensiRecord> = { ...(newMap[emp.id] || {}) };
+    const existingEntries = newMap[emp.id];
+    if (!existingEntries || Object.keys(existingEntries).length === 0) {
+      continue;
+    }
+    const empRecords: Record<string, DailyPresensiRecord> = { ...existingEntries };
 
     holidayDateMap.forEach((hol, dStr) => {
       const existing = empRecords[dStr];
-      if (existing) {
-        if (existing.status !== 'DL_PENUH' && !existing.hasBukti) {
-          empRecords[dStr] = {
-            ...existing,
-            date: dStr,
-            status: 'LIBUR',
-            jamDatang: undefined,
-            jamPulang: undefined,
-            menitTerlambat: 0,
-            menitPulangAwal: 0,
-            keterangan:
-              existing.keterangan && existing.keterangan.startsWith('Libur')
-                ? existing.keterangan
-                : `${hol.type === 'NASIONAL' ? 'Libur Nasional' : 'Libur Institusional'}: ${hol.name}`
-          };
-        }
-      } else {
+      if (!existing) return;
+      if (
+        (overwriteExisting || existing.status === 'LIBUR') &&
+        existing.status !== 'DL_PENUH' &&
+        !existing.hasBukti
+      ) {
         empRecords[dStr] = {
+          ...existing,
           date: dStr,
           status: 'LIBUR',
-          keterangan: `${hol.type === 'NASIONAL' ? 'Libur Nasional' : 'Libur Institusional'}: ${hol.name}`,
+          jamDatang: undefined,
+          jamPulang: undefined,
           menitTerlambat: 0,
-          menitPulangAwal: 0
+          menitPulangAwal: 0,
+          keterangan:
+            existing.keterangan && existing.keterangan.startsWith('Libur')
+              ? existing.keterangan
+              : `${hol.type === 'NASIONAL' ? 'Libur Nasional' : 'Libur Institusional'}: ${hol.name}`
         };
       }
     });
@@ -431,7 +543,12 @@ export const sanitizeHolidaysInAttendanceMap = (
       const dayOfWeek = !isNaN(dateObj.getTime()) ? dateObj.getDay() : 1;
       const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
 
-      if (isWeekend && !rec.hasBukti && rec.status !== 'DL_PENUH') {
+      if (
+        isWeekend &&
+        (overwriteExisting || rec.status === 'LIBUR') &&
+        !rec.hasBukti &&
+        rec.status !== 'DL_PENUH'
+      ) {
         empRecords[dStr] = {
           ...rec,
           status: 'LIBUR',
@@ -476,119 +593,121 @@ export const sanitizeHolidaysInAttendanceMap = (
   return newMap;
 };
 
-export const seedAttendanceMonthForEmployees = (
+const LEGACY_DUMMY_NOTES = new Set([
+  'Surat Tugas Dinas Luar / MGMP / Rapat Dinas',
+  'Izin keperluan keluarga resmi',
+  'Surat Keterangan Dokter'
+]);
+
+/**
+ * Menghapus record dummy hasil generator otomatis (tanpa menghapus data hasil impor Excel/input manual/bukti izin).
+ */
+export const purgeSeededDummyAttendanceRecords = (
   currentMap: Record<string, Record<string, DailyPresensiRecord>>,
-  employees: PresensiEmployeeItem[],
-  config: PresensiConfig,
-  year: number,
-  month1To12: number
+  employees: PresensiEmployeeItem[]
 ): Record<string, Record<string, DailyPresensiRecord>> => {
-  const days = getDaysInMonth(year, month1To12);
-  const holidaySet = new Map<string, PresensiHolidayItem>();
-  (config.holidays || []).forEach(h => holidaySet.set(h.date, h));
+  const nextMap: Record<string, Record<string, DailyPresensiRecord>> = {};
+  const maxEmpIdx = Math.max(employees.length + 10, 120);
 
-  const nextMap: Record<string, Record<string, DailyPresensiRecord>> = { ...currentMap };
+  Object.entries(currentMap || {}).forEach(([empId, empRecs]) => {
+    if (!empRecs || typeof empRecs !== 'object') return;
+    // Group records by YYYY-MM so we only wipe months that clearly match the synthetic seeder
+    const byMonth = new Map<string, [string, DailyPresensiRecord][]>();
+    Object.entries(empRecs).forEach(([dateStr, rec]) => {
+      if (!rec) return;
+      const ym = dateStr.slice(0, 7);
+      const list = byMonth.get(ym) || [];
+      list.push([dateStr, rec]);
+      byMonth.set(ym, list);
+    });
 
-  employees.forEach((emp, empIdx) => {
-    const empRecs: Record<string, DailyPresensiRecord> = { ...(nextMap[emp.id] || {}) };
-    for (let day = 1; day <= days; day++) {
-      const dateStr = formatDateIso(year, month1To12, day);
-      if (empRecs[dateStr]) continue;
-
-      const d = new Date(`${dateStr}T00:00:00`);
-      const dow = d.getDay();
-      const hol = holidaySet.get(dateStr);
-
-      if (dow === 0 || dow === 6) {
-        empRecs[dateStr] = {
-          date: dateStr,
-          status: 'LIBUR',
-          keterangan: 'Libur Akhir Pekan',
-          menitTerlambat: 0,
-          menitPulangAwal: 0
-        };
-        continue;
+    const keptRecs: Record<string, DailyPresensiRecord> = {};
+    byMonth.forEach(entries => {
+      const weekdayEntries = entries.filter(([, rec]) => rec.status !== 'LIBUR');
+      if (weekdayEntries.length === 0) {
+        // Pure LIBUR-only month shell left by old sanitizer — drop so month starts clean
+        return;
       }
 
-      if (hol) {
-        empRecs[dateStr] = {
-          date: dateStr,
-          status: 'LIBUR',
-          keterangan: `${hol.type === 'NASIONAL' ? 'Libur Nasional' : 'Libur Institusional'}: ${hol.name}`,
-          menitTerlambat: 0,
-          menitPulangAwal: 0
-        };
-        continue;
+      // Check if this month block was produced by the legacy deterministic dummy seeder
+      const hasLegacyDummyNote = weekdayEntries.some(
+        ([, rec]) => rec.keterangan && LEGACY_DUMMY_NOTES.has(rec.keterangan)
+      );
+      const allDummyShape = weekdayEntries.every(([, rec]) => {
+        if (rec.hasBukti) return false;
+        if (rec.keterangan && LEGACY_DUMMY_NOTES.has(rec.keterangan)) return true;
+        if (rec.keterangan) return false; // Excel-imported DLDK/S/I/C/LA always have keterangan
+        if ((rec.status === 'HADIR' || rec.status === 'TERLAMBAT') && rec.jamDatang && rec.jamPulang) {
+          return true;
+        }
+        return false;
+      });
+
+      let matchesFormula = false;
+      if (allDummyShape && weekdayEntries.length >= 10) {
+        for (let empIdx = 0; empIdx < maxEmpIdx; empIdx++) {
+          let matchHits = 0;
+          for (const [dateStr, rec] of weekdayEntries) {
+            const day = Number(dateStr.slice(8, 10));
+            const seed = (empIdx * 17 + day * 11) % 41;
+            const d = new Date(`${dateStr}T00:00:00`);
+            const isFriday = d.getDay() === 5;
+            const outBaseH = isFriday ? 11 : 15;
+            const outBaseM = isFriday ? 32 + (seed % 18) : 16 + (seed % 24);
+            const expectedPulang = `${String(outBaseH).padStart(2, '0')}:${String(outBaseM).padStart(2, '0')}`;
+            if (seed === 13 && day >= 5 && day <= 22 && rec.status === 'DL_PENUH') {
+              matchHits++;
+            } else if (seed === 29 && day >= 8 && day <= 19 && rec.status === 'IZIN') {
+              matchHits++;
+            } else if (seed === 37 && day >= 10 && day <= 20 && rec.status === 'SAKIT') {
+              matchHits++;
+            } else if ((seed === 3 || seed === 21) && rec.jamPulang === expectedPulang) {
+              matchHits++;
+            } else if (
+              rec.status === 'HADIR' &&
+              rec.jamDatang === `06:${String(18 + (seed % 25)).padStart(2, '0')}` &&
+              rec.jamPulang === expectedPulang
+            ) {
+              matchHits++;
+            }
+          }
+          if (matchHits >= Math.ceil(weekdayEntries.length * 0.8)) {
+            matchesFormula = true;
+            break;
+          }
+        }
       }
 
-      const seed = (empIdx * 17 + day * 11) % 41;
-      const isFriday = dow === 5;
-      const outBaseH = isFriday ? 11 : 15;
-      const outBaseM = isFriday ? 32 + (seed % 18) : 16 + (seed % 24);
-      const jamPulang = `${String(outBaseH).padStart(2, '0')}:${String(outBaseM).padStart(2, '0')}`;
-
-      if (seed === 13 && day >= 5 && day <= 22) {
-        empRecs[dateStr] = {
-          date: dateStr,
-          status: 'DL_PENUH',
-          polaKerja: emp.jamKerja,
-          keterangan: 'Surat Tugas Dinas Luar / MGMP / Rapat Dinas',
-          menitTerlambat: 0,
-          menitPulangAwal: 0
-        };
-      } else if (seed === 29 && day >= 8 && day <= 19) {
-        empRecs[dateStr] = {
-          date: dateStr,
-          status: 'IZIN',
-          polaKerja: emp.jamKerja,
-          keterangan: 'Izin keperluan keluarga resmi',
-          menitTerlambat: 0,
-          menitPulangAwal: 0
-        };
-      } else if (seed === 37 && day >= 10 && day <= 20) {
-        empRecs[dateStr] = {
-          date: dateStr,
-          status: 'SAKIT',
-          polaKerja: emp.jamKerja,
-          keterangan: 'Surat Keterangan Dokter',
-          menitTerlambat: 0,
-          menitPulangAwal: 0
-        };
-      } else if (seed === 3 || seed === 21) {
-        const lateMins = 4 + (seed % 14);
-        const jamDatang = `06:${String(45 + lateMins).padStart(2, '0')}`;
-        const evalRes = evaluateLatenessStatus(
-          jamDatang,
-          config.defaultJamMasuk,
-          config.toleransiKeterlambatanMenit
-        );
-        empRecs[dateStr] = {
-          date: dateStr,
-          status: evalRes.isLate ? 'TERLAMBAT' : 'HADIR',
-          jamDatang,
-          jamPulang,
-          polaKerja: emp.jamKerja,
-          menitTerlambat: evalRes.netMinutesLate,
-          menitPulangAwal: 0
-        };
-      } else {
-        const arrivalMin = 18 + (seed % 25); // 06:18 .. 06:42
-        const jamDatang = `06:${String(arrivalMin).padStart(2, '0')}`;
-        empRecs[dateStr] = {
-          date: dateStr,
-          status: 'HADIR',
-          jamDatang,
-          jamPulang,
-          polaKerja: emp.jamKerja,
-          menitTerlambat: 0,
-          menitPulangAwal: 0
-        };
+      if (matchesFormula || (hasLegacyDummyNote && allDummyShape)) {
+        // Skip synthetic dummy month completely
+        return;
       }
+
+      entries.forEach(([dateStr, rec]) => {
+        keptRecs[dateStr] = rec;
+      });
+    });
+
+    if (Object.keys(keptRecs).length > 0) {
+      nextMap[empId] = keptRecs;
     }
-    nextMap[emp.id] = empRecs;
   });
 
   return nextMap;
+};
+
+/**
+ * Dummy auto-seeding telah dinonaktifkan: data kehadiran hanya berasal dari impor Excel BKD,
+ * repositori arsip, atau input manual pengguna agar tidak ada data dummy/timpa.
+ */
+export const seedAttendanceMonthForEmployees = (
+  currentMap: Record<string, Record<string, DailyPresensiRecord>>,
+  _employees: PresensiEmployeeItem[],
+  _config: PresensiConfig,
+  _year: number,
+  _month1To12: number
+): Record<string, Record<string, DailyPresensiRecord>> => {
+  return currentMap || {};
 };
 
 export const recalculateAttendanceMapWithConfig = (
@@ -659,11 +778,15 @@ export const calculateEmployeeMonthlySummary = (
     }
 
     hariKerjaEfektif++;
-    const st = rec?.status || 'HADIR';
+    if (!rec) {
+      // Hari kerja belum memiliki data presensi — tidak diisi status Hadir dummy
+      continue;
+    }
+    const st = rec.status;
     if (st === 'HADIR') hadirTepat++;
     else if (st === 'TERLAMBAT') {
       terlambatHari++;
-      totalMenitTerlambat += rec?.menitTerlambat || 0;
+      totalMenitTerlambat += rec.menitTerlambat || 0;
     } else if (st === 'SAKIT') sakit++;
     else if (st === 'IZIN') izin++;
     else if (st === 'CUTI') cuti++;
@@ -671,7 +794,7 @@ export const calculateEmployeeMonthlySummary = (
     else if (st === 'DL_PENUH' || st === 'DL_MASUK' || st === 'DL_PULANG') dinasLuar++;
     else if (st === 'LUPA_ABSEN') lupaAbsen++;
 
-    if (rec?.menitPulangAwal && rec.menitPulangAwal > 0) {
+    if (rec.menitPulangAwal && rec.menitPulangAwal > 0) {
       pulangAwalHari++;
       totalMenitPulangAwal += rec.menitPulangAwal;
     }
@@ -679,7 +802,7 @@ export const calculateEmployeeMonthlySummary = (
 
   const totalHadirSah = hadirTepat + terlambatHari + dinasLuar + lupaAbsen;
   const persentaseHadir =
-    hariKerjaEfektif > 0 ? Math.min(100, Math.round((totalHadirSah / hariKerjaEfektif) * 1000) / 10) : 100;
+    hariKerjaEfektif > 0 ? Math.min(100, Math.round((totalHadirSah / hariKerjaEfektif) * 1000) / 10) : 0;
 
   const totalMenitPelanggaran = totalMenitTerlambat + totalMenitPulangAwal;
   const rawPotongan =
@@ -855,7 +978,8 @@ const formatBkdDailyLogCell = (
   shiftHari: 5 | 6,
   isOffDayDefault: boolean
 ): string => {
-  const st: PresensiStatusType = rec?.status || (isOffDayDefault ? 'LIBUR' : 'HADIR');
+  if (!rec) return '';
+  const st: PresensiStatusType = rec.status || (isOffDayDefault ? 'LIBUR' : 'HADIR');
   const shiftPrefix = `SEKOLAH ${shiftHari} HARI_DINDIK`;
 
   if (st === 'LIBUR') return '';
@@ -865,35 +989,36 @@ const formatBkdDailyLogCell = (
   if (st === 'CUTI') return 'C Cuti Pegawai';
 
   if (st === 'DL_PENUH') {
-    const k = rec?.keterangan?.trim();
+    const k = rec.keterangan?.trim();
     if (k && /^(DLDK|DLLK|KTL|KFM)/i.test(k)) return k;
     return 'DLDK-P Perjalanan Dinas Dalam Kota';
   }
   if (st === 'DL_MASUK') {
-    const k = rec?.keterangan?.trim();
+    const k = rec.keterangan?.trim();
     if (k && /^(DLDK|DLLK|KFM)/i.test(k)) return k;
     return 'DLDK-S Perjalanan Dinas Dalam Kota Setengah Hari';
   }
   if (st === 'DL_PULANG') {
-    const k = rec?.keterangan?.trim();
+    const k = rec.keterangan?.trim();
     if (k && /^(DLDK|DLLK|KFM)/i.test(k)) return k;
     return 'DLLK-S Perjalanan Dinas Luar Kota Setengah Hari';
   }
 
   if (st === 'LUPA_ABSEN') {
-    if (rec?.jamDatang && !rec?.jamPulang) {
+    if (rec.jamDatang && !rec.jamPulang) {
       return `TAP ${shiftPrefix} datang : ${rec.jamDatang}`;
     }
-    if (!rec?.jamDatang && rec?.jamPulang) {
+    if (!rec.jamDatang && rec.jamPulang) {
       return `TAD ${shiftPrefix} pulang : ${rec.jamPulang}`;
     }
     return 'LA Lupa Absen';
   }
 
-  const datang = rec?.jamDatang || '06:35';
-  const pulang = rec?.jamPulang || '15:20';
+  const datang = rec.jamDatang || '';
+  const pulang = rec.jamPulang || '';
   const code = st === 'TERLAMBAT' ? 'T' : 'Y';
-  return `${code} ${shiftPrefix} datang : ${datang} ${shiftPrefix} pulang : ${pulang}`;
+  if (!datang && !pulang) return code;
+  return `${code} ${shiftPrefix} datang : ${datang || '-'} ${shiftPrefix} pulang : ${pulang || '-'}`;
 };
 
 const buildBkdExcelRowForEmployee = (
@@ -938,18 +1063,20 @@ const buildBkdExcelRowForEmployee = (
       row[header] = formatBkdDailyLogCell(rec, shiftHari, isOff);
     }
 
-    const st: PresensiStatusType = rec?.status || (isOff ? 'LIBUR' : 'HADIR');
-    if (st === 'LUPA_ABSEN') {
-      if (rec?.jamDatang && !rec?.jamPulang) totalTap++;
-      else if (!rec?.jamDatang && rec?.jamPulang) totalTad++;
-    }
-    if (st !== 'LIBUR' && st !== 'ALPA' && st !== 'SAKIT' && st !== 'IZIN' && st !== 'CUTI') {
-      const mIn = parseTimeToMinutes(rec?.jamDatang);
-      const mOut = parseTimeToMinutes(rec?.jamPulang);
-      if (mIn !== null && mOut !== null && mOut > mIn) {
-        totalOfficeMinutes += mOut - mIn;
-      } else if (st === 'HADIR' || st === 'TERLAMBAT' || st === 'DL_PENUH') {
-        totalOfficeMinutes += 8 * 60;
+    if (rec) {
+      const st = rec.status;
+      if (st === 'LUPA_ABSEN') {
+        if (rec.jamDatang && !rec.jamPulang) totalTap++;
+        else if (!rec.jamDatang && rec.jamPulang) totalTad++;
+      }
+      if (st !== 'LIBUR' && st !== 'ALPA' && st !== 'SAKIT' && st !== 'IZIN' && st !== 'CUTI') {
+        const mIn = parseTimeToMinutes(rec.jamDatang);
+        const mOut = parseTimeToMinutes(rec.jamPulang);
+        if (mIn !== null && mOut !== null && mOut > mIn) {
+          totalOfficeMinutes += mOut - mIn;
+        } else if (st === 'HADIR' || st === 'TERLAMBAT' || st === 'DL_PENUH') {
+          totalOfficeMinutes += 8 * 60;
+        }
       }
     }
   }
@@ -1475,18 +1602,19 @@ export const parseImportedPresensiExcel = async (
   const detectedYear = parsedDateCols[0]?.year;
   const detectedMonth = parsedDateCols[0]?.month;
 
-  const existingByNip = new Map(
-    existingEmployees
-      .filter(e => e.nip && e.nip !== '-')
-      .map(e => [e.nip.replace(/^'+/, '').trim(), e])
-  );
-  const existingByName = new Map(
-    existingEmployees.map(e => [e.nama.toLowerCase().replace(/[.,]/g, '').trim(), e])
-  );
+  const existingByNip = new Map<string, PresensiEmployeeItem>();
+  const existingByName = new Map<string, PresensiEmployeeItem>();
+  existingEmployees.forEach(e => {
+    const nipKey = normalizeEmployeeNipKey(e.nip);
+    if (nipKey && !existingByNip.has(nipKey)) existingByNip.set(nipKey, e);
+    const nameKey = normalizeEmployeeNameKey(e.nama);
+    if (nameKey && !existingByName.has(nameKey)) existingByName.set(nameKey, e);
+  });
 
   const holidaySet = new Set((config.holidays || []).map(h => h.date));
   const importedEmployees: PresensiEmployeeItem[] = [];
   const importedMap: Record<string, Record<string, DailyPresensiRecord>> = {};
+  const seenKeyToEmpIndex = new Map<string, number>();
 
   rows.forEach((rawRow, idx) => {
     const nama = String(rawRow['Nama'] || rawRow['NAMA'] || rawRow['nama'] || '').trim();
@@ -1494,9 +1622,11 @@ export const parseImportedPresensiExcel = async (
     const nip = rawNip.replace(/^'+/, '').trim() || '-';
     if (!nama) return;
 
-    const normName = nama.toLowerCase().replace(/[.,]/g, '').trim();
+    const nipKey = normalizeEmployeeNipKey(nip);
+    const normName = normalizeEmployeeNameKey(nama);
     const matched =
-      (nip !== '-' ? existingByNip.get(nip) : undefined) || existingByName.get(normName);
+      (nipKey ? existingByNip.get(nipKey) : undefined) ||
+      (normName ? existingByName.get(normName) : undefined);
 
     const jenisStr = String(
       rawRow['Jenis'] || rawRow['Status'] || rawRow['STATUS'] || ''
@@ -1522,7 +1652,7 @@ export const parseImportedPresensiExcel = async (
       rawRow['Jabatan'] || matched?.jabatan || (kategori === 'Guru' ? 'Guru Mata Pelajaran' : 'Tenaga Kependidikan')
     ).trim();
 
-    const emp: PresensiEmployeeItem = matched
+    const candidateEmp: PresensiEmployeeItem = matched
       ? {
           ...matched,
           nama,
@@ -1545,8 +1675,31 @@ export const parseImportedPresensiExcel = async (
           sourceType: 'manual'
         };
 
-    importedEmployees.push(emp);
-    const empRecs: Record<string, DailyPresensiRecord> = {};
+    // Deduplicate against already parsed rows by id, nip, or normalized name
+    const dupIdx =
+      seenKeyToEmpIndex.get(`id::${candidateEmp.id}`) ??
+      (nipKey ? seenKeyToEmpIndex.get(`nip::${nipKey}`) : undefined) ??
+      (normName ? seenKeyToEmpIndex.get(`name::${normName}`) : undefined);
+
+    let canonicalEmp = candidateEmp;
+    if (dupIdx !== undefined) {
+      canonicalEmp = {
+        ...importedEmployees[dupIdx],
+        ...candidateEmp,
+        id: importedEmployees[dupIdx].id
+      };
+      importedEmployees[dupIdx] = canonicalEmp;
+    } else {
+      const newIdx = importedEmployees.length;
+      importedEmployees.push(canonicalEmp);
+      seenKeyToEmpIndex.set(`id::${canonicalEmp.id}`, newIdx);
+      if (nipKey) seenKeyToEmpIndex.set(`nip::${nipKey}`, newIdx);
+      if (normName) seenKeyToEmpIndex.set(`name::${normName}`, newIdx);
+    }
+
+    const empRecs: Record<string, DailyPresensiRecord> = {
+      ...(importedMap[canonicalEmp.id] || {})
+    };
 
     parsedDateCols.forEach(col => {
       const dateStr = formatDateIso(col.year, col.month, col.day);
@@ -1554,18 +1707,21 @@ export const parseImportedPresensiExcel = async (
       const d = new Date(`${dateStr}T00:00:00`);
       const isOff = d.getDay() === 0 || d.getDay() === 6 || holidaySet.has(dateStr);
 
-      const parsedRec = parseBkdDailyCellText(cellVal, dateStr, emp.jamKerja, config, isOff);
+      const parsedRec = parseBkdDailyCellText(cellVal, dateStr, canonicalEmp.jamKerja, config, isOff);
       if (parsedRec) {
         empRecs[dateStr] = parsedRec;
       }
     });
 
-    importedMap[emp.id] = empRecs;
+    importedMap[canonicalEmp.id] = empRecs;
   });
 
+  const deduped = deduplicatePresensiEmployees(importedEmployees, true);
+  const remappedMap = remapAttendanceMapByEmployeeAliases(importedMap, deduped.idAliasMap);
+
   return {
-    employees: importedEmployees,
-    attendanceMap: importedMap,
+    employees: deduped.employees,
+    attendanceMap: remappedMap,
     detectedYear,
     detectedMonth
   };

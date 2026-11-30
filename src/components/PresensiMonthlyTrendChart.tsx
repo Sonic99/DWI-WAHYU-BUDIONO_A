@@ -20,8 +20,7 @@ import {
 } from '../types';
 import {
   calculateEmployeeMonthlySummary,
-  NAMA_BULAN_ID,
-  seedAttendanceMonthForEmployees
+  NAMA_BULAN_ID
 } from '../utils/presensiBkd';
 import { BarChart3, TrendingUp } from 'lucide-react';
 
@@ -206,9 +205,7 @@ export const PresensiMonthlyTrendChart: React.FC<PresensiMonthlyTrendChartProps>
         }
       }
 
-      const monthMap = hasRecorded
-        ? attendanceMap
-        : seedAttendanceMonthForEmployees({}, employees, config, selectedYear, m);
+      const monthMap = hasRecorded ? attendanceMap : {};
 
       const guruSums = guruEmps.map(emp =>
         calculateEmployeeMonthlySummary(emp, monthMap[emp.id], config, selectedYear, m)
@@ -263,22 +260,24 @@ export const PresensiMonthlyTrendChart: React.FC<PresensiMonthlyTrendChartProps>
         activeDatum: monthlySeries[selectedMonth - 1]
       };
     }
+    const recorded = monthlySeries.filter(d => d.isRecorded);
+    const basis = recorded.length > 0 ? recorded : monthlySeries;
     const avgGuru =
-      Math.round(
-        (monthlySeries.reduce((a, d) => a + d.hadirGuruPct, 0) / monthlySeries.length) * 10
-      ) / 10;
+      recorded.length > 0
+        ? Math.round((basis.reduce((a, d) => a + d.hadirGuruPct, 0) / basis.length) * 10) / 10
+        : 0;
     const avgTendik =
-      Math.round(
-        (monthlySeries.reduce((a, d) => a + d.hadirTendikPct, 0) / monthlySeries.length) * 10
-      ) / 10;
-    const best = monthlySeries.reduce((prev, cur) =>
+      recorded.length > 0
+        ? Math.round((basis.reduce((a, d) => a + d.hadirTendikPct, 0) / basis.length) * 10) / 10
+        : 0;
+    const best = basis.reduce((prev, cur) =>
       cur.hadirSemuaPct > prev.hadirSemuaPct ? cur : prev
     );
     return {
       avgGuru,
       avgTendik,
-      bestMonthLabel: best.bulanSingkat,
-      bestMonthPct: best.hadirSemuaPct,
+      bestMonthLabel: recorded.length > 0 ? best.bulanSingkat : '-',
+      bestMonthPct: recorded.length > 0 ? best.hadirSemuaPct : 0,
       activeDatum: monthlySeries[selectedMonth - 1]
     };
   }, [monthlySeries, employees.length, selectedMonth]);

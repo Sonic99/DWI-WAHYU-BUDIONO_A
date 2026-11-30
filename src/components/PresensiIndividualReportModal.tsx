@@ -474,15 +474,22 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
       <tbody>
         {cols.map(col => {
           const rec = empRecords[col.dateStr];
+          const isUnrecordedWeekday = !rec && !col.isWeekend && !col.holiday;
           const st: PresensiStatusType =
             rec?.status || (col.isWeekend || col.holiday ? 'LIBUR' : 'HADIR');
           const meta = STATUS_PRESENSI_META[st];
           const isOff = st === 'LIBUR';
-          const badgeStyle = getStatusInlineBadgeStyle(st);
+          const badgeStyle = isUnrecordedWeekday
+            ? { color: '#64748b', backgroundColor: '#f8fafc', borderColor: '#cbd5e1' }
+            : getStatusInlineBadgeStyle(st);
           return (
             <tr
               key={col.dateStr}
-              className={isOff ? 'bg-slate-50/90 text-slate-500' : 'bg-white text-slate-900'}
+              className={
+                isOff || isUnrecordedWeekday
+                  ? 'bg-slate-50/90 text-slate-500'
+                  : 'bg-white text-slate-900'
+              }
             >
               <td
                 className="border border-slate-300 py-1 px-1 text-center font-semibold tabular-nums"
@@ -499,7 +506,7 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                     className="font-semibold truncate text-[9.5px]"
                     style={{ color: badgeStyle.color }}
                   >
-                    {meta.label}
+                    {isUnrecordedWeekday ? 'Belum Ada Data' : meta.label}
                   </span>
                   <span
                     className="px-1 py-0.2 rounded-xs border text-[8.5px] font-bold shrink-0"
@@ -508,7 +515,7 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                       fontFamily: activeFonts.monoFont
                     }}
                   >
-                    {meta.code}
+                    {isUnrecordedWeekday ? '—' : meta.code}
                   </span>
                 </div>
               </td>
@@ -570,10 +577,13 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
           ))}
           {dayColumns.map(col => {
             const rec = empRecords[col.dateStr];
+            const isUnrecordedWeekday = !rec && !col.isWeekend && !col.holiday;
             const st: PresensiStatusType =
               rec?.status || (col.isWeekend || col.holiday ? 'LIBUR' : 'HADIR');
             const meta = STATUS_PRESENSI_META[st];
-            const badge = getStatusInlineBadgeStyle(st);
+            const badge = isUnrecordedWeekday
+              ? { color: '#94a3b8', backgroundColor: '#f8fafc', borderColor: '#cbd5e1' }
+              : getStatusInlineBadgeStyle(st);
             return (
               <div
                 key={col.dateStr}
@@ -583,7 +593,7 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                 <span className="font-bold tabular-nums" style={{ fontFamily: activeFonts.monoFont }}>
                   {col.day}
                 </span>
-                <span className="font-extrabold">{meta.code}</span>
+                <span className="font-extrabold">{isUnrecordedWeekday ? '—' : meta.code}</span>
               </div>
             );
           })}
@@ -1229,6 +1239,7 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                   <tbody>
                     {dayColumns.map(col => {
                       const rec = empRecords[col.dateStr];
+                      const isUnrecordedWeekday = !rec && !col.isWeekend && !col.holiday;
                       const st: PresensiStatusType =
                         rec?.status || (col.isWeekend || col.holiday ? 'LIBUR' : 'HADIR');
                       const meta = STATUS_PRESENSI_META[st];
@@ -1236,7 +1247,11 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                       return (
                         <tr
                           key={col.dateStr}
-                          className={isOff ? 'bg-slate-100/80 text-slate-600' : 'bg-white'}
+                          className={
+                            isOff || isUnrecordedWeekday
+                              ? 'bg-slate-100/80 text-slate-600'
+                              : 'bg-white'
+                          }
                         >
                           <td
                             className="border border-slate-900 py-[2px] px-1 text-center tabular-nums"
@@ -1248,7 +1263,7 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                             {col.dayName}
                           </td>
                           <td className="border border-slate-900 py-[2px] px-2 font-semibold">
-                            [{meta.code}] {meta.label}
+                            {isUnrecordedWeekday ? '[—] Belum Ada Data' : `[${meta.code}] ${meta.label}`}
                           </td>
                           <td
                             className="border border-slate-900 py-[2px] px-1.5 text-center tabular-nums"

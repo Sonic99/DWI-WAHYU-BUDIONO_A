@@ -6,7 +6,9 @@ import {
 } from '../types';
 import {
   calculateEmployeeMonthlySummary,
-  NAMA_BULAN_ID
+  deduplicatePresensiEmployees,
+  NAMA_BULAN_ID,
+  remapAttendanceMapByEmployeeAliases
 } from '../utils/presensiBkd';
 import {
   getStoredPresensiMonthlyRepo,
@@ -120,8 +122,18 @@ export const buildPresensiMonthlyRepoItem = (params: {
   } = params;
 
   const bulanName = NAMA_BULAN_ID[month - 1] || `Bulan ${month}`;
-  const monthAttendanceMap = extractMonthAttendanceMap(attendanceMap, year, month, employees);
-  const clonedEmployees = employees.map(e => ({ ...e }));
+  const deduped = deduplicatePresensiEmployees(employees, true);
+  const clonedEmployees = deduped.employees.map(e => ({ ...e }));
+  const remappedAttendance = remapAttendanceMapByEmployeeAliases(
+    attendanceMap,
+    deduped.idAliasMap
+  );
+  const monthAttendanceMap = extractMonthAttendanceMap(
+    remappedAttendance,
+    year,
+    month,
+    clonedEmployees
+  );
 
   let guruCount = 0;
   let tendikCount = 0;
@@ -183,8 +195,27 @@ export const buildPresensiMonthlyRepoItem = (params: {
   };
 };
 
+const sanitizeRepoItemDuplicates = (
+  item: PresensiMonthlyRepoItem
+): PresensiMonthlyRepoItem => {
+  const deduped = deduplicatePresensiEmployees(item.employees || [], true);
+  if (deduped.removedCount === 0) return item;
+  const remappedMap = remapAttendanceMapByEmployeeAliases(
+    item.monthAttendanceMap || {},
+    deduped.idAliasMap
+  );
+  return {
+    ...item,
+    employeeCount: deduped.employees.length,
+    guruCount: deduped.employees.filter(e => e.kategori === 'Guru').length,
+    tendikCount: deduped.employees.filter(e => e.kategori !== 'Guru').length,
+    employees: deduped.employees,
+    monthAttendanceMap: remappedMap
+  };
+};
+
 export const loadPresensiMonthlyRepo = async (): Promise<PresensiMonthlyRepoItem[]> => {
-  const lsList = getStoredPresensiMonthlyRepo();
+  const lsList = getStoredPresensiMonthlyRepo().map(sanitizeRepoItemDuplicates);
   const db = await openRepoDatabase();
   if (!db) {
     return sortRepoList(lsList);
@@ -196,7 +227,9 @@ export const loadPresensiMonthlyRepo = async (): Promise<PresensiMonthlyRepoItem
       const store = tx.objectStore(STORE_SNAPSHOTS);
       const req = store.getAll();
       req.onsuccess = () => {
-        const idbList: PresensiMonthlyRepoItem[] = Array.isArray(req.result) ? req.result : [];
+        const idbList: PresensiMonthlyRepoItem[] = Array.isArray(req.result)
+          ? req.result.map(sanitizeRepoItemDuplicates)
+          : [];
         const byId = new Map<string, PresensiMonthlyRepoItem>();
         lsList.forEach(item => {
           if (item && item.id) byId.set(item.id, item);

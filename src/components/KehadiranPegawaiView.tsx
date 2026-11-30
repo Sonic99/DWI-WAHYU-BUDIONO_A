@@ -26,6 +26,7 @@ import {
 } from '../services/storageService';
 import {
   calculateEmployeeMonthlySummary,
+  deduplicatePresensiEmployees,
   downloadPresensiExcelTemplate,
   evaluateAttendancePredicate,
   evaluateEarlyLeaveMinutes,
@@ -39,8 +40,8 @@ import {
   normalizePresensiAtasanJabatan,
   parseImportedPresensiExcel,
   recalculateAttendanceMapWithConfig,
+  remapAttendanceMapByEmployeeAliases,
   sanitizeHolidaysInAttendanceMap,
-  seedAttendanceMonthForEmployees,
   STATUS_PRESENSI_META,
   syncEmployeesFromGtkDatabase
 } from '../utils/presensiBkd';
@@ -237,9 +238,11 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
 
   const [isLegendOpen, setIsLegendOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
-  const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
+  const [importMode, setImportMode] = useState<'merge' | 'replace'>('replace');
   const [autoSaveImportToRepo, setAutoSaveImportToRepo] = useState(true);
   const [importArchiveLabel, setImportArchiveLabel] = useState('');
+  const [isClearDataOpen, setIsClearDataOpen] = useState(false);
+  const [clearEmployeeOption, setClearEmployeeOption] = useState<'keep' | 'empty'>('keep');
 
   const [isRepoModalOpen, setIsRepoModalOpen] = useState(false);
   const [monthlyRepo, setMonthlyRepo] = useState<PresensiMonthlyRepoItem[]>([]);
@@ -293,30 +296,35 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
     };
   }, []);
 
-  // Seed empty dates cleanly when changing month/year
+  // Pastikan daftar pegawai bebas duplikat saat mount tanpa menghasilkan data absensi dummy
   useEffect(() => {
-    setAttendanceMap(prev =>
-      seedAttendanceMonthForEmployees(prev, employees, config, selectedYear, selectedMonth)
-    );
-  }, [selectedYear, selectedMonth]);
+    setEmployees(prev => {
+      const deduped = deduplicatePresensiEmployees(prev);
+      if (deduped.removedCount > 0) {
+        if (Object.keys(deduped.idAliasMap).length > 0) {
+          setAttendanceMap(curr =>
+            remapAttendanceMapByEmployeeAliases(curr, deduped.idAliasMap)
+          );
+        }
+        return deduped.employees;
+      }
+      return prev;
+    });
+  }, []);
 
   const handleSyncFromGtkMaster = () => {
     const merged = syncEmployeesFromGtkDatabase(employees, guruList, tendikList);
-    const seededMap = seedAttendanceMonthForEmployees(
-      attendanceMap,
-      merged,
-      config,
-      selectedYear,
-      selectedMonth
-    );
-    setEmployees(merged);
-    setAttendanceMap(seededMap);
+    const deduped = deduplicatePresensiEmployees(merged);
+    setEmployees(deduped.employees);
+    if (Object.keys(deduped.idAliasMap).length > 0) {
+      setAttendanceMap(prev => remapAttendanceMapByEmployeeAliases(prev, deduped.idAliasMap));
+    }
     appendAuditLog(
       'SINKRON_PRESENSI_GTK',
-      `${currentUser.name} menyinkronkan ${merged.length} data Guru & Tendik ke modul Kehadiran.`
+      `${currentUser.name} menyinkronkan ${deduped.employees.length} data Guru & Tendik ke modul Kehadiran.`
     );
     notify(
-      `Berhasil menyinkronkan ${merged.length} Guru & Karyawan dari Master Data GTK.`
+      `Berhasil menyinkronkan ${deduped.employees.length} Guru & Karyawan dari Master Data GTK (bebas duplikat & tanpa data dummy).`
     );
   };
 
@@ -613,10 +621,54 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
 
   const handleSanitizeHolidays = () => {
     setAttendanceMap(prev =>
-      sanitizeHolidaysInAttendanceMap(prev, config.holidays || [], employees, config)
+      sanitizeHolidaysInAttendanceMap(prev, config.holidays || [], employees, config, true)
     );
     notify(
       `Seluruh akhir pekan & ${config.holidays.length} hari libur resmi telah diselaraskan.`
+    );
+  };
+
+  const handleClearAttendanceData = (scope: 'month' | 'all') => {
+    const bln = NAMA_BULAN_ID[selectedMonth - 1] || String(selectedMonth);
+    if (scope === 'month') {
+      const prefix = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-`;
+      setAttendanceMap(prev => {
+        const next: Record<string, Record<string, DailyPresensiRecord>> = {};
+        Object.entries(prev).forEach(([empId, recs]) => {
+          const kept: Record<string, DailyPresensiRecord> = {};
+          Object.entries(recs || {}).forEach(([dStr, rec]) => {
+            if (!dStr.startsWith(prefix)) kept[dStr] = rec;
+          });
+          if (Object.keys(kept).length > 0) next[empId] = kept;
+        });
+        return next;
+      });
+      if (clearEmployeeOption === 'empty') {
+        setEmployees([]);
+      }
+      appendAuditLog(
+        'HAPUS_ABSENSI_BULAN',
+        `${currentUser.name} mengosongkan seluruh data absensi periode ${bln} ${selectedYear}.`
+      );
+      setIsClearDataOpen(false);
+      notify(`Seluruh data absensi bulan ${bln} ${selectedYear} berhasil dikosongkan.`);
+      return;
+    }
+
+    setAttendanceMap({});
+    setBuktiList([]);
+    if (clearEmployeeOption === 'empty') {
+      setEmployees([]);
+    }
+    appendAuditLog(
+      'HAPUS_SEMUA_ABSENSI',
+      `${currentUser.name} menghapus seluruh data dummy / timpa absensi guru dan tendik.`
+    );
+    setIsClearDataOpen(false);
+    notify(
+      clearEmployeeOption === 'empty'
+        ? 'Seluruh data absensi dan daftar pegawai berhasil dikosongkan. Siap impor Excel BKD.'
+        : 'Seluruh data absensi guru & tendik berhasil dihapus bersih.'
     );
   };
 
@@ -636,7 +688,8 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
           recalculateAttendanceMapWithConfig(prev, normalizedDraft),
           normalizedDraft.holidays || [],
           employees,
-          normalizedDraft
+          normalizedDraft,
+          false
         )
       );
     }
@@ -650,21 +703,14 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
 
   const handleSaveEmployee = () => {
     if (!editingEmp || !editingEmp.nama.trim()) return;
-    setEmployees(prev => {
-      const exists = prev.some(e => e.id === editingEmp.id);
-      return exists
-        ? prev.map(e => (e.id === editingEmp.id ? editingEmp : e))
-        : [editingEmp, ...prev];
-    });
-    setAttendanceMap(prev =>
-      seedAttendanceMonthForEmployees(
-        prev,
-        [editingEmp],
-        config,
-        selectedYear,
-        selectedMonth
-      )
-    );
+    const combined = employees.some(e => e.id === editingEmp.id)
+      ? employees.map(e => (e.id === editingEmp.id ? editingEmp : e))
+      : [editingEmp, ...employees];
+    const deduped = deduplicatePresensiEmployees(combined, true);
+    setEmployees(deduped.employees);
+    if (Object.keys(deduped.idAliasMap).length > 0) {
+      setAttendanceMap(prev => remapAttendanceMapByEmployeeAliases(prev, deduped.idAliasMap));
+    }
     setIsEmployeeModalOpen(false);
     setEditingEmp(null);
     notify(`Data pegawai "${editingEmp.nama}" disimpan.`);
@@ -768,33 +814,59 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
 
       const targetYear = parsed.detectedYear || selectedYear;
       const targetMonth = parsed.detectedMonth || selectedMonth;
-      const cleanedImportedMap = sanitizeHolidaysInAttendanceMap(
+      const monthPrefix = `${targetYear}-${String(targetMonth).padStart(2, '0')}-`;
+
+      // Pastikan bebas duplikat dan data absensi persis mengikuti isi file Excel yang diupload
+      const dedupedExcel = deduplicatePresensiEmployees(parsed.employees, true);
+      const exactExcelEmployees = dedupedExcel.employees;
+      const exactExcelMap = remapAttendanceMapByEmployeeAliases(
         parsed.attendanceMap,
-        config.holidays || [],
-        parsed.employees,
-        config
+        dedupedExcel.idAliasMap
       );
 
       if (importMode === 'replace') {
-        setEmployees(parsed.employees);
-        setAttendanceMap(cleanedImportedMap);
-      } else {
-        setEmployees(prev => {
-          const byId = new Map(prev.map(x => [x.id, x]));
-          parsed.employees.forEach(x => byId.set(x.id, x));
-          return Array.from(byId.values());
-        });
+        setEmployees(exactExcelEmployees);
         setAttendanceMap(prev => {
-          const merged = { ...prev };
-          Object.entries(cleanedImportedMap).forEach(([id, recs]) => {
+          const next: Record<string, Record<string, DailyPresensiRecord>> = {};
+          const allowedIds = new Set(exactExcelEmployees.map(emp => emp.id));
+          Object.entries(prev).forEach(([empId, recs]) => {
+            if (!allowedIds.has(empId)) return;
+            const keptOtherMonths: Record<string, DailyPresensiRecord> = {};
+            Object.entries(recs || {}).forEach(([dStr, rec]) => {
+              if (!dStr.startsWith(monthPrefix)) keptOtherMonths[dStr] = rec;
+            });
+            if (Object.keys(keptOtherMonths).length > 0) {
+              next[empId] = keptOtherMonths;
+            }
+          });
+          Object.entries(exactExcelMap).forEach(([empId, recs]) => {
+            next[empId] = {
+              ...(next[empId] || {}),
+              ...recs
+            };
+          });
+          return next;
+        });
+      } else {
+        const mergedListInfo = deduplicatePresensiEmployees(
+          [...employees, ...exactExcelEmployees],
+          true
+        );
+        setEmployees(mergedListInfo.employees);
+        setAttendanceMap(prev => {
+          const remappedPrev = remapAttendanceMapByEmployeeAliases(
+            prev,
+            mergedListInfo.idAliasMap
+          );
+          const remappedExcel = remapAttendanceMapByEmployeeAliases(
+            exactExcelMap,
+            mergedListInfo.idAliasMap
+          );
+          const merged = { ...remappedPrev };
+          Object.entries(remappedExcel).forEach(([id, recs]) => {
             merged[id] = { ...(merged[id] || {}), ...recs };
           });
-          return sanitizeHolidaysInAttendanceMap(
-            merged,
-            config.holidays || [],
-            parsed.employees,
-            config
-          );
+          return merged;
         });
       }
 
@@ -810,8 +882,8 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
           sourceType: 'excel_import',
           importMode,
           importedBy: currentUser.name,
-          employees: parsed.employees,
-          attendanceMap: cleanedImportedMap,
+          employees: exactExcelEmployees,
+          attendanceMap: exactExcelMap,
           config,
           hasRawExcelFile: true
         });
@@ -831,6 +903,9 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
         setSelectedYear(parsed.detectedYear);
         setSelectedMonth(parsed.detectedMonth);
       }
+      if (exactExcelEmployees[0]) {
+        setIndividualEmpId(exactExcelEmployees[0].id);
+      }
       setImportArchiveLabel('');
       setIsImportOpen(false);
       const detectedPeriodLabel =
@@ -838,8 +913,8 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
           ? ` (${NAMA_BULAN_ID[parsed.detectedMonth - 1] || parsed.detectedMonth} ${parsed.detectedYear})`
           : '';
       notify(
-        `Berhasil mengimpor log presensi BKD ${parsed.employees.length} GTK${detectedPeriodLabel}${
-          autoSaveImportToRepo ? ' & tersimpan di Repositori Bulanan.' : '.'
+        `Berhasil mengimpor log presensi BKD ${exactExcelEmployees.length} GTK${detectedPeriodLabel}${
+          autoSaveImportToRepo ? ' & diarsipkan persis sesuai Excel ke Repositori Bulanan.' : '.'
         }`
       );
     } catch {
@@ -853,14 +928,25 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
     customLabel?: string,
     customNote?: string
   ) => {
+    const deduped = deduplicatePresensiEmployees(employees, true);
+    const remappedMap = remapAttendanceMapByEmployeeAliases(attendanceMap, deduped.idAliasMap);
+    const monthPrefix = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-`;
+    // Jika terdapat pegawai yang memang punya data bulan aktif, arsipkan persis data bulan tersebut
+    const activeMonthEmployees = deduped.employees.filter(emp => {
+      const empRecs = remappedMap[emp.id];
+      return empRecs && Object.keys(empRecs).some(d => d.startsWith(monthPrefix));
+    });
+    const employeesToArchive =
+      activeMonthEmployees.length > 0 ? activeMonthEmployees : deduped.employees;
+
     const repoItem = buildPresensiMonthlyRepoItem({
       year: selectedYear,
       month: selectedMonth,
       label: customLabel,
       sourceType: 'manual_snapshot',
       importedBy: currentUser.name,
-      employees,
-      attendanceMap,
+      employees: employeesToArchive,
+      attendanceMap: remappedMap,
       config,
       catatan: customNote,
       hasRawExcelFile: false
@@ -872,7 +958,7 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
       `${currentUser.name} mengarsipkan snapshot presensi ${NAMA_BULAN_ID[selectedMonth - 1]} ${selectedYear} ke Repositori Bulanan.`
     );
     notify(
-      `Snapshot ${NAMA_BULAN_ID[selectedMonth - 1]} ${selectedYear} berhasil disimpan ke Repositori Bulanan.`
+      `Snapshot ${NAMA_BULAN_ID[selectedMonth - 1]} ${selectedYear} (${employeesToArchive.length} GTK) berhasil diarsipkan tanpa duplikasi.`
     );
   };
 
@@ -881,56 +967,68 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
     options: { replaceEmployees: boolean; openIndividualReport?: boolean }
   ) => {
     const monthPrefix = `${item.year}-${String(item.month).padStart(2, '0')}-`;
+    const archiveDeduped = deduplicatePresensiEmployees(item.employees || [], true);
+    const archiveMap = remapAttendanceMapByEmployeeAliases(
+      item.monthAttendanceMap || {},
+      archiveDeduped.idAliasMap
+    );
 
     if (options.replaceEmployees) {
-      setEmployees(item.employees.map(e => ({ ...e })));
-    } else {
-      setEmployees(prev => {
-        const byId = new Map(prev.map(x => [x.id, x]));
-        item.employees.forEach(x => {
-          if (!byId.has(x.id)) {
-            byId.set(x.id, { ...x });
-          } else {
-            byId.set(x.id, { ...byId.get(x.id)!, ...x });
-          }
+      setEmployees(archiveDeduped.employees.map(e => ({ ...e })));
+      setAttendanceMap(prev => {
+        const next: Record<string, Record<string, DailyPresensiRecord>> = {};
+        const allowedIds = new Set(archiveDeduped.employees.map(e => e.id));
+        Object.entries(prev).forEach(([empId, recs]) => {
+          if (!allowedIds.has(empId)) return;
+          const kept: Record<string, DailyPresensiRecord> = {};
+          Object.entries(recs || {}).forEach(([dStr, rec]) => {
+            if (!dStr.startsWith(monthPrefix)) kept[dStr] = rec;
+          });
+          if (Object.keys(kept).length > 0) next[empId] = kept;
         });
-        return Array.from(byId.values());
+        Object.entries(archiveMap).forEach(([empId, monthRecs]) => {
+          next[empId] = {
+            ...(next[empId] || {}),
+            ...monthRecs
+          };
+        });
+        return next;
+      });
+    } else {
+      const mergedListInfo = deduplicatePresensiEmployees(
+        [...employees, ...archiveDeduped.employees.map(e => ({ ...e }))],
+        true
+      );
+      setEmployees(mergedListInfo.employees);
+      setAttendanceMap(prev => {
+        const next = remapAttendanceMapByEmployeeAliases(prev, mergedListInfo.idAliasMap);
+        Object.keys(next).forEach(empId => {
+          const currentEmpRecs = next[empId];
+          if (!currentEmpRecs) return;
+          const kept: Record<string, DailyPresensiRecord> = {};
+          Object.entries(currentEmpRecs).forEach(([dStr, rec]) => {
+            if (!dStr.startsWith(monthPrefix)) kept[dStr] = rec;
+          });
+          next[empId] = kept;
+        });
+        const remappedArchiveMap = remapAttendanceMapByEmployeeAliases(
+          archiveMap,
+          mergedListInfo.idAliasMap
+        );
+        Object.entries(remappedArchiveMap).forEach(([empId, monthRecs]) => {
+          next[empId] = {
+            ...(next[empId] || {}),
+            ...monthRecs
+          };
+        });
+        return next;
       });
     }
 
-    setAttendanceMap(prev => {
-      const next = { ...prev };
-      // Clear any stale entries strictly for the target archive month before applying archive data
-      Object.keys(next).forEach(empId => {
-        const currentEmpRecs = next[empId];
-        if (!currentEmpRecs) return;
-        const kept: Record<string, DailyPresensiRecord> = {};
-        Object.entries(currentEmpRecs).forEach(([dStr, rec]) => {
-          if (!dStr.startsWith(monthPrefix)) {
-            kept[dStr] = rec;
-          }
-        });
-        next[empId] = kept;
-      });
-      // Apply archived month records
-      Object.entries(item.monthAttendanceMap || {}).forEach(([empId, monthRecs]) => {
-        next[empId] = {
-          ...(next[empId] || {}),
-          ...monthRecs
-        };
-      });
-      return sanitizeHolidaysInAttendanceMap(
-        next,
-        config.holidays || [],
-        item.employees,
-        config
-      );
-    });
-
     setSelectedYear(item.year);
     setSelectedMonth(item.month);
-    if (item.employees[0]) {
-      setIndividualEmpId(item.employees[0].id);
+    if (archiveDeduped.employees[0]) {
+      setIndividualEmpId(archiveDeduped.employees[0].id);
     }
     setIsRepoModalOpen(false);
     if (options.openIndividualReport) {
@@ -940,7 +1038,7 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
     }
     const bln = NAMA_BULAN_ID[item.month - 1] || String(item.month);
     notify(
-      `Arsip "${item.label}" (${bln} ${item.year}, ${item.employeeCount} GTK) dimunculkan untuk pelaporan.`
+      `Arsip "${item.label}" (${bln} ${item.year}, ${archiveDeduped.employees.length} GTK) dimunculkan sesuai data arsip.`
     );
   };
 
@@ -948,20 +1046,22 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
     const matching = monthlyRepo.filter(r => r.year === year);
     if (matching.length === 0) return;
 
-    setEmployees(prev => {
-      const byId = new Map(prev.map(x => [x.id, x]));
-      matching.forEach(item => {
-        item.employees.forEach(e => {
-          if (!byId.has(e.id)) byId.set(e.id, { ...e });
-        });
-      });
-      return Array.from(byId.values());
+    const combinedEmployees = [...employees];
+    matching.forEach(item => {
+      item.employees.forEach(e => combinedEmployees.push({ ...e }));
     });
+    const deduped = deduplicatePresensiEmployees(combinedEmployees, true);
+    setEmployees(deduped.employees);
 
     setAttendanceMap(prev => {
-      const next = { ...prev };
+      let next = remapAttendanceMapByEmployeeAliases(prev, deduped.idAliasMap);
       matching.forEach(item => {
-        Object.entries(item.monthAttendanceMap || {}).forEach(([empId, recs]) => {
+        const itemDeduped = deduplicatePresensiEmployees(item.employees || [], true);
+        const itemMap = remapAttendanceMapByEmployeeAliases(
+          item.monthAttendanceMap || {},
+          { ...itemDeduped.idAliasMap, ...deduped.idAliasMap }
+        );
+        Object.entries(itemMap).forEach(([empId, recs]) => {
           next[empId] = { ...(next[empId] || {}), ...recs };
         });
       });
@@ -971,7 +1071,7 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
     setIsRepoModalOpen(false);
     setIsDashboardOpen(true);
     notify(
-      `${matching.length} arsip bulanan tahun ${year} dimuat ke grafik tren & tabel pelaporan.`
+      `${matching.length} arsip bulanan tahun ${year} dimuat ke grafik tren & tabel pelaporan (bebas duplikat).`
     );
   };
 
@@ -1233,6 +1333,15 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
           >
             <Sparkles className="w-3.5 h-3.5 text-sky-300" />
             <span>Bersihkan Libur</span>
+          </button>
+
+          <button
+            onClick={() => setIsClearDataOpen(true)}
+            className="px-3 py-1.5 text-xs font-semibold bg-rose-700/90 hover:bg-rose-600 text-white border border-rose-500/70 rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            title="Hapus data dummy / data timpa absensi guru dan tendik"
+          >
+            <Trash2 className="w-3.5 h-3.5 text-rose-100" />
+            <span>Hapus Data Absensi</span>
           </button>
 
           <button
@@ -1608,6 +1717,7 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
 
                       {dayColumns.map(col => {
                         const rec = empRecs[col.dateStr];
+                        const isUnrecordedWeekday = !rec && !col.isWeekend && !col.holiday;
                         const status: PresensiStatusType =
                           rec?.status || (col.isWeekend || col.holiday ? 'LIBUR' : 'HADIR');
                         const meta = STATUS_PRESENSI_META[status];
@@ -1616,14 +1726,20 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                             key={`${emp.id}-${col.dateStr}`}
                             onClick={() => handleOpenCellEdit(emp, col.dateStr)}
                             title={
-                              rec?.keterangan
+                              isUnrecordedWeekday
+                                ? 'Belum ada data absensi (Klik untuk isi atau impor Excel)'
+                                : rec?.keterangan
                                 ? `${meta.label} — ${rec.keterangan}`
                                 : `${meta.label}${rec?.jamDatang ? ` (${rec.jamDatang}–${rec.jamPulang || '-'})` : ''}`
                             }
-                            className={`border border-slate-200 px-0.5 py-1 text-center cursor-pointer transition-all hover:ring-2 hover:ring-emerald-500 hover:z-10 ${meta.cellBg} ${meta.cellText}`}
+                            className={`border border-slate-200 px-0.5 py-1 text-center cursor-pointer transition-all hover:ring-2 hover:ring-emerald-500 hover:z-10 ${
+                              isUnrecordedWeekday
+                                ? 'bg-slate-50/70 text-slate-400'
+                                : `${meta.cellBg} ${meta.cellText}`
+                            }`}
                           >
                             <div className="font-extrabold text-[10.5px] leading-none">
-                              {meta.code}
+                              {isUnrecordedWeekday ? '—' : meta.code}
                             </div>
                             {rec?.jamDatang && status !== 'LIBUR' && (
                               <div className="text-[8.5px] font-mono tabular-nums opacity-85 mt-0.5 leading-none">
@@ -2784,8 +2900,8 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                   onChange={e => setImportMode(e.target.value as 'merge' | 'replace')}
                   className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
                 >
-                  <option value="merge">Gabungkan &amp; Perbarui (Merge)</option>
-                  <option value="replace">Ganti Semua Daftar Pegawai</option>
+                  <option value="replace">Gunakan Data Excel Ini Saja (Hapus/Ganti Timpa)</option>
+                  <option value="merge">Gabungkan &amp; Perbarui Tanpa Duplikat (Merge)</option>
                 </select>
               </div>
 
@@ -2822,6 +2938,74 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                   className="hidden"
                 />
               </label>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 8A: Hapus Data Dummy / Kosongkan Absensi */}
+      {isClearDataOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/65 flex items-center justify-center p-4 print:hidden">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
+            <div className="px-5 py-3.5 bg-rose-900 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Trash2 className="w-4 h-4 text-rose-200" />
+                <h3 className="text-sm font-bold">Hapus Data Dummy / Kosongkan Absensi</h3>
+              </div>
+              <button
+                onClick={() => setIsClearDataOpen(false)}
+                className="p-1 rounded-lg hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4 text-xs text-slate-700">
+              <p className="leading-relaxed">
+                Gunakan menu ini untuk membersihkan seluruh data dummy, sisa impor sebelumnya, atau data timpa pada tabel absensi guru dan tendik. Arsip resmi yang sudah tersimpan di <strong>Repositori Bulanan</strong> tetap aman.
+              </p>
+
+              <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
+                <div className="font-bold text-slate-900">Daftar Pegawai Setelah Dihapus:</div>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="clearEmpOpt"
+                    checked={clearEmployeeOption === 'keep'}
+                    onChange={() => setClearEmployeeOption('keep')}
+                  />
+                  <span>Pertahankan daftar nama pegawai, kosongkan catatan kehadirannya saja</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="clearEmpOpt"
+                    checked={clearEmployeeOption === 'empty'}
+                    onChange={() => setClearEmployeeOption('empty')}
+                  />
+                  <span>Kosongkan daftar pegawai &amp; catatan kehadiran (siap unggah Excel murni)</span>
+                </label>
+              </div>
+
+              <div className="flex flex-col gap-2 pt-1">
+                <button
+                  onClick={() => handleClearAttendanceData('month')}
+                  className="w-full py-2.5 px-3 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 font-bold cursor-pointer"
+                >
+                  Kosongkan Absensi Bulan {bulanLabel} {selectedYear} Saja
+                </button>
+                <button
+                  onClick={() => handleClearAttendanceData('all')}
+                  className="w-full py-2.5 px-3 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-bold cursor-pointer"
+                >
+                  Hapus Seluruh Data Absensi (Semua Bulan)
+                </button>
+                <button
+                  onClick={() => setIsClearDataOpen(false)}
+                  className="w-full py-2 px-3 rounded-lg border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 cursor-pointer"
+                >
+                  Batal
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -3003,15 +3187,18 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                           </td>
                           {dayColumns.map(col => {
                             const rec = empRecs[col.dateStr];
+                            const isUnrecordedWeekday = !rec && !col.isWeekend && !col.holiday;
                             const st: PresensiStatusType =
                               rec?.status ||
                               (col.isWeekend || col.holiday ? 'LIBUR' : 'HADIR');
-                            const code = STATUS_PRESENSI_META[st].code;
+                            const code = isUnrecordedWeekday ? '—' : STATUS_PRESENSI_META[st].code;
                             return (
                               <td
                                 key={col.dateStr}
                                 className={`border border-slate-900 text-center font-bold ${
-                                  st === 'LIBUR'
+                                  isUnrecordedWeekday
+                                    ? 'bg-slate-50 text-slate-400'
+                                    : st === 'LIBUR'
                                     ? 'bg-slate-100 text-slate-500'
                                     : st === 'TERLAMBAT'
                                     ? 'bg-amber-100 text-amber-900'
