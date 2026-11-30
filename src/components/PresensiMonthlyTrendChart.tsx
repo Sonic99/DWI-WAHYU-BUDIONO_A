@@ -205,13 +205,29 @@ export const PresensiMonthlyTrendChart: React.FC<PresensiMonthlyTrendChartProps>
         }
       }
 
-      const monthMap = hasRecorded ? attendanceMap : {};
+      if (!hasRecorded) {
+        return {
+          month: m,
+          bulanSingkat: bShort,
+          bulanPenuh: `${NAMA_BULAN_ID[idx]} ${selectedYear}`,
+          hadirGuruPct: 0,
+          hadirTendikPct: 0,
+          hadirSemuaPct: 0,
+          hadirTepatHari: 0,
+          terlambatHari: 0,
+          dinasLuarHari: 0,
+          izinSakitCutiHari: 0,
+          alpaHari: 0,
+          avgMenitTelat: 0,
+          isRecorded: false
+        };
+      }
 
       const guruSums = guruEmps.map(emp =>
-        calculateEmployeeMonthlySummary(emp, monthMap[emp.id], config, selectedYear, m)
+        calculateEmployeeMonthlySummary(emp, attendanceMap[emp.id], config, selectedYear, m)
       );
       const tendikSums = tendikEmps.map(emp =>
-        calculateEmployeeMonthlySummary(emp, monthMap[emp.id], config, selectedYear, m)
+        calculateEmployeeMonthlySummary(emp, attendanceMap[emp.id], config, selectedYear, m)
       );
       const allSums = [...guruSums, ...tendikSums];
 
@@ -245,7 +261,7 @@ export const PresensiMonthlyTrendChart: React.FC<PresensiMonthlyTrendChartProps>
         alpaHari,
         avgMenitTelat:
           allSums.length > 0 ? Math.round((totalMenitTelat / allSums.length) * 10) / 10 : 0,
-        isRecorded: hasRecorded
+        isRecorded: true
       };
     });
   }, [employees, attendanceMap, config, selectedYear]);

@@ -1158,7 +1158,11 @@ export const getStoredPresensiEmployees = (): PresensiEmployeeItem[] => {
 
 export const saveStoredPresensiEmployees = (list: PresensiEmployeeItem[]): void => {
   const deduped = deduplicatePresensiEmployees(list);
-  localStorage.setItem(STORAGE_KEYS.PRESENSI_EMPLOYEES, JSON.stringify(deduped.employees));
+  try {
+    localStorage.setItem(STORAGE_KEYS.PRESENSI_EMPLOYEES, JSON.stringify(deduped.employees));
+  } catch {
+    // IndexedDB persists active employee list safely when localStorage is full
+  }
 };
 
 const PRESENSI_DUMMY_PURGE_FLAG = 'sip_tu_presensi_purged_dummy_v1';
@@ -1211,10 +1215,48 @@ export const getStoredPresensiMap = (
   }
 };
 
+const trimPresensiMapToRecentMonths = (
+  map: Record<string, Record<string, DailyPresensiRecord>>,
+  maxMonths: number
+): Record<string, Record<string, DailyPresensiRecord>> => {
+  const months = new Set<string>();
+  Object.values(map || {}).forEach(recs => {
+    Object.keys(recs || {}).forEach(dStr => {
+      if (dStr.length >= 7) months.add(dStr.slice(0, 7));
+    });
+  });
+  const sortedMonths = Array.from(months).sort().slice(-maxMonths);
+  const allowedMonths = new Set(sortedMonths);
+  const trimmed: Record<string, Record<string, DailyPresensiRecord>> = {};
+  Object.entries(map || {}).forEach(([empId, recs]) => {
+    const kept: Record<string, DailyPresensiRecord> = {};
+    Object.entries(recs || {}).forEach(([dStr, rec]) => {
+      if (allowedMonths.has(dStr.slice(0, 7))) kept[dStr] = rec;
+    });
+    if (Object.keys(kept).length > 0) trimmed[empId] = kept;
+  });
+  return trimmed;
+};
+
 export const saveStoredPresensiMap = (
   map: Record<string, Record<string, DailyPresensiRecord>>
 ): void => {
-  localStorage.setItem(STORAGE_KEYS.PRESENSI_MAP, JSON.stringify(map));
+  try {
+    const json = JSON.stringify(map);
+    if (json.length <= 1500000) {
+      localStorage.setItem(STORAGE_KEYS.PRESENSI_MAP, json);
+      return;
+    }
+    const recentTwo = trimPresensiMapToRecentMonths(map, 2);
+    localStorage.setItem(STORAGE_KEYS.PRESENSI_MAP, JSON.stringify(recentTwo));
+  } catch {
+    try {
+      const recentOne = trimPresensiMapToRecentMonths(map, 1);
+      localStorage.setItem(STORAGE_KEYS.PRESENSI_MAP, JSON.stringify(recentOne));
+    } catch {
+      // IndexedDB holds full multi-month attendanceMap safely
+    }
+  }
 };
 
 export const getStoredPresensiBukti = (): PresensiBuktiIzinItem[] => {
@@ -1229,7 +1271,11 @@ export const getStoredPresensiBukti = (): PresensiBuktiIzinItem[] => {
 };
 
 export const saveStoredPresensiBukti = (list: PresensiBuktiIzinItem[]): void => {
-  localStorage.setItem(STORAGE_KEYS.PRESENSI_BUKTI, JSON.stringify(list));
+  try {
+    localStorage.setItem(STORAGE_KEYS.PRESENSI_BUKTI, JSON.stringify(list));
+  } catch {
+    // ignore localStorage quota errors
+  }
 };
 
 export const getStoredPresensiMonthlyRepo = (): PresensiMonthlyRepoItem[] => {
@@ -1245,14 +1291,30 @@ export const getStoredPresensiMonthlyRepo = (): PresensiMonthlyRepoItem[] => {
 
 export const saveStoredPresensiMonthlyRepo = (list: PresensiMonthlyRepoItem[]): void => {
   try {
-    localStorage.setItem(STORAGE_KEYS.PRESENSI_MONTHLY_REPO, JSON.stringify(list));
+    const compactMetaOnly = list.map(item => ({
+      ...item,
+      employees: [],
+      monthAttendanceMap: {}
+    }));
+    // Keep full payload in localStorage only when tiny; IndexedDB holds full snapshots for all months
+    if (list.length <= 1) {
+      const json = JSON.stringify(list);
+      if (json.length <= 450000) {
+        localStorage.setItem(STORAGE_KEYS.PRESENSI_MONTHLY_REPO, json);
+        return;
+      }
+    }
+    localStorage.setItem(STORAGE_KEYS.PRESENSI_MONTHLY_REPO, JSON.stringify(compactMetaOnly));
   } catch {
-    // Graceful guard when localStorage quota is full; IndexedDB persists unlimited monthly archives
     try {
-      const compact = list.slice(0, 6);
-      localStorage.setItem(STORAGE_KEYS.PRESENSI_MONTHLY_REPO, JSON.stringify(compact));
+      const minimal = list.slice(0, 24).map(item => ({
+        ...item,
+        employees: [],
+        monthAttendanceMap: {}
+      }));
+      localStorage.setItem(STORAGE_KEYS.PRESENSI_MONTHLY_REPO, JSON.stringify(minimal));
     } catch {
-      // ignore if still exceeding quota
+      // ignore if still exceeding quota; IndexedDB persists unlimited monthly archives
     }
   }
 };

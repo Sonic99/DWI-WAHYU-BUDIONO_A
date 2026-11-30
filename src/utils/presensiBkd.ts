@@ -239,6 +239,20 @@ export const evaluateLatenessStatus = (
   };
 };
 
+const DAY_OF_WEEK_CACHE = new Map<string, number>();
+
+export const getDayOfWeekFromIso = (dateStr: string): number => {
+  const cached = DAY_OF_WEEK_CACHE.get(dateStr);
+  if (cached !== undefined) return cached;
+  const d = new Date(`${dateStr}T00:00:00`);
+  const dow = isNaN(d.getTime()) ? 1 : d.getDay();
+  if (DAY_OF_WEEK_CACHE.size > 4000) {
+    DAY_OF_WEEK_CACHE.clear();
+  }
+  DAY_OF_WEEK_CACHE.set(dateStr, dow);
+  return dow;
+};
+
 export const evaluateEarlyLeaveMinutes = (
   jamPulang: string | undefined,
   dateStr: string,
@@ -246,8 +260,7 @@ export const evaluateEarlyLeaveMinutes = (
 ): number => {
   const actual = parseTimeToMinutes(jamPulang);
   if (actual === null) return 0;
-  const d = new Date(`${dateStr}T00:00:00`);
-  const isFriday = !isNaN(d.getTime()) && d.getDay() === 5;
+  const isFriday = getDayOfWeekFromIso(dateStr) === 5;
   const targetStr = isFriday ? config.defaultJamPulangJumat : config.defaultJamPulang;
   const target = parseTimeToMinutes(targetStr) ?? (isFriday ? 11 * 60 + 30 : 15 * 60 + 15);
   return Math.max(0, target - actual);
@@ -539,8 +552,7 @@ export const sanitizeHolidaysInAttendanceMap = (
       const rec = empRecords[dStr];
       if (!rec) return;
 
-      const dateObj = new Date(`${dStr}T00:00:00`);
-      const dayOfWeek = !isNaN(dateObj.getTime()) ? dateObj.getDay() : 1;
+      const dayOfWeek = getDayOfWeekFromIso(dStr);
       const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
 
       if (
@@ -650,8 +662,7 @@ export const purgeSeededDummyAttendanceRecords = (
           for (const [dateStr, rec] of weekdayEntries) {
             const day = Number(dateStr.slice(8, 10));
             const seed = (empIdx * 17 + day * 11) % 41;
-            const d = new Date(`${dateStr}T00:00:00`);
-            const isFriday = d.getDay() === 5;
+            const isFriday = getDayOfWeekFromIso(dateStr) === 5;
             const outBaseH = isFriday ? 11 : 15;
             const outBaseM = isFriday ? 32 + (seed % 18) : 16 + (seed % 24);
             const expectedPulang = `${String(outBaseH).padStart(2, '0')}:${String(outBaseM).padStart(2, '0')}`;
@@ -766,8 +777,7 @@ export const calculateEmployeeMonthlySummary = (
 
   for (let day = 1; day <= days; day++) {
     const dateStr = formatDateIso(year, month1To12, day);
-    const d = new Date(`${dateStr}T00:00:00`);
-    const dow = d.getDay();
+    const dow = getDayOfWeekFromIso(dateStr);
     const isWeekend = dow === 0 || dow === 6;
     const isHol = holidaySet.has(dateStr);
     const rec = empRecords?.[dateStr];
@@ -1051,8 +1061,7 @@ const buildBkdExcelRowForEmployee = (
 
   for (let day = 1; day <= days; day++) {
     const dateStr = formatDateIso(year, month1To12, day);
-    const d = new Date(`${dateStr}T00:00:00`);
-    const dow = d.getDay();
+    const dow = getDayOfWeekFromIso(dateStr);
     const isOff = dow === 0 || dow === 6 || holidaySet.has(dateStr);
     const rec = empRecords?.[dateStr];
     const header = `${day}/${month1To12}/${yy}`;
@@ -1247,8 +1256,8 @@ export const exportPresensiToCSV = (
     const shiftHari = resolveShiftHari(emp.jamKerja);
     const dayCols = Array.from({ length: days }, (_, i) => {
       const dateStr = formatDateIso(year, month1To12, i + 1);
-      const d = new Date(`${dateStr}T00:00:00`);
-      const isOff = d.getDay() === 0 || d.getDay() === 6 || holidaySet.has(dateStr);
+      const dow = getDayOfWeekFromIso(dateStr);
+      const isOff = dow === 0 || dow === 6 || holidaySet.has(dateStr);
       return formatBkdDailyLogCell(attendanceMap[emp.id]?.[dateStr], shiftHari, isOff);
     });
     return [
@@ -1315,7 +1324,7 @@ export const downloadPresensiExcelTemplate = (
     const overrides: Record<number, string> = {};
     for (let d = 1; d <= days; d++) {
       const dateStr = formatDateIso(year, month1To12, d);
-      const dow = new Date(`${dateStr}T00:00:00`).getDay();
+      const dow = getDayOfWeekFromIso(dateStr);
       if (dow === 0 || dow === 6) {
         overrides[d] = '';
       } else {
@@ -1395,58 +1404,157 @@ export const downloadPresensiExcelTemplate = (
 
 interface ParsedDateColHeader {
   key: string;
+  colIndex: number;
   day: number;
   month: number;
   year: number;
+  dateStr: string;
+  isOff: boolean;
 }
 
+const MONTH_NAME_TOKEN_MAP: Record<string, number> = {
+  jan: 1,
+  januari: 1,
+  january: 1,
+  feb: 2,
+  februari: 2,
+  february: 2,
+  peb: 2,
+  mar: 3,
+  maret: 3,
+  march: 3,
+  apr: 4,
+  april: 4,
+  mei: 5,
+  may: 5,
+  jun: 6,
+  juni: 6,
+  june: 6,
+  jul: 7,
+  juli: 7,
+  july: 7,
+  agu: 8,
+  agustus: 8,
+  aug: 8,
+  august: 8,
+  agt: 8,
+  sep: 9,
+  sept: 9,
+  september: 9,
+  okt: 10,
+  oktober: 10,
+  oct: 10,
+  october: 10,
+  nov: 11,
+  november: 11,
+  nop: 11,
+  nopember: 11,
+  des: 12,
+  desember: 12,
+  dec: 12,
+  december: 12
+};
+
+const extractMonthYearFromTitleText = (
+  text: string
+): { month?: number; year?: number } => {
+  const lower = text.toLowerCase();
+  const yearMatch = lower.match(/\b(20\d{2})\b/);
+  const foundYear = yearMatch ? Number(yearMatch[1]) : undefined;
+  let foundMonth: number | undefined;
+  for (const [token, mNum] of Object.entries(MONTH_NAME_TOKEN_MAP)) {
+    const re = new RegExp(`\\b${token}\\b`, 'i');
+    if (re.test(lower)) {
+      foundMonth = mNum;
+      break;
+    }
+  }
+  if (!foundMonth) {
+    const slashPeriod = lower.match(/\b(0?[1-9]|1[0-2])[\/\-](20\d{2})\b/);
+    if (slashPeriod) {
+      foundMonth = Number(slashPeriod[1]);
+    }
+  }
+  return { month: foundMonth, year: foundYear };
+};
+
 const parseBkdDateHeaderKey = (
-  headerKey: string,
+  rawCellVal: unknown,
+  colIndex: number,
   fallbackYear: number,
   fallbackMonth: number
-): ParsedDateColHeader | null => {
-  const trimmed = headerKey.trim();
+): Omit<ParsedDateColHeader, 'dateStr' | 'isOff'> | null => {
+  if (rawCellVal instanceof Date && !isNaN(rawCellVal.getTime())) {
+    return {
+      key: rawCellVal.toISOString().slice(0, 10),
+      colIndex,
+      day: rawCellVal.getDate(),
+      month: rawCellVal.getMonth() + 1,
+      year: rawCellVal.getFullYear()
+    };
+  }
+
+  const headerKey = String(rawCellVal ?? '').trim();
+  if (!headerKey) return null;
 
   // Match d/m/yy or dd/mm/yyyy or d-m-yy
-  const slashMatch = trimmed.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
+  const slashMatch = headerKey.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
   if (slashMatch) {
     const day = Number(slashMatch[1]);
     const month = Number(slashMatch[2]);
     let year = Number(slashMatch[3]);
     if (year < 100) year += 2000;
     if (day >= 1 && day <= 31 && month >= 1 && month <= 12 && year >= 2000) {
-      return { key: headerKey, day, month, year };
+      return { key: headerKey, colIndex, day, month, year };
+    }
+  }
+
+  // Match 01 Okt 2026 / 1-Nov-26 / 01 Oct 2026
+  const namedMatch = headerKey.match(/^(\d{1,2})[\s\-\/]+([a-zA-Z]{3,10})(?:[\s\-\/]+(\d{2,4}))?$/);
+  if (namedMatch) {
+    const day = Number(namedMatch[1]);
+    const month = MONTH_NAME_TOKEN_MAP[namedMatch[2].toLowerCase()];
+    let year = namedMatch[3] ? Number(namedMatch[3]) : fallbackYear;
+    if (year < 100) year += 2000;
+    if (day >= 1 && day <= 31 && month && year >= 2000) {
+      return { key: headerKey, colIndex, day, month, year };
     }
   }
 
   // Match ISO YYYY-MM-DD
-  const isoMatch = trimmed.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
+  const isoMatch = headerKey.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
   if (isoMatch) {
     const year = Number(isoMatch[1]);
     const month = Number(isoMatch[2]);
     const day = Number(isoMatch[3]);
     if (day >= 1 && day <= 31 && month >= 1 && month <= 12) {
-      return { key: headerKey, day, month, year };
+      return { key: headerKey, colIndex, day, month, year };
     }
   }
 
-  // Match Excel serial date numbers (e.g. 46296 = Oct 2026)
-  if (/^\d{5}$/.test(trimmed)) {
-    const serial = Number(trimmed);
+  // Match Excel serial date numbers (e.g. 46296 or 46296.0 = Oct 2026)
+  const numericVal =
+    typeof rawCellVal === 'number'
+      ? rawCellVal
+      : /^\d{5}(?:\.\d+)?$/.test(headerKey)
+      ? Number(headerKey)
+      : NaN;
+  if (!isNaN(numericVal)) {
+    const serial = Math.floor(numericVal);
     if (serial >= 40000 && serial <= 65000) {
       const parsed = XLSX.SSF.parse_date_code(serial);
       if (parsed && parsed.d >= 1 && parsed.m >= 1 && parsed.y >= 2000) {
-        return { key: headerKey, day: parsed.d, month: parsed.m, year: parsed.y };
+        return { key: headerKey, colIndex, day: parsed.d, month: parsed.m, year: parsed.y };
       }
     }
   }
 
-  // Fallback Tgl_01 or simple numeric 1..31
-  const tglMatch = trimmed.match(/^(?:tgl[_\s-]?)?(\d{1,2})$/i);
+  // Fallback Tgl_01 / Tanggal 1 / simple numeric 1..31
+  const tglMatch = headerKey.match(/^(?:(?:tgl|tanggal)[_\s-]*)?(\d{1,2})$/i);
   if (tglMatch) {
     const day = Number(tglMatch[1]);
     if (day >= 1 && day <= 31) {
-      return { key: headerKey, day, month: fallbackMonth, year: fallbackYear };
+      return { key: headerKey, colIndex, day, month: fallbackMonth, year: fallbackYear };
     }
   }
 
@@ -1573,34 +1681,124 @@ export const parseImportedPresensiExcel = async (
   existingEmployees: PresensiEmployeeItem[],
   config: PresensiConfig,
   year: number,
-  month1To12: number
+  month1To12: number,
+  preloadedBuffer?: ArrayBuffer
 ): Promise<{
   employees: PresensiEmployeeItem[];
   attendanceMap: Record<string, Record<string, DailyPresensiRecord>>;
   detectedYear?: number;
   detectedMonth?: number;
 }> => {
-  const buf = await file.arrayBuffer();
-  const wb = XLSX.read(buf, { type: 'array' });
+  const buf = preloadedBuffer || (await file.arrayBuffer());
+  const wb = XLSX.read(buf, { type: 'array', cellDates: false });
   const sheetName = wb.SheetNames[0];
-  const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[sheetName], {
-    defval: ''
-  });
-
-  if (rows.length === 0) {
+  const ws = wb.Sheets[sheetName];
+  if (!ws) {
     return { employees: [], attendanceMap: {} };
   }
 
-  // Detect all date column headers across row keys (supports 1/10/26, 2026-10-01, serial dates, Tgl_01)
-  const headerKeys = Object.keys(rows[0]);
-  const parsedDateCols: ParsedDateColHeader[] = [];
-  headerKeys.forEach(k => {
-    const parsed = parseBkdDateHeaderKey(k, year, month1To12);
-    if (parsed) parsedDateCols.push(parsed);
+  const matrix = XLSX.utils.sheet_to_json<unknown[]>(ws, {
+    header: 1,
+    defval: '',
+    raw: true
   });
 
-  const detectedYear = parsedDateCols[0]?.year;
-  const detectedMonth = parsedDateCols[0]?.month;
+  if (matrix.length === 0) {
+    return { employees: [], attendanceMap: {} };
+  }
+
+  // Locate the true header row within the top 15 rows (supports BKD title/kop rows above table header)
+  let headerRowIdx = 0;
+  let hintYear: number | undefined;
+  let hintMonth: number | undefined;
+
+  const scanLimit = Math.min(matrix.length, 15);
+  for (let r = 0; r < scanLimit; r++) {
+    const row = matrix[r] || [];
+    const normalizedCells = row.map(c => String(c ?? '').trim().toLowerCase());
+    const hasNama = normalizedCells.some(
+      c => c === 'nama' || c === 'nama pegawai' || c === 'nama gtk' || c === 'nama lengkap'
+    );
+    const hasSecondary = normalizedCells.some(
+      c =>
+        c === 'nip' ||
+        c === 'no' ||
+        c === 'jenis' ||
+        c === 'status' ||
+        c === 'unit kerja' ||
+        c === 'jenis shift'
+    );
+    if (hasNama && hasSecondary) {
+      headerRowIdx = r;
+      break;
+    }
+  }
+
+  // Extract optional month/year hints from any banner rows above headerRowIdx or filename
+  for (let r = 0; r < headerRowIdx; r++) {
+    const lineText = (matrix[r] || []).map(c => String(c ?? '').trim()).join(' ');
+    const hint = extractMonthYearFromTitleText(lineText);
+    if (!hintYear && hint.year) hintYear = hint.year;
+    if (!hintMonth && hint.month) hintMonth = hint.month;
+  }
+  if (!hintYear || !hintMonth) {
+    const fileHint = extractMonthYearFromTitleText(file.name.replace(/[_-]+/g, ' '));
+    if (!hintYear && fileHint.year) hintYear = fileHint.year;
+    if (!hintMonth && fileHint.month) hintMonth = fileHint.month;
+  }
+
+  const fallbackYear = hintYear || year;
+  const fallbackMonth = hintMonth || month1To12;
+
+  const headerRow = matrix[headerRowIdx] || [];
+  const holidaySet = new Set((config.holidays || []).map(h => h.date));
+  const colIndexByName = new Map<string, number>();
+  const parsedDateCols: ParsedDateColHeader[] = [];
+
+  headerRow.forEach((rawCell, colIdx) => {
+    const norm = String(rawCell ?? '').trim().toLowerCase();
+    if (norm && !colIndexByName.has(norm)) {
+      colIndexByName.set(norm, colIdx);
+    }
+    const parsedCol = parseBkdDateHeaderKey(rawCell, colIdx, fallbackYear, fallbackMonth);
+    if (parsedCol) {
+      const dateStr = formatDateIso(parsedCol.year, parsedCol.month, parsedCol.day);
+      const dow = getDayOfWeekFromIso(dateStr);
+      const isOff = dow === 0 || dow === 6 || holidaySet.has(dateStr);
+      parsedDateCols.push({
+        ...parsedCol,
+        dateStr,
+        isOff
+      });
+    }
+  });
+
+  const dataRows = matrix.slice(headerRowIdx + 1);
+  if (dataRows.length === 0) {
+    return { employees: [], attendanceMap: {} };
+  }
+
+  const findColIdx = (candidates: string[]): number => {
+    for (const c of candidates) {
+      const idx = colIndexByName.get(c);
+      if (idx !== undefined) return idx;
+    }
+    return -1;
+  };
+
+  const namaIdx = findColIdx(['nama', 'nama pegawai', 'nama gtk', 'nama lengkap']);
+  const nipIdx = findColIdx(['nip', 'nip / nik', 'nuptk']);
+  const jenisIdx = findColIdx(['jenis', 'status', 'status kepegawaian']);
+  const shiftIdx = findColIdx(['jenis shift', 'shift']);
+  const kategoriIdx = findColIdx(['kategori', 'kelompok']);
+  const jabatanIdx = findColIdx(['jabatan', 'tugas']);
+
+  if (namaIdx < 0) {
+    return { employees: [], attendanceMap: {} };
+  }
+
+  const detectedYear = parsedDateCols[0]?.year || hintYear;
+  const detectedMonth = parsedDateCols[0]?.month || hintMonth;
 
   const existingByNip = new Map<string, PresensiEmployeeItem>();
   const existingByName = new Map<string, PresensiEmployeeItem>();
@@ -1611,16 +1809,26 @@ export const parseImportedPresensiExcel = async (
     if (nameKey && !existingByName.has(nameKey)) existingByName.set(nameKey, e);
   });
 
-  const holidaySet = new Set((config.holidays || []).map(h => h.date));
   const importedEmployees: PresensiEmployeeItem[] = [];
   const importedMap: Record<string, Record<string, DailyPresensiRecord>> = {};
   const seenKeyToEmpIndex = new Map<string, number>();
 
-  rows.forEach((rawRow, idx) => {
-    const nama = String(rawRow['Nama'] || rawRow['NAMA'] || rawRow['nama'] || '').trim();
-    const rawNip = String(rawRow['Nip'] || rawRow['NIP'] || rawRow['nip'] || '-').trim();
-    const nip = rawNip.replace(/^'+/, '').trim() || '-';
+  dataRows.forEach((rawRow, idx) => {
+    const nama = String(rawRow[namaIdx] ?? '').trim();
     if (!nama) return;
+    const lowerNama = nama.toLowerCase();
+    if (
+      lowerNama === 'nama' ||
+      lowerNama === 'total' ||
+      lowerNama === 'jumlah' ||
+      lowerNama.startsWith('mengetahui') ||
+      lowerNama.startsWith('kepala sekolah')
+    ) {
+      return;
+    }
+
+    const rawNip = nipIdx >= 0 ? String(rawRow[nipIdx] ?? '-').trim() : '-';
+    const nip = rawNip.replace(/^'+/, '').trim() || '-';
 
     const nipKey = normalizeEmployeeNipKey(nip);
     const normName = normalizeEmployeeNameKey(nama);
@@ -1628,14 +1836,12 @@ export const parseImportedPresensiExcel = async (
       (nipKey ? existingByNip.get(nipKey) : undefined) ||
       (normName ? existingByName.get(normName) : undefined);
 
-    const jenisStr = String(
-      rawRow['Jenis'] || rawRow['Status'] || rawRow['STATUS'] || ''
-    ).trim();
-    const shiftRaw = Number(rawRow['Jenis Shift'] || rawRow['Shift'] || 5);
+    const jenisStr = jenisIdx >= 0 ? String(rawRow[jenisIdx] ?? '').trim() : '';
+    const shiftRaw = shiftIdx >= 0 ? Number(rawRow[shiftIdx] ?? 5) : 5;
     const shiftHari = shiftRaw === 6 ? 6 : 5;
     const defaultJamKerja = `${shiftHari} HK (${config.defaultJamMasuk} - ${config.defaultJamPulang})`;
 
-    const kategoriRaw = String(rawRow['Kategori'] || '').toLowerCase();
+    const kategoriRaw = kategoriIdx >= 0 ? String(rawRow[kategoriIdx] ?? '').toLowerCase() : '';
     const kategori: PresensiEmployeeItem['kategori'] =
       matched?.kategori ||
       (kategoriRaw.includes('tendik') ||
@@ -1648,9 +1854,11 @@ export const parseImportedPresensiExcel = async (
       ? normalizeStatusKepegawaian(jenisStr)
       : matched?.statusKepegawaian || 'PNS';
 
-    const jabatan = String(
-      rawRow['Jabatan'] || matched?.jabatan || (kategori === 'Guru' ? 'Guru Mata Pelajaran' : 'Tenaga Kependidikan')
-    ).trim();
+    const jabatanCell = jabatanIdx >= 0 ? String(rawRow[jabatanIdx] ?? '').trim() : '';
+    const jabatan =
+      jabatanCell ||
+      matched?.jabatan ||
+      (kategori === 'Guru' ? 'Guru Mata Pelajaran' : 'Tenaga Kependidikan');
 
     const candidateEmp: PresensiEmployeeItem = matched
       ? {
@@ -1701,17 +1909,20 @@ export const parseImportedPresensiExcel = async (
       ...(importedMap[canonicalEmp.id] || {})
     };
 
-    parsedDateCols.forEach(col => {
-      const dateStr = formatDateIso(col.year, col.month, col.day);
-      const cellVal = String(rawRow[col.key] ?? '').trim();
-      const d = new Date(`${dateStr}T00:00:00`);
-      const isOff = d.getDay() === 0 || d.getDay() === 6 || holidaySet.has(dateStr);
-
-      const parsedRec = parseBkdDailyCellText(cellVal, dateStr, canonicalEmp.jamKerja, config, isOff);
+    for (let c = 0; c < parsedDateCols.length; c++) {
+      const col = parsedDateCols[c];
+      const cellVal = String(rawRow[col.colIndex] ?? '').trim();
+      const parsedRec = parseBkdDailyCellText(
+        cellVal,
+        col.dateStr,
+        canonicalEmp.jamKerja,
+        config,
+        col.isOff
+      );
       if (parsedRec) {
-        empRecs[dateStr] = parsedRec;
+        empRecs[col.dateStr] = parsedRec;
       }
-    });
+    }
 
     importedMap[canonicalEmp.id] = empRecs;
   });

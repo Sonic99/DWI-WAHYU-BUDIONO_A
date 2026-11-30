@@ -16,9 +16,10 @@ import {
 } from './storageService';
 
 const DB_NAME = 'sip_tu_presensi_repo_db_v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_SNAPSHOTS = 'monthly_snapshots';
 const STORE_RAW_FILES = 'raw_excel_files';
+const STORE_ACTIVE_STATE = 'active_presensi_state';
 
 interface RawExcelFileRecord {
   repoId: string;
@@ -27,6 +28,13 @@ interface RawExcelFileRecord {
   sizeBytes: number;
   buffer: ArrayBuffer;
   savedAt: string;
+}
+
+export interface ActivePresensiIdbState {
+  key: 'current';
+  employees: PresensiEmployeeItem[];
+  attendanceMap: Record<string, Record<string, DailyPresensiRecord>>;
+  updatedAt: string;
 }
 
 const openRepoDatabase = (): Promise<IDBDatabase | null> => {
@@ -44,11 +52,90 @@ const openRepoDatabase = (): Promise<IDBDatabase | null> => {
         if (!db.objectStoreNames.contains(STORE_RAW_FILES)) {
           db.createObjectStore(STORE_RAW_FILES, { keyPath: 'repoId' });
         }
+        if (!db.objectStoreNames.contains(STORE_ACTIVE_STATE)) {
+          db.createObjectStore(STORE_ACTIVE_STATE, { keyPath: 'key' });
+        }
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => resolve(null);
     } catch {
       resolve(null);
+    }
+  });
+};
+
+export const loadPresensiActiveStateFromIdb = async (): Promise<{
+  employees: PresensiEmployeeItem[];
+  attendanceMap: Record<string, Record<string, DailyPresensiRecord>>;
+  updatedAt: string;
+} | null> => {
+  const db = await openRepoDatabase();
+  if (!db) return null;
+  return new Promise(resolve => {
+    try {
+      if (!db.objectStoreNames.contains(STORE_ACTIVE_STATE)) {
+        db.close();
+        resolve(null);
+        return;
+      }
+      const tx = db.transaction([STORE_ACTIVE_STATE], 'readonly');
+      const req = tx.objectStore(STORE_ACTIVE_STATE).get('current');
+      req.onsuccess = () => {
+        const rec = req.result as ActivePresensiIdbState | undefined;
+        db.close();
+        if (!rec || !Array.isArray(rec.employees)) {
+          resolve(null);
+          return;
+        }
+        resolve({
+          employees: rec.employees,
+          attendanceMap: rec.attendanceMap || {},
+          updatedAt: rec.updatedAt || ''
+        });
+      };
+      req.onerror = () => {
+        db.close();
+        resolve(null);
+      };
+    } catch {
+      db.close();
+      resolve(null);
+    }
+  });
+};
+
+export const savePresensiActiveStateToIdb = async (
+  employees: PresensiEmployeeItem[],
+  attendanceMap: Record<string, Record<string, DailyPresensiRecord>>
+): Promise<void> => {
+  const db = await openRepoDatabase();
+  if (!db) return;
+  return new Promise(resolve => {
+    try {
+      if (!db.objectStoreNames.contains(STORE_ACTIVE_STATE)) {
+        db.close();
+        resolve();
+        return;
+      }
+      const tx = db.transaction([STORE_ACTIVE_STATE], 'readwrite');
+      const payload: ActivePresensiIdbState = {
+        key: 'current',
+        employees,
+        attendanceMap,
+        updatedAt: new Date().toISOString()
+      };
+      tx.objectStore(STORE_ACTIVE_STATE).put(payload);
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
     }
   });
 };
