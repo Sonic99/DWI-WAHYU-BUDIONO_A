@@ -82,6 +82,7 @@ import {
 import {
   buildDefaultPresensiConfig,
   buildEmployeesFromGtkMaster,
+  normalizePresensiAtasanJabatan,
   sanitizeHolidaysInAttendanceMap,
   seedAttendanceMonthForEmployees
 } from '../utils/presensiBkd';
@@ -1105,6 +1106,10 @@ export const getStoredPresensiConfig = (): PresensiConfig => {
     return {
       ...base,
       ...parsed,
+      ttdAtasanJabatan: normalizePresensiAtasanJabatan(
+        parsed.ttdAtasanJabatan,
+        profile.namaSekolah
+      ),
       holidays:
         Array.isArray(parsed.holidays) && parsed.holidays.length > 0
           ? parsed.holidays
@@ -1116,7 +1121,15 @@ export const getStoredPresensiConfig = (): PresensiConfig => {
 };
 
 export const saveStoredPresensiConfig = (cfg: PresensiConfig): void => {
-  localStorage.setItem(STORAGE_KEYS.PRESENSI_CONFIG, JSON.stringify(cfg));
+  const profile = getStoredSchoolProfile();
+  const normalizedCfg: PresensiConfig = {
+    ...cfg,
+    ttdAtasanJabatan: normalizePresensiAtasanJabatan(
+      cfg.ttdAtasanJabatan,
+      profile.namaSekolah
+    )
+  };
+  localStorage.setItem(STORAGE_KEYS.PRESENSI_CONFIG, JSON.stringify(normalizedCfg));
 };
 
 export const getStoredPresensiEmployees = (): PresensiEmployeeItem[] => {

@@ -49,6 +49,73 @@ export const DEFAULT_BERAKHLAK_LIST: SkpPerilakuItem[] = [
   }
 ];
 
+export const BERAKHLAK_PANDUAN_PERILAKU: Record<string, string[]> = {
+  '1. Berorientasi Pelayanan': [
+    'Memahami dan memenuhi kebutuhan masyarakat',
+    'Ramah, cekatan, solutif, dan dapat diandalkan',
+    'Melakukan perbaikan tiada henti'
+  ],
+  '2. Akuntabel': [
+    'Melaksanakan tugas dengan jujur, bertanggung jawab, cermat, disiplin, dan berintegritas tinggi',
+    'Menggunakan kekayaan dan barang milik negara secara bertanggung jawab, efektif, dan efisien',
+    'Tidak menyalahgunakan kewenangan jabatan'
+  ],
+  '3. Kompeten': [
+    'Meningkatkan kompetensi diri untuk menjawab tantangan yang selalu berubah',
+    'Membantu orang lain belajar',
+    'Melaksanakan tugas dengan kualitas terbaik'
+  ],
+  '4. Harmonis': [
+    'Menghargai setiap orang apapun latar belakangnya',
+    'Suka menolong orang lain',
+    'Membangun lingkungan kerja yang kondusif'
+  ],
+  '5. Loyal': [
+    'Memegang teguh ideologi Pancasila, UUD Negara RI Tahun 1945, setia kepada NKRI serta pemerintahan yang sah',
+    'Menjaga nama baik sesama ASN, Pimpinan, Instansi, dan Negara',
+    'Menjaga rahasia jabatan dan negara'
+  ],
+  '6. Adaptif': [
+    'Cepat menyesuaikan diri menghadapi perubahan',
+    'Terus berinovasi dan mengembangkan kreativitas',
+    'Bertindak proaktif'
+  ],
+  '7. Kolaboratif': [
+    'Memberi kesempatan kepada berbagai pihak untuk berkontribusi',
+    'Terbuka dalam bekerja sama untuk menghasilkan nilai tambah',
+    'Menggerakkan pemanfaatan berbagai sumberdaya untuk tujuan bersama'
+  ]
+};
+
+export const getPanduanPerilakuBerakhlak = (aspek: string): string[] => {
+  if (BERAKHLAK_PANDUAN_PERILAKU[aspek]) return BERAKHLAK_PANDUAN_PERILAKU[aspek];
+  const lower = (aspek || '').toLowerCase();
+  const matchedKey = Object.keys(BERAKHLAK_PANDUAN_PERILAKU).find(k =>
+    lower.includes(k.replace(/^\d+\.\s*/, '').toLowerCase())
+  );
+  return matchedKey ? BERAKHLAK_PANDUAN_PERILAKU[matchedKey] : [];
+};
+
+export const formatTanggalIndoId = (dateStr?: string, fallback?: string): string => {
+  if (!dateStr) {
+    return (
+      fallback ||
+      new Date().toLocaleDateString('id-ID', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric'
+      })
+    );
+  }
+  const parsed = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return dateStr;
+  return parsed.toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric'
+  });
+};
+
 export const computeSkpPredikatKinerja = (
   hasilKerja: SkpRatingLevel,
   perilaku: SkpRatingLevel
@@ -345,14 +412,23 @@ export const createInitialSkpRecords = (
       pegawaiPangkatGol: sampleGuru.pangkatGolongan || 'Penata / III-c',
       pegawaiJabatan: `${sampleGuru.jenisPtk || 'Guru'} ${sampleGuru.mataPelajaran || sampleGuru.mapel || ''}`.trim(),
       pegawaiUnitKerja: profile.namaSekolah || 'SMAN 9 Surabaya',
+      jenisJabatan: 'Jabatan Fungsional',
       penilaiNama: profile.kepalaSekolah || 'Kepala SMAN 9 Surabaya',
       penilaiNip: profile.nipKepalaSekolah || '-',
       penilaiPangkatGol: profile.pangkatKepsek || 'Pembina Utama Muda / IV-c',
       penilaiJabatan: 'Kepala Sekolah',
       penilaiUnitKerja: profile.namaSekolah || 'SMAN 9 Surabaya',
+      atasanPenilaiNama: 'Kepala Cabang Dinas Pendidikan Wil. Sidoarjo-Surabaya',
+      atasanPenilaiNip: '-',
+      atasanPenilaiPangkatGol: 'Pembina Utama Muda / IV-c',
+      atasanPenilaiJabatan: 'Kepala Cabang Dinas Pendidikan',
+      atasanPenilaiUnitKerja: 'Dinas Pendidikan Provinsi Jawa Timur',
       tahun,
       periode: `1 Januari s.d. 31 Desember ${tahun}`,
       pendekatan: 'Kuantitatif',
+      tanggalPenetapanSkp: `${tahun}-01-05`,
+      tanggalEvaluasiSkp: `${tahun}-12-31`,
+      capaianKinerjaOrganisasi: 'Baik',
       ratingHasilKerja: 'Sesuai Ekspektasi',
       ratingPerilaku: 'Sesuai Ekspektasi',
       predikatKinerja: 'Baik',
@@ -370,7 +446,8 @@ export const createInitialSkpRecords = (
               indikator: 'Dokumen Modul Ajar, ATP, Kisi-kisi, dan Analisis Nilai Sumatif yang disusun',
               target: '2 Paket Semester',
               realisasi: '2 Paket Lengkap',
-              capaianPersen: 100
+              capaianPersen: 100,
+              umpanBalik: '👍 Perangkat ajar lengkap 2 semester dan terverifikasi tim kurikulum.'
             },
             {
               id: 'ind-seed-g2',
@@ -378,7 +455,8 @@ export const createInitialSkpRecords = (
               indikator: 'Kesesuaian perangkat ajar terhadap capaian pembelajaran & supervisi akademik',
               target: '95%',
               realisasi: '98%',
-              capaianPersen: 100
+              capaianPersen: 100,
+              umpanBalik: '👍 Kualitas asesmen & modul ajar melampaui standar minimal sekolah.'
             },
             {
               id: 'ind-seed-g3',
@@ -386,7 +464,8 @@ export const createInitialSkpRecords = (
               indikator: 'Ketepatan unggah perangkat dan input nilai rapor sesuai kalender akademik',
               target: '12 Bulan',
               realisasi: '12 Bulan (Tepat Waktu)',
-              capaianPersen: 100
+              capaianPersen: 100,
+              umpanBalik: '👍 Seluruh laporan dan nilai rapor diselesaikan tepat waktu.'
             }
           ],
           buktiDukungList: [
@@ -469,14 +548,23 @@ export const createInitialSkpRecords = (
       pegawaiPangkatGol: sampleTendik.pangkatGolongan || 'Pengatur / II-c',
       pegawaiJabatan: sampleTendik.jenisPtk || sampleTendik.jabatan || 'Tenaga Administrasi Sekolah',
       pegawaiUnitKerja: profile.namaSekolah || 'SMAN 9 Surabaya',
+      jenisJabatan: 'Jabatan Pelaksana',
       penilaiNama: profile.kepalaSekolah || 'Kepala SMAN 9 Surabaya',
       penilaiNip: profile.nipKepalaSekolah || '-',
       penilaiPangkatGol: profile.pangkatKepsek || 'Pembina Utama Muda / IV-c',
       penilaiJabatan: 'Kepala Sekolah',
       penilaiUnitKerja: profile.namaSekolah || 'SMAN 9 Surabaya',
+      atasanPenilaiNama: 'Kepala Cabang Dinas Pendidikan Wil. Sidoarjo-Surabaya',
+      atasanPenilaiNip: '-',
+      atasanPenilaiPangkatGol: 'Pembina Utama Muda / IV-c',
+      atasanPenilaiJabatan: 'Kepala Cabang Dinas Pendidikan',
+      atasanPenilaiUnitKerja: 'Dinas Pendidikan Provinsi Jawa Timur',
       tahun,
       periode: `1 Januari s.d. 31 Desember ${tahun}`,
       pendekatan: 'Kuantitatif',
+      tanggalPenetapanSkp: `${tahun}-01-05`,
+      tanggalEvaluasiSkp: `${tahun}-12-31`,
+      capaianKinerjaOrganisasi: 'Baik',
       ratingHasilKerja: 'Sesuai Ekspektasi',
       ratingPerilaku: 'Sesuai Ekspektasi',
       predikatKinerja: 'Baik',

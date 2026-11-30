@@ -36,6 +36,7 @@ import {
   getDaysInMonth,
   NAMA_BULAN_ID,
   NAMA_HARI_SINGKAT,
+  normalizePresensiAtasanJabatan,
   parseImportedPresensiExcel,
   recalculateAttendanceMapWithConfig,
   sanitizeHolidaysInAttendanceMap,
@@ -620,14 +621,22 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
   };
 
   const handleSaveConfig = () => {
-    setConfig(configDraft);
+    const normalizedDraft: PresensiConfig = {
+      ...configDraft,
+      ttdAtasanJabatan: normalizePresensiAtasanJabatan(
+        configDraft.ttdAtasanJabatan,
+        profile.namaSekolah
+      )
+    };
+    setConfigDraft(normalizedDraft);
+    setConfig(normalizedDraft);
     if (recalcAfterSave) {
       setAttendanceMap(prev =>
         sanitizeHolidaysInAttendanceMap(
-          recalculateAttendanceMapWithConfig(prev, configDraft),
-          configDraft.holidays || [],
+          recalculateAttendanceMapWithConfig(prev, normalizedDraft),
+          normalizedDraft.holidays || [],
           employees,
-          configDraft
+          normalizedDraft
         )
       );
     }
@@ -2169,6 +2178,20 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-200">
+                    <div className="sm:col-span-2">
+                      <label className="block font-bold text-slate-700 mb-1">
+                        Jabatan Penandatangan (Kepala Sekolah)
+                      </label>
+                      <input
+                        type="text"
+                        value={configDraft.ttdAtasanJabatan}
+                        placeholder={`Kepala Sekolah ${profile.namaSekolah || 'SMA Negeri 9 Surabaya'}`}
+                        onChange={e =>
+                          setConfigDraft(p => ({ ...p, ttdAtasanJabatan: e.target.value }))
+                        }
+                        className="w-full border border-slate-300 rounded-lg px-3 py-2 font-semibold"
+                      />
+                    </div>
                     <div>
                       <label className="block font-bold text-slate-700 mb-1">Nama Atasan (Kepala Sekolah)</label>
                       <input
@@ -3056,7 +3079,10 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
 
                     <OfficialMergedSignatureBlock
                       topLabel={`${config.kotaTandaTangan}, ${daysCount} ${bulanLabel} ${selectedYear}`}
-                      jabatan={config.ttdAtasanJabatan}
+                      jabatan={normalizePresensiAtasanJabatan(
+                        config.ttdAtasanJabatan,
+                        profile.namaSekolah
+                      )}
                       nama={config.ttdAtasanNama}
                       nip={config.ttdAtasanNip}
                       schoolName={profile.namaSekolah}

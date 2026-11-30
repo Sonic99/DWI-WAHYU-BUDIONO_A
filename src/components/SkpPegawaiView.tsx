@@ -25,8 +25,10 @@ import {
   SkpBuktiDukungItem,
   SkpBuktiFileType,
   SkpBuktiKategori,
+  SkpCapaianOrganisasi,
   SkpDocumentRecord,
   SkpIndikatorKinerja,
+  SkpJenisJabatan,
   SkpRatingLevel,
   SkpRhkItem,
   SkpStatusVerifikasi,
@@ -48,16 +50,21 @@ import {
   computeSkpPredikatKinerja,
   DEFAULT_BERAKHLAK_LIST,
   detectSkpFileType,
-  exportSkpDocumentToExcel
+  exportSkpDocumentToExcel,
+  getPanduanPerilakuBerakhlak
 } from '../utils/skpPresets';
-import { OfficialKopSurat } from './OfficialKopSurat';
 import { resolveDirectImageUrl } from './ExamCardBarcode';
 import {
   ActiveEvidenceSelection,
   SkpEvidenceReaderPanel
 } from './SkpEvidenceReaderPanel';
 import { SkpAiAssistModal, SkpAiMode } from './SkpAiAssistModal';
-import { SkpCoverSheet } from './SkpCoverSheet';
+import {
+  GARUDA_PANCASILA_ASSET_URL,
+  GARUDA_PANCASILA_PUBLIC_URL,
+  SkpCoverSheet
+} from './SkpCoverSheet';
+import { SkpOfficialFormsPrint } from './SkpOfficialFormsPrint';
 
 interface SkpPegawaiViewProps {
   profile: SchoolProfile;
@@ -161,8 +168,12 @@ export const SkpPegawaiView: React.FC<SkpPegawaiViewProps> = ({
   // Print options
   const [tampilkanTtdStempel, setTampilkanTtdStempel] = useState(true);
   const [printSectionMode, setPrintSectionMode] = useState<
-    'cover_dan_isi' | 'cover_saja' | 'isi_saja'
-  >('cover_dan_isi');
+    | 'paket_lengkap'
+    | 'cover_saja'
+    | 'rencana_skp'
+    | 'evaluasi_kinerja'
+    | 'dokumen_evaluasi'
+  >('paket_lengkap');
 
   // AI Assistant state
   const [aiAssistModal, setAiAssistModal] = useState<{
@@ -188,6 +199,36 @@ export const SkpPegawaiView: React.FC<SkpPegawaiViewProps> = ({
       setSelectedSkpId(skpRecords[0].id);
     }
   }, [activeSkp, skpRecords]);
+
+  // Preload Garuda Pancasila logo so cover preview & print dialog always render it instantly
+  useEffect(() => {
+    [GARUDA_PANCASILA_ASSET_URL, GARUDA_PANCASILA_PUBLIC_URL].forEach(src => {
+      if (!src) return;
+      const img = new window.Image();
+      img.src = src;
+    });
+  }, []);
+
+  const handlePrintSkpDocument = () => {
+    setWorkspaceMode('cetak_resmi');
+    window.setTimeout(async () => {
+      const imgs = Array.from(
+        document.querySelectorAll<HTMLImageElement>('.print-container img')
+      );
+      await Promise.all(
+        imgs.map(img => {
+          if (img.complete && img.naturalWidth > 0) return Promise.resolve();
+          return new Promise<void>(resolve => {
+            const done = () => resolve();
+            img.addEventListener('load', done, { once: true });
+            img.addEventListener('error', done, { once: true });
+            window.setTimeout(done, 1200);
+          });
+        })
+      );
+      window.print();
+    }, 200);
+  };
 
   // Flat list of evidence for prev/next navigation in reader
   const flatEvidenceList = useMemo<ActiveEvidenceSelection[]>(() => {
@@ -352,14 +393,24 @@ export const SkpPegawaiView: React.FC<SkpPegawaiViewProps> = ({
       pegawaiPangkatGol,
       pegawaiJabatan,
       pegawaiUnitKerja: profile.namaSekolah || 'SMAN 9 Surabaya',
+      jenisJabatan:
+        sourceType === 'tendik' ? 'Jabatan Pelaksana' : 'Jabatan Fungsional',
       penilaiNama: profile.kepalaSekolah || 'Kepala SMAN 9 Surabaya',
       penilaiNip: profile.nipKepalaSekolah || '-',
       penilaiPangkatGol: profile.pangkatKepsek || 'Pembina Utama Muda / IV-c',
       penilaiJabatan: 'Kepala Sekolah',
       penilaiUnitKerja: profile.namaSekolah || 'SMAN 9 Surabaya',
+      atasanPenilaiNama: 'Kepala Cabang Dinas Pendidikan Wil. Sidoarjo-Surabaya',
+      atasanPenilaiNip: '-',
+      atasanPenilaiPangkatGol: 'Pembina Utama Muda / IV-c',
+      atasanPenilaiJabatan: 'Kepala Cabang Dinas Pendidikan',
+      atasanPenilaiUnitKerja: 'Dinas Pendidikan Provinsi Jawa Timur',
       tahun: newSkpTahun,
       periode: newSkpPeriode.trim() || `1 Januari s.d. 31 Desember ${newSkpTahun}`,
       pendekatan: 'Kuantitatif',
+      tanggalPenetapanSkp: `${newSkpTahun}-01-05`,
+      tanggalEvaluasiSkp: `${newSkpTahun}-12-31`,
+      capaianKinerjaOrganisasi: 'Baik',
       ratingHasilKerja: 'Sesuai Ekspektasi',
       ratingPerilaku: 'Sesuai Ekspektasi',
       predikatKinerja: 'Baik',
@@ -954,9 +1005,17 @@ export const SkpPegawaiView: React.FC<SkpPegawaiViewProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    setPrintSectionMode('paket_lengkap');
                     setWorkspaceMode('cetak_resmi');
-                    setTimeout(() => window.print(), 150);
                   }}
+                  className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>Lihat Cover Garuda</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePrintSkpDocument}
                   className="px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded text-xs font-semibold flex items-center gap-1.5"
                 >
                   <Printer className="w-3.5 h-3.5" />
@@ -1092,7 +1151,7 @@ export const SkpPegawaiView: React.FC<SkpPegawaiViewProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Pratinjau & Cetak Resmi
+              Cover Garuda & Cetak SKP
             </button>
           </div>
         </div>
@@ -1521,7 +1580,31 @@ export const SkpPegawaiView: React.FC<SkpPegawaiViewProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1.5">
+                      Capaian Kinerja Organisasi
+                    </label>
+                    <select
+                      value={activeSkp.capaianKinerjaOrganisasi || 'Baik'}
+                      disabled={!canVerify}
+                      onChange={e =>
+                        updateActiveSkp(prev => ({
+                          ...prev,
+                          capaianKinerjaOrganisasi: e.target
+                            .value as SkpCapaianOrganisasi
+                        }))
+                      }
+                      className="w-full px-3 py-2 border border-slate-300 rounded bg-white font-semibold"
+                    >
+                      <option value="Istimewa">Istimewa</option>
+                      <option value="Baik">Baik</option>
+                      <option value="Butuh Perbaikan">Butuh Perbaikan</option>
+                      <option value="Kurang">Kurang</option>
+                      <option value="Sangat Kurang">Sangat Kurang</option>
+                    </select>
+                  </div>
+
                   <div>
                     <label className="block font-bold text-slate-700 mb-1.5">
                       Rating Hasil Kerja (RHK & Bukti Dukung)
@@ -1627,10 +1710,19 @@ export const SkpPegawaiView: React.FC<SkpPegawaiViewProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {activeSkp.perilakuList.map((item, idx) => (
+                      {activeSkp.perilakuList.map((item, idx) => {
+                        const panduan = getPanduanPerilakuBerakhlak(item.aspek);
+                        return (
                         <tr key={item.aspek}>
-                          <td className="py-3 px-4 font-bold text-slate-900 align-top">
-                            {item.aspek}
+                          <td className="py-3 px-4 align-top">
+                            <div className="font-bold text-slate-900">{item.aspek}</div>
+                            {panduan.length > 0 && (
+                              <ul className="mt-1 space-y-0.5 text-[11px] text-slate-500 font-normal">
+                                {panduan.map((b, bi) => (
+                                  <li key={bi}>- {b}</li>
+                                ))}
+                              </ul>
+                            )}
                           </td>
                           <td className="py-3 px-4 align-top">
                             <textarea
@@ -1667,7 +1759,8 @@ export const SkpPegawaiView: React.FC<SkpPegawaiViewProps> = ({
                             />
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -1675,16 +1768,21 @@ export const SkpPegawaiView: React.FC<SkpPegawaiViewProps> = ({
             </div>
           )}
 
-          {/* MODE 3: PRATINJAU & CETAK RESMI */}
+          {/* MODE 3: COVER GARUDA & CETAK RESMI PNS (PERMENPANRB 6/2022) */}
           {workspaceMode === 'cetak_resmi' && (
             <div className="space-y-4">
               <div className="no-print bg-white border border-slate-200 rounded-lg p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-                <div className="flex flex-wrap items-center gap-4">
-                  <div className="inline-flex p-1 bg-slate-100 rounded border border-slate-200 font-semibold">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="inline-flex flex-wrap p-1 bg-slate-100 rounded border border-slate-200 font-semibold gap-0.5">
                     {[
-                      { id: 'cover_dan_isi' as const, label: 'Cover Garuda + Isi SKP' },
-                      { id: 'cover_saja' as const, label: 'Cover Garuda Saja' },
-                      { id: 'isi_saja' as const, label: 'Isi SKP Saja' }
+                      {
+                        id: 'paket_lengkap' as const,
+                        label: 'Paket Lengkap PNS (Cover + SKP + Evaluasi + DEKP)'
+                      },
+                      { id: 'cover_saja' as const, label: 'Cover Garuda' },
+                      { id: 'rencana_skp' as const, label: 'Rencana SKP' },
+                      { id: 'evaluasi_kinerja' as const, label: 'Evaluasi Kinerja' },
+                      { id: 'dokumen_evaluasi' as const, label: 'Dokumen Evaluasi (DEKP)' }
                     ].map(opt => (
                       <button
                         key={opt.id}
@@ -1709,289 +1807,52 @@ export const SkpPegawaiView: React.FC<SkpPegawaiViewProps> = ({
                         onChange={e => setTampilkanTtdStempel(e.target.checked)}
                         className="rounded border-slate-300"
                       />
-                      <span>Tampilkan TTD Digital & Stempel Kepala Sekolah</span>
+                      <span>TTD & Stempel Kepala Sekolah</span>
                     </label>
                   )}
                 </div>
 
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={handlePrintSkpDocument}
                   className="px-4 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded font-bold flex items-center gap-1.5"
                 >
                   <Printer className="w-3.5 h-3.5" />
-                  <span>
-                    {printSectionMode === 'cover_saja'
-                      ? 'Cetak Cover SKP'
-                      : 'Cetak Dokumen SKP'}
-                  </span>
+                  <span>Cetak Format Resmi PNS</span>
                 </button>
               </div>
 
               {/* Halaman Depan / Cover SKP Berlogo Garuda Pancasila */}
-              {printSectionMode !== 'isi_saja' && (
+              {(printSectionMode === 'paket_lengkap' ||
+                printSectionMode === 'cover_saja') && (
                 <SkpCoverSheet
                   profile={profile}
                   skp={activeSkp}
-                  withPageBreakAfter={printSectionMode === 'cover_dan_isi'}
+                  withPageBreakAfter={printSectionMode === 'paket_lengkap'}
                 />
               )}
 
-              {/* Printable Sheet: Isi Evaluasi SKP */}
+              {/* Formulir Resmi Kedinasan PNS PermenPANRB No. 6 Tahun 2022 */}
               {printSectionMode !== 'cover_saja' && (
-                <div className="print-container bg-white border border-slate-200 rounded-lg p-6 md:p-8 text-black text-[11px] leading-snug space-y-4">
-                  <OfficialKopSurat profile={profile} compact />
-
-                <div className="text-center space-y-0.5">
-                  <div className="text-sm font-extrabold uppercase tracking-wide">
-                    EVALUASI KINERJA PEGAWAI — SASARAN KINERJA PEGAWAI (SKP)
-                  </div>
-                  <div className="text-xs font-semibold">
-                    PERIODE PENILAIAN: {activeSkp.periode.toUpperCase()} · PENDEKATAN {activeSkp.pendekatan.toUpperCase()}
-                  </div>
-                </div>
-
-                {/* Identitas 2 Kolom */}
-                <table className="w-full border-collapse border border-black text-[11px]">
-                  <thead>
-                    <tr className="bg-slate-100 font-bold">
-                      <th className="border border-black px-2 py-1 text-left w-10">NO</th>
-                      <th className="border border-black px-2 py-1 text-left w-1/2">
-                        PEGAWAI YANG DINILAI
-                      </th>
-                      <th className="border border-black px-2 py-1 text-left w-10">NO</th>
-                      <th className="border border-black px-2 py-1 text-left w-1/2">
-                        PEJABAT PENILAI KINERJA
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td className="border border-black px-2 py-1 text-center">1</td>
-                      <td className="border border-black px-2 py-1">
-                        Nama: <strong>{activeSkp.pegawaiNama}</strong>
-                      </td>
-                      <td className="border border-black px-2 py-1 text-center">1</td>
-                      <td className="border border-black px-2 py-1">
-                        Nama: <strong>{activeSkp.penilaiNama}</strong>
-                      </td>
-                    </tr>
-                    <tr>
-                      <td className="border border-black px-2 py-1 text-center">2</td>
-                      <td className="border border-black px-2 py-1 font-mono">
-                        NIP: {activeSkp.pegawaiNip || '-'}
-                      </td>
-                      <td className="border border-black px-2 py-1 text-center">2</td>
-                      <td className="border border-black px-2 py-1 font-mono">
-                        NIP: {activeSkp.penilaiNip || '-'}
-                      </td>
-                    </tr>
-                    <tr>
-                      <td className="border border-black px-2 py-1 text-center">3</td>
-                      <td className="border border-black px-2 py-1">
-                        Pangkat / Gol: {activeSkp.pegawaiPangkatGol || '-'}
-                      </td>
-                      <td className="border border-black px-2 py-1 text-center">3</td>
-                      <td className="border border-black px-2 py-1">
-                        Pangkat / Gol: {activeSkp.penilaiPangkatGol || '-'}
-                      </td>
-                    </tr>
-                    <tr>
-                      <td className="border border-black px-2 py-1 text-center">4</td>
-                      <td className="border border-black px-2 py-1">
-                        Jabatan: {activeSkp.pegawaiJabatan}
-                      </td>
-                      <td className="border border-black px-2 py-1 text-center">4</td>
-                      <td className="border border-black px-2 py-1">
-                        Jabatan: {activeSkp.penilaiJabatan}
-                      </td>
-                    </tr>
-                    <tr>
-                      <td className="border border-black px-2 py-1 text-center">5</td>
-                      <td className="border border-black px-2 py-1">
-                        Unit Kerja: {activeSkp.pegawaiUnitKerja}
-                      </td>
-                      <td className="border border-black px-2 py-1 text-center">5</td>
-                      <td className="border border-black px-2 py-1">
-                        Unit Kerja: {activeSkp.penilaiUnitKerja}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-
-                {/* Tabel Hasil Kerja & Bukti Dukung */}
-                <table className="w-full border-collapse border border-black text-[10.5px]">
-                  <thead>
-                    <tr className="bg-slate-100 font-bold text-center">
-                      <th className="border border-black px-1.5 py-1.5 w-7">NO</th>
-                      <th className="border border-black px-2 py-1.5">RHK PIMPINAN</th>
-                      <th className="border border-black px-2 py-1.5">RENCANA HASIL KERJA</th>
-                      <th className="border border-black px-1.5 py-1.5 w-16">ASPEK</th>
-                      <th className="border border-black px-2 py-1.5">INDIKATOR KINERJA INDIVIDU</th>
-                      <th className="border border-black px-1.5 py-1.5 w-20">TARGET</th>
-                      <th className="border border-black px-1.5 py-1.5 w-24">REALISASI & BUKTI DUKUNG</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {activeSkp.rhkList.map((rhk, idx) => {
-                      const rows = rhk.indikatorList.length > 0 ? rhk.indikatorList : [null];
-                      return rows.map((ind, iIdx) => (
-                        <tr key={`${rhk.id}-${iIdx}`}>
-                          {iIdx === 0 && (
-                            <>
-                              <td
-                                rowSpan={rows.length}
-                                className="border border-black px-1.5 py-1.5 text-center align-top font-mono"
-                              >
-                                {idx + 1}
-                              </td>
-                              <td
-                                rowSpan={rows.length}
-                                className="border border-black px-2 py-1.5 align-top"
-                              >
-                                {rhk.rhkAtasan}
-                              </td>
-                              <td
-                                rowSpan={rows.length}
-                                className="border border-black px-2 py-1.5 align-top font-semibold"
-                              >
-                                [{rhk.jenis}] {rhk.rencanaHasilKerja}
-                              </td>
-                            </>
-                          )}
-                          <td className="border border-black px-1.5 py-1.5 align-top">
-                            {ind ? ind.aspek : '-'}
-                          </td>
-                          <td className="border border-black px-2 py-1.5 align-top">
-                            {ind ? ind.indikator : '-'}
-                          </td>
-                          <td className="border border-black px-1.5 py-1.5 align-top font-mono">
-                            {ind ? ind.target : '-'}
-                          </td>
-                          <td className="border border-black px-2 py-1.5 align-top">
-                            {ind ? (
-                              <div className="font-mono font-semibold">
-                                {ind.realisasi} ({ind.capaianPersen}%)
-                              </div>
-                            ) : (
-                              '-'
-                            )}
-                            {iIdx === 0 && rhk.buktiDukungList.length > 0 && (
-                              <div className="mt-1 pt-1 border-t border-slate-300 space-y-0.5 text-[9.5px]">
-                                <div className="font-bold">Bukti Dukung:</div>
-                                {rhk.buktiDukungList.map((b, bi) => (
-                                  <div key={b.id}>
-                                    {bi + 1}. {b.judul}
-                                    {b.nomorDokumen ? ` (${b.nomorDokumen})` : ''} —{' '}
-                                    <strong>{b.statusVerifikasi}</strong>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </td>
-                        </tr>
-                      ));
-                    })}
-                    <tr className="bg-slate-50 font-bold">
-                      <td colSpan={6} className="border border-black px-2 py-1.5">
-                        RATING HASIL KERJA
-                      </td>
-                      <td className="border border-black px-2 py-1.5 uppercase">
-                        {activeSkp.ratingHasilKerja}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-
-                {/* Tabel Perilaku Kerja & Predikat Akhir */}
-                <table className="w-full border-collapse border border-black text-[10.5px]">
-                  <thead>
-                    <tr className="bg-slate-100 font-bold">
-                      <th className="border border-black px-2 py-1 text-left">
-                        PERILAKU KERJA BERAKHLAK
-                      </th>
-                      <th className="border border-black px-2 py-1 text-left">
-                        EKSPEKTASI KHUSUS PIMPINAN
-                      </th>
-                      <th className="border border-black px-2 py-1 text-left">
-                        UMPAN BALIK BERKELANJUTAN
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {activeSkp.perilakuList.map(p => (
-                      <tr key={p.aspek}>
-                        <td className="border border-black px-2 py-1 font-semibold">
-                          {p.aspek}
-                        </td>
-                        <td className="border border-black px-2 py-1">
-                          {p.ekspektasiKhusus}
-                        </td>
-                        <td className="border border-black px-2 py-1">
-                          {p.umpanBalik}
-                        </td>
-                      </tr>
-                    ))}
-                    <tr className="bg-slate-50 font-bold">
-                      <td colSpan={2} className="border border-black px-2 py-1.5">
-                        RATING PERILAKU KERJA
-                      </td>
-                      <td className="border border-black px-2 py-1.5 uppercase">
-                        {activeSkp.ratingPerilaku}
-                      </td>
-                    </tr>
-                    <tr className="bg-slate-100 font-extrabold text-xs">
-                      <td colSpan={2} className="border border-black px-2 py-2">
-                        PREDIKAT KINERJA PEGAWAI
-                      </td>
-                      <td className="border border-black px-2 py-2 uppercase">
-                        {activeSkp.predikatKinerja}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-
-                {/* Tanda Tangan 2 Kolom */}
-                <div className="grid grid-cols-2 gap-8 pt-6 text-[11px]">
-                  <div className="text-center space-y-1">
-                    <div>&nbsp;</div>
-                    <div>Pegawai yang Dinilai,</div>
-                    <div className="h-16" />
-                    <div className="font-bold underline">{activeSkp.pegawaiNama}</div>
-                    <div className="font-mono">NIP. {activeSkp.pegawaiNip || '-'}</div>
-                  </div>
-
-                  <div className="text-center space-y-1 relative">
-                    <div>
-                      {profile.kota || 'Surabaya'},{' '}
-                      {new Date().toLocaleDateString('id-ID', {
-                        day: 'numeric',
-                        month: 'long',
-                        year: 'numeric'
-                      })}
-                    </div>
-                    <div>Pejabat Penilai Kinerja,</div>
-                    <div className="h-16 relative flex items-center justify-center">
-                      {tampilkanTtdStempel && stempelSrc && (
-                        <img
-                          src={stempelSrc}
-                          alt="Stempel Sekolah"
-                          className="h-16 w-auto object-contain opacity-80 -ml-10"
-                        />
-                      )}
-                      {tampilkanTtdStempel && ttdKsSrc && (
-                        <img
-                          src={ttdKsSrc}
-                          alt="TTD Kepala Sekolah"
-                          className="h-14 w-auto object-contain"
-                        />
-                      )}
-                    </div>
-                    <div className="font-bold underline">{activeSkp.penilaiNama}</div>
-                    <div className="font-mono">NIP. {activeSkp.penilaiNip || '-'}</div>
-                  </div>
-                </div>
-              </div>
+                <SkpOfficialFormsPrint
+                  profile={profile}
+                  skp={activeSkp}
+                  showRencanaSkp={
+                    printSectionMode === 'paket_lengkap' ||
+                    printSectionMode === 'rencana_skp'
+                  }
+                  showEvaluasiKinerja={
+                    printSectionMode === 'paket_lengkap' ||
+                    printSectionMode === 'evaluasi_kinerja'
+                  }
+                  showDokumenEvaluasi={
+                    printSectionMode === 'paket_lengkap' ||
+                    printSectionMode === 'dokumen_evaluasi'
+                  }
+                  tampilkanTtdStempel={tampilkanTtdStempel}
+                  fallbackTtdKsUrl={fallbackTtdKsUrl}
+                  fallbackStempelUrl={fallbackStempelUrl}
+                />
               )}
             </div>
           )}
@@ -2251,7 +2112,44 @@ export const SkpPegawaiView: React.FC<SkpPegawaiViewProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3 pt-2 border-t border-slate-100">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-slate-100">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Klasifikasi Jabatan PNS
+                  </label>
+                  <select
+                    value={identityDraft.jenisJabatan || 'Jabatan Fungsional'}
+                    onChange={e =>
+                      setIdentityDraft(d => ({
+                        ...d,
+                        jenisJabatan: e.target.value as SkpJenisJabatan
+                      }))
+                    }
+                    className="w-full px-3 py-1.5 border border-slate-300 rounded bg-white"
+                  >
+                    <option value="Jabatan Fungsional">Jabatan Fungsional (Guru)</option>
+                    <option value="Jabatan Pelaksana">Jabatan Pelaksana (Tendik)</option>
+                    <option value="Jabatan Pimpinan Tinggi">Jabatan Pimpinan Tinggi</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Pendekatan SKP
+                  </label>
+                  <select
+                    value={identityDraft.pendekatan || 'Kuantitatif'}
+                    onChange={e =>
+                      setIdentityDraft(d => ({
+                        ...d,
+                        pendekatan: e.target.value as 'Kuantitatif' | 'Kualitatif'
+                      }))
+                    }
+                    className="w-full px-3 py-1.5 border border-slate-300 rounded bg-white"
+                  >
+                    <option value="Kuantitatif">Kuantitatif</option>
+                    <option value="Kualitatif">Kualitatif</option>
+                  </select>
+                </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Tahun</label>
                   <input
@@ -2266,7 +2164,10 @@ export const SkpPegawaiView: React.FC<SkpPegawaiViewProps> = ({
                     className="w-full px-3 py-1.5 border border-slate-300 rounded font-mono"
                   />
                 </div>
-                <div className="col-span-2">
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div>
                   <label className="block font-semibold text-slate-700 mb-1">Periode</label>
                   <input
                     type="text"
@@ -2275,6 +2176,94 @@ export const SkpPegawaiView: React.FC<SkpPegawaiViewProps> = ({
                       setIdentityDraft(d => ({ ...d, periode: e.target.value }))
                     }
                     className="w-full px-3 py-1.5 border border-slate-300 rounded"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Tgl. Penetapan Kontrak SKP
+                  </label>
+                  <input
+                    type="date"
+                    value={identityDraft.tanggalPenetapanSkp || '2026-01-05'}
+                    onChange={e =>
+                      setIdentityDraft(d => ({
+                        ...d,
+                        tanggalPenetapanSkp: e.target.value
+                      }))
+                    }
+                    className="w-full px-3 py-1.5 border border-slate-300 rounded font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Tgl. Evaluasi / DEKP
+                  </label>
+                  <input
+                    type="date"
+                    value={identityDraft.tanggalEvaluasiSkp || '2026-12-31'}
+                    onChange={e =>
+                      setIdentityDraft(d => ({
+                        ...d,
+                        tanggalEvaluasiSkp: e.target.value
+                      }))
+                    }
+                    className="w-full px-3 py-1.5 border border-slate-300 rounded font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="p-3 rounded bg-slate-50 border border-slate-200 space-y-2">
+                <div className="font-bold text-slate-800">
+                  Atasan Pejabat Penilai Kinerja (Untuk Dokumen Evaluasi Kinerja / DEKP)
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    placeholder="Nama Atasan Pejabat Penilai"
+                    value={identityDraft.atasanPenilaiNama || ''}
+                    onChange={e =>
+                      setIdentityDraft(d => ({
+                        ...d,
+                        atasanPenilaiNama: e.target.value
+                      }))
+                    }
+                    className="w-full px-3 py-1.5 border border-slate-300 rounded bg-white"
+                  />
+                  <input
+                    type="text"
+                    placeholder="NIP Atasan Pejabat Penilai"
+                    value={identityDraft.atasanPenilaiNip || ''}
+                    onChange={e =>
+                      setIdentityDraft(d => ({
+                        ...d,
+                        atasanPenilaiNip: e.target.value
+                      }))
+                    }
+                    className="w-full px-3 py-1.5 border border-slate-300 rounded bg-white font-mono"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Jabatan Atasan Penilai"
+                    value={identityDraft.atasanPenilaiJabatan || ''}
+                    onChange={e =>
+                      setIdentityDraft(d => ({
+                        ...d,
+                        atasanPenilaiJabatan: e.target.value
+                      }))
+                    }
+                    className="w-full px-3 py-1.5 border border-slate-300 rounded bg-white"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Unit Kerja Atasan Penilai"
+                    value={identityDraft.atasanPenilaiUnitKerja || ''}
+                    onChange={e =>
+                      setIdentityDraft(d => ({
+                        ...d,
+                        atasanPenilaiUnitKerja: e.target.value
+                      }))
+                    }
+                    className="w-full px-3 py-1.5 border border-slate-300 rounded bg-white"
                   />
                 </div>
               </div>
@@ -2565,6 +2554,25 @@ export const SkpPegawaiView: React.FC<SkpPegawaiViewProps> = ({
                         className="px-2.5 py-1 border border-slate-300 rounded bg-white font-mono"
                       />
                     </div>
+                    <input
+                      type="text"
+                      placeholder="Umpan balik berkelanjutan pimpinan berdasarkan bukti dukung (opsional)..."
+                      value={ind.umpanBalik || ''}
+                      onChange={e => {
+                        const val = e.target.value;
+                        setRhkModal(prev =>
+                          prev
+                            ? {
+                                ...prev,
+                                indikatorList: prev.indikatorList.map((item, i) =>
+                                  i === idx ? { ...item, umpanBalik: val } : item
+                                )
+                              }
+                            : prev
+                        );
+                      }}
+                      className="w-full px-2.5 py-1 border border-slate-300 rounded bg-white"
+                    />
                   </div>
                 ))}
               </div>

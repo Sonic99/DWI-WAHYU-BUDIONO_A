@@ -11,6 +11,7 @@ import {
 import {
   evaluateAttendancePredicate,
   NAMA_HARI_SINGKAT,
+  normalizePresensiAtasanJabatan,
   PRESENSI_PREDICATE_SCALE,
   STATUS_PRESENSI_META
 } from '../utils/presensiBkd';
@@ -676,7 +677,7 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
       />
       <OfficialMergedSignatureBlock
         topLabel={`${config.kotaTandaTangan}, ${daysCount} ${bulanLabel} ${selectedYear}`}
-        jabatan={config.ttdAtasanJabatan}
+        jabatan={normalizePresensiAtasanJabatan(config.ttdAtasanJabatan, profile.namaSekolah)}
         nama={config.ttdAtasanNama}
         nip={config.ttdAtasanNip}
         schoolName={profile.namaSekolah}

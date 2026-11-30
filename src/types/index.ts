@@ -1214,6 +1214,18 @@ export type SkpPredikatKinerja =
   | 'Kurang'
   | 'Sangat Kurang';
 
+export type SkpCapaianOrganisasi =
+  | 'Istimewa'
+  | 'Baik'
+  | 'Butuh Perbaikan'
+  | 'Kurang'
+  | 'Sangat Kurang';
+
+export type SkpJenisJabatan =
+  | 'Jabatan Fungsional'
+  | 'Jabatan Pelaksana'
+  | 'Jabatan Pimpinan Tinggi';
+
 export interface SkpDocumentRecord {
   id: string;
   pegawaiSourceType: 'guru' | 'tendik' | 'manual';
@@ -1223,14 +1235,23 @@ export interface SkpDocumentRecord {
   pegawaiPangkatGol: string;
   pegawaiJabatan: string;
   pegawaiUnitKerja: string;
+  jenisJabatan?: SkpJenisJabatan;
   penilaiNama: string;
   penilaiNip: string;
   penilaiPangkatGol: string;
   penilaiJabatan: string;
   penilaiUnitKerja: string;
+  atasanPenilaiNama?: string;
+  atasanPenilaiNip?: string;
+  atasanPenilaiPangkatGol?: string;
+  atasanPenilaiJabatan?: string;
+  atasanPenilaiUnitKerja?: string;
   tahun: number;
   periode: string;
   pendekatan: 'Kuantitatif' | 'Kualitatif';
+  tanggalPenetapanSkp?: string;
+  tanggalEvaluasiSkp?: string;
+  capaianKinerjaOrganisasi?: SkpCapaianOrganisasi;
   ratingHasilKerja: SkpRatingLevel;
   ratingPerilaku: SkpRatingLevel;
   predikatKinerja: SkpPredikatKinerja;

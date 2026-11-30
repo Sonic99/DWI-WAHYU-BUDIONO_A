@@ -161,6 +161,29 @@ export const DEFAULT_HOLIDAYS_2026: PresensiHolidayItem[] = [
   { id: 'hol-2026-16', date: '2026-12-25', name: 'Hari Raya Natal', type: 'NASIONAL' }
 ];
 
+export const normalizePresensiAtasanJabatan = (
+  rawJabatan?: string,
+  schoolName?: string
+): string => {
+  const cleanSchool =
+    (schoolName || 'SMA NEGERI 9 SURABAYA')
+      .replace(/^(?:DINAS PENDIDIKAN\s*[-–·]?\s*)?CABANG DINAS PENDIDIKAN[^-–]*[-–]\s*SURABAYA\s*/i, '')
+      .trim() || 'SMA NEGERI 9 SURABAYA';
+  const defaultTitle = /^kepala\s+sekolah\b/i.test(cleanSchool)
+    ? cleanSchool
+    : `Kepala Sekolah ${cleanSchool}`;
+  const raw = (rawJabatan || '').trim();
+  if (
+    !raw ||
+    /cabang\s*dinas|wilayah\s*sidoarjo/i.test(raw) ||
+    /^kepala\s+(?:sma\s+negeri\s+9\s+surabaya|sman\s+9\s+surabaya)$/i.test(raw) ||
+    raw.toLowerCase() === `kepala ${cleanSchool.toLowerCase()}`
+  ) {
+    return defaultTitle;
+  }
+  return raw;
+};
+
 export const buildDefaultPresensiConfig = (profile: SchoolProfile): PresensiConfig => ({
   namaInstansi: 'PEMERINTAH PROVINSI JAWA TIMUR · DINAS PENDIDIKAN',
   namaSubUnit: profile.namaSekolah || 'SMA NEGERI 9 SURABAYA',
@@ -176,7 +199,7 @@ export const buildDefaultPresensiConfig = (profile: SchoolProfile): PresensiConf
   kotaTandaTangan: profile.kota || 'Surabaya',
   ttdAtasanNama: profile.kepalaSekolah || 'Dr. Kasminah, M.Pd.',
   ttdAtasanNip: profile.nipKepalaSekolah || '196803151992032004',
-  ttdAtasanJabatan: `Kepala ${profile.namaSekolah || 'SMA Negeri 9 Surabaya'}`,
+  ttdAtasanJabatan: normalizePresensiAtasanJabatan(undefined, profile.namaSekolah),
   ttdOperatorNama: profile.kepalaTU || 'Dra. Hj. Sri Rahayu',
   ttdOperatorNip: profile.nipKepalaTU || '197405121999032001',
   holidays: DEFAULT_HOLIDAYS_2026.map(h => ({ ...h }))
@@ -1151,7 +1174,7 @@ export const downloadPresensiExcelTemplate = (
     kotaTandaTangan: 'Surabaya',
     ttdAtasanNama: 'Dr. Kasminah, M.Pd.',
     ttdAtasanNip: '196803151992032004',
-    ttdAtasanJabatan: 'Kepala SMA Negeri 9 Surabaya',
+    ttdAtasanJabatan: 'Kepala Sekolah SMA Negeri 9 Surabaya',
     ttdOperatorNama: 'Dra. Hj. Sri Rahayu',
     ttdOperatorNip: '197405121999032001',
     holidays: DEFAULT_HOLIDAYS_2026
