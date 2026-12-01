@@ -315,11 +315,20 @@ export const parseTimeToMinutes = (timeStr?: unknown): number | null => {
   return h * 60 + m;
 };
 
+export const isZeroTimeValue = (timeStr?: unknown): boolean => {
+  if (typeof timeStr !== 'string') return false;
+  const clean = timeStr.trim();
+  return clean === '00:00' || clean === '0:00' || clean === '00.00' || clean === '0.00';
+};
+
 export const evaluateLatenessStatus = (
   jamDatang: unknown,
   defaultJamMasuk = '06:45',
   toleransiMenit = 0
 ): { isLate: boolean; rawMinutesLate: number; netMinutesLate: number } => {
+  if (isZeroTimeValue(jamDatang)) {
+    return { isLate: false, rawMinutesLate: 0, netMinutesLate: 0 };
+  }
   const actual = parseTimeToMinutes(jamDatang);
   const target = parseTimeToMinutes(defaultJamMasuk) ?? 6 * 60 + 45;
   if (actual === null) return { isLate: false, rawMinutesLate: 0, netMinutesLate: 0 };
@@ -353,6 +362,7 @@ export const evaluateEarlyLeaveMinutes = (
   dateStr: string,
   config?: PresensiConfig
 ): number => {
+  if (isZeroTimeValue(jamPulang)) return 0;
   const actual = parseTimeToMinutes(jamPulang);
   if (actual === null) return 0;
   const isFriday = getDayOfWeekFromIso(dateStr) === 5;
@@ -718,8 +728,23 @@ export const sanitizeHolidaysInAttendanceMap = (
         };
       }
 
-      if ((normStatus === 'HADIR' || normStatus === 'TERLAMBAT') && safeJamDatang) {
+      if (normStatus === 'LUPA_ABSEN') {
+        empRecords[dStr] = {
+          ...empRecords[dStr],
+          date: dStr,
+          status: 'LUPA_ABSEN',
+          jamDatang: '00:00',
+          jamPulang: '00:00',
+          menitTerlambat: 0,
+          menitPulangAwal: 0,
+          keterangan: safeKet
+        };
+      } else if ((normStatus === 'HADIR' || normStatus === 'TERLAMBAT') && safeJamDatang && !isZeroTimeValue(safeJamDatang)) {
         const evalRes = evaluateLatenessStatus(safeJamDatang, defJamMasuk, toleransi);
+        const earlyMins =
+          safeJamPulang && !isZeroTimeValue(safeJamPulang)
+            ? evaluateEarlyLeaveMinutes(safeJamPulang, dStr, config)
+            : 0;
         empRecords[dStr] = {
           ...empRecords[dStr],
           date: dStr,
@@ -727,25 +752,35 @@ export const sanitizeHolidaysInAttendanceMap = (
           jamPulang: safeJamPulang,
           keterangan: safeKet,
           status: evalRes.isLate ? 'TERLAMBAT' : 'HADIR',
-          menitTerlambat: evalRes.isLate ? evalRes.netMinutesLate : 0
+          menitTerlambat: evalRes.isLate ? evalRes.netMinutesLate : 0,
+          menitPulangAwal: earlyMins
         };
       } else {
+        const noPenaltyStatus =
+          normStatus === 'LIBUR' ||
+          normStatus === 'ALPA' ||
+          normStatus === 'SAKIT' ||
+          normStatus === 'IZIN' ||
+          normStatus === 'CUTI';
         empRecords[dStr] = {
           ...empRecords[dStr],
           date: dStr,
-          jamDatang: safeJamDatang,
-          jamPulang: safeJamPulang,
+          jamDatang: noPenaltyStatus ? undefined : safeJamDatang,
+          jamPulang: noPenaltyStatus ? undefined : safeJamPulang,
           keterangan: safeKet,
           status: normStatus,
           menitTerlambat:
-            normStatus === 'HADIR'
+            noPenaltyStatus || normStatus === 'HADIR'
               ? 0
               : Number.isFinite(Number(rec.menitTerlambat))
               ? Math.max(0, Number(rec.menitTerlambat))
               : 0,
-          menitPulangAwal: Number.isFinite(Number(rec.menitPulangAwal))
-            ? Math.max(0, Number(rec.menitPulangAwal))
-            : 0
+          menitPulangAwal:
+            noPenaltyStatus || isZeroTimeValue(safeJamPulang)
+              ? 0
+              : Number.isFinite(Number(rec.menitPulangAwal))
+              ? Math.max(0, Number(rec.menitPulangAwal))
+              : 0
         };
       }
     });
@@ -858,6 +893,24 @@ export const purgeSeededDummyAttendanceRecords = (
   return nextMap;
 };
 
+export const purgeSeededDummyAttendanceWithReport = (
+  currentMap: Record<string, Record<string, DailyPresensiRecord>>,
+  employees: PresensiEmployeeItem[]
+): { map: Record<string, Record<string, DailyPresensiRecord>>; removedCount: number } => {
+  let beforeCount = 0;
+  Object.values(currentMap || {}).forEach(recs => {
+    if (recs && typeof recs === 'object') {
+      beforeCount += Object.keys(recs).length;
+    }
+  });
+  const nextMap = purgeSeededDummyAttendanceRecords(currentMap, employees);
+  let afterCount = 0;
+  Object.values(nextMap).forEach(recs => {
+    afterCount += Object.keys(recs).length;
+  });
+  return { map: nextMap, removedCount: Math.max(0, beforeCount - afterCount) };
+};
+
 /**
  * Membersihkan peta presensi dari record error, tanggal invalid, tipe kolom non-string,
  * data dummy sisa, dan ID pegawai yatim (orphan) agar halaman ringan & bebas galat.
@@ -899,14 +952,27 @@ export const sanitizeAndCleanAttendanceMap = (
       }
       const r = rawRec as Record<string, unknown>;
       const status = normalizePresensiStatus(r.status);
-      const jamDatang =
-        typeof r.jamDatang === 'string' && r.jamDatang.trim()
-          ? r.jamDatang.trim().slice(0, 10)
-          : undefined;
-      const jamPulang =
-        typeof r.jamPulang === 'string' && r.jamPulang.trim()
-          ? r.jamPulang.trim().slice(0, 10)
-          : undefined;
+      const isLupaAbsen = status === 'LUPA_ABSEN';
+      const isNonWorking =
+        status === 'LIBUR' ||
+        status === 'ALPA' ||
+        status === 'SAKIT' ||
+        status === 'IZIN' ||
+        status === 'CUTI';
+      const jamDatang = isLupaAbsen
+        ? '00:00'
+        : isNonWorking
+        ? undefined
+        : typeof r.jamDatang === 'string' && r.jamDatang.trim()
+        ? r.jamDatang.trim().slice(0, 10)
+        : undefined;
+      const jamPulang = isLupaAbsen
+        ? '00:00'
+        : isNonWorking
+        ? undefined
+        : typeof r.jamPulang === 'string' && r.jamPulang.trim()
+        ? r.jamPulang.trim().slice(0, 10)
+        : undefined;
       const keterangan =
         typeof r.keterangan === 'string' && r.keterangan.trim()
           ? r.keterangan.trim().slice(0, 200)
@@ -918,12 +984,18 @@ export const sanitizeAndCleanAttendanceMap = (
         jamDatang,
         jamPulang,
         polaKerja: typeof r.polaKerja === 'string' ? r.polaKerja : undefined,
-        menitTerlambat: Number.isFinite(Number(r.menitTerlambat))
-          ? Math.max(0, Number(r.menitTerlambat))
-          : 0,
-        menitPulangAwal: Number.isFinite(Number(r.menitPulangAwal))
-          ? Math.max(0, Number(r.menitPulangAwal))
-          : 0,
+        menitTerlambat:
+          isLupaAbsen || isNonWorking
+            ? 0
+            : Number.isFinite(Number(r.menitTerlambat))
+            ? Math.max(0, Number(r.menitTerlambat))
+            : 0,
+        menitPulangAwal:
+          isLupaAbsen || isNonWorking || isZeroTimeValue(jamPulang)
+            ? 0
+            : Number.isFinite(Number(r.menitPulangAwal))
+            ? Math.max(0, Number(r.menitPulangAwal))
+            : 0,
         hasBukti: Boolean(r.hasBukti),
         kategoriBukti: typeof r.kategoriBukti === 'string' ? r.kategoriBukti : undefined,
         keterangan
@@ -965,7 +1037,19 @@ export const recalculateAttendanceMapWithConfig = (
   Object.entries(currentMap).forEach(([empId, recs]) => {
     const nextRecs: Record<string, DailyPresensiRecord> = {};
     Object.entries(recs).forEach(([dateStr, rec]) => {
-      if ((rec.status === 'HADIR' || rec.status === 'TERLAMBAT') && rec.jamDatang) {
+      if (rec.status === 'LUPA_ABSEN') {
+        nextRecs[dateStr] = {
+          ...rec,
+          jamDatang: '00:00',
+          jamPulang: '00:00',
+          menitTerlambat: 0,
+          menitPulangAwal: 0
+        };
+      } else if (
+        (rec.status === 'HADIR' || rec.status === 'TERLAMBAT') &&
+        rec.jamDatang &&
+        !isZeroTimeValue(rec.jamDatang)
+      ) {
         const evalRes = evaluateLatenessStatus(
           rec.jamDatang,
           config.defaultJamMasuk,
@@ -1048,7 +1132,15 @@ export const calculateEmployeeMonthlySummary = (
     else if (st === 'DL_PENUH' || st === 'DL_MASUK' || st === 'DL_PULANG') dinasLuar++;
     else if (st === 'LUPA_ABSEN') lupaAbsen++;
 
-    if (rec.menitPulangAwal && Number.isFinite(Number(rec.menitPulangAwal)) && Number(rec.menitPulangAwal) > 0) {
+    const canCountEarlyLeave =
+      st === 'HADIR' || st === 'TERLAMBAT' || st === 'DL_MASUK' || st === 'DL_PULANG';
+    if (
+      canCountEarlyLeave &&
+      !isZeroTimeValue(rec.jamPulang) &&
+      rec.menitPulangAwal &&
+      Number.isFinite(Number(rec.menitPulangAwal)) &&
+      Number(rec.menitPulangAwal) > 0
+    ) {
       pulangAwalHari++;
       totalMenitPulangAwal += Number(rec.menitPulangAwal);
     }
@@ -1058,17 +1150,24 @@ export const calculateEmployeeMonthlySummary = (
   const persentaseHadir =
     hariKerjaEfektif > 0 ? Math.min(100, Math.round((totalHadirSah / hariKerjaEfektif) * 1000) / 10) : 0;
 
+  const ratePerMenit = Number.isFinite(Number(config?.potonganTppPerMenitPersen))
+    ? Math.max(0, Number(config?.potonganTppPerMenitPersen))
+    : 0.05;
+  const rateAlpa = Number.isFinite(Number(config?.potonganAlpaPersen))
+    ? Math.max(0, Number(config?.potonganAlpaPersen))
+    : 3;
+  const tarifMakan = Number.isFinite(Number(config?.tarifMakanHarian))
+    ? Math.max(0, Number(config?.tarifMakanHarian))
+    : 37000;
+
   const totalMenitPelanggaran = totalMenitTerlambat + totalMenitPulangAwal;
-  const rawPotongan =
-    totalMenitPelanggaran * (Number(config?.potonganTppPerMenitPersen) || 0.05) +
-    alpa * (Number(config?.potonganAlpaPersen) || 3);
+  const rawPotongan = totalMenitPelanggaran * ratePerMenit + alpa * rateAlpa;
   const potonganPersen = Number.isFinite(rawPotongan)
     ? Math.min(100, Math.round(rawPotongan * 100) / 100)
     : 0;
   const tppNominal = Number.isFinite(Number(employee?.tppNominal)) ? Number(employee.tppNominal) : 0;
   const potonganNominalRp = Math.round((tppNominal * potonganPersen) / 100);
-  const uangMakanRp =
-    (hadirTepat + terlambatHari + dinasLuar) * (Number(config?.tarifMakanHarian) || 37000);
+  const uangMakanRp = (hadirTepat + terlambatHari + dinasLuar) * tarifMakan;
 
   return {
     employee,
@@ -1126,6 +1225,38 @@ export const evaluateAttendancePredicate = (
   const alpa = Number.isFinite(summary?.alpa) ? summary.alpa : 0;
   const lateMins = Number.isFinite(summary?.totalMenitTerlambat) ? summary.totalMenitTerlambat : 0;
   const lateDays = Number.isFinite(summary?.terlambatHari) ? summary.terlambatHari : 0;
+  const lupaAbsen = Number.isFinite(summary?.lupaAbsen) ? summary.lupaAbsen : 0;
+  const dinasLuar = Number.isFinite(summary?.dinasLuar) ? summary.dinasLuar : 0;
+  const recordedCount =
+    (summary?.hadirTepat || 0) +
+    lateDays +
+    dinasLuar +
+    lupaAbsen +
+    (summary?.sakit || 0) +
+    (summary?.izin || 0) +
+    (summary?.cuti || 0) +
+    alpa;
+
+  if (recordedCount === 0) {
+    return {
+      grade: 'C',
+      label: 'Belum Ada Data',
+      shortLabel: 'Menunggu Data',
+      title: 'Belum Ada Log Kehadiran Periode Ini',
+      description: `Belum terdapat catatan presensi harian yang diimpor atau diinput untuk ${roleLabel} ini pada periode terpilih.`,
+      recommendation:
+        'Unggah file Excel Log Presensi BKD atau catat presensi harian agar analisa kedisiplinan dapat dihitung secara presisi.',
+      colorHex: '#475569',
+      softBgHex: '#f8fafc',
+      borderHex: '#cbd5e1',
+      badgeClass: 'bg-slate-50 text-slate-700 border-slate-300'
+    };
+  }
+
+  const lupaNote =
+    lupaAbsen > 0
+      ? `, ${lupaAbsen} hari lupa absen (jam datang/pulang dinolkan dengan keterangan sumber Excel)`
+      : '';
 
   if (alpa >= 3 || pct < 75) {
     return {
@@ -1135,7 +1266,7 @@ export const evaluateAttendancePredicate = (
       title: isGuru
         ? 'Perlu Pembinaan Khusus Kehadiran Mengajar'
         : 'Perlu Pembinaan Khusus Disiplin Operasional',
-      description: `${roleLabel} memiliki tingkat kehadiran efektif ${pct}% dengan ${alpa} hari tanpa keterangan (alpa). Kondisi ini memerlukan pemanggilan dan pembinaan tertulis atasan langsung sesuai ketentuan disiplin ASN/GTK.`,
+      description: `${roleLabel} memiliki tingkat kehadiran efektif ${pct}% dengan ${alpa} hari tanpa keterangan (alpa)${lupaNote}. Kondisi ini memerlukan pemanggilan dan pembinaan tertulis atasan langsung sesuai ketentuan disiplin ASN/GTK.`,
       recommendation:
         'Lakukan klarifikasi resmi, buat berita acara pembinaan, dan pantau presensi harian secara intensif pada bulan berikutnya.',
       colorHex: '#9f1239',
@@ -1153,7 +1284,7 @@ export const evaluateAttendancePredicate = (
       title: isGuru
         ? 'Disiplin Kehadiran Mengajar Kurang Optimal'
         : 'Disiplin Layanan Administrasi Kurang Optimal',
-      description: `Capaian kehadiran efektif tercatat ${pct}% (${lateDays} hari terlambat, ${alpa} hari alpa). Diperlukan perbaikan ketepatan waktu dan kelengkapan bukti izin agar tidak mengganggu beban kerja sekolah.`,
+      description: `Capaian kehadiran efektif tercatat ${pct}% (${lateDays} hari terlambat, ${alpa} hari alpa${lupaNote}). Diperlukan perbaikan ketepatan waktu dan kelengkapan bukti izin agar tidak mengganggu beban kerja sekolah.`,
       recommendation:
         'Berikan teguran lisan/peringatan ringan serta pastikan pengajuan SPTJM atau surat izin disampaikan tepat waktu.',
       colorHex: '#b45309',
@@ -1171,7 +1302,7 @@ export const evaluateAttendancePredicate = (
       title: isGuru
         ? 'Kinerja Kehadiran Guru Cukup Baik'
         : 'Kinerja Kehadiran Tendik Cukup Baik',
-      description: `Kehadiran efektif sebesar ${pct}% (${lateDays} kali terlambat, akumulasi ${lateMins} menit). Secara umum tugas kedinasan berjalan, namun konsistensi kedatangan perlu ditingkatkan.`,
+      description: `Kehadiran efektif sebesar ${pct}% (${lateDays} kali terlambat, akumulasi ${lateMins} menit${lupaNote}). Secara umum tugas kedinasan berjalan, namun konsistensi kedatangan perlu ditingkatkan.`,
       recommendation:
         'Pertahankan kehadiran hari kerja penuh dan kurangi frekuensi keterlambatan untuk mencapai predikat Baik/Sangat Baik.',
       colorHex: '#0369a1',
@@ -1181,7 +1312,7 @@ export const evaluateAttendancePredicate = (
     };
   }
 
-  if (pct >= 98 && alpa === 0 && lateMins <= 10 && lateDays <= 1) {
+  if (pct >= 98 && alpa === 0 && lateMins <= 10 && lateDays <= 1 && lupaAbsen === 0) {
     return {
       grade: 'A',
       label: 'Sangat Baik',
@@ -1208,9 +1339,11 @@ export const evaluateAttendancePredicate = (
       : 'Memenuhi Standar Kedisiplinan Tendik BKD',
     description: `${roleLabel} memenuhi target kehadiran BKD dengan capaian ${pct}% tanpa hari alpa (${summary.hadirTepat} hari hadir tepat waktu${
       lateDays > 0 ? `, ${lateDays} hari terlambat / ${lateMins} menit` : ''
-    }).`,
+    }${lupaNote}).`,
     recommendation:
-      'Pertahankan kepatuhan jam masuk dan jam pulang kerja agar capaian mendekati predikat Sangat Baik (A).',
+      lupaAbsen > 0
+        ? 'Pastikan seluruh catatan lupa absen dilengkapi SPTJM dan tingkatkan kepatuhan rekam wajah datang & pulang.'
+        : 'Pertahankan kepatuhan jam masuk dan jam pulang kerja agar capaian mendekati predikat Sangat Baik (A).',
     colorHex: '#0f766e',
     softBgHex: '#f0fdfa',
     borderHex: '#99f6e4',
@@ -1263,13 +1396,10 @@ const formatBkdDailyLogCell = (
   }
 
   if (st === 'LUPA_ABSEN') {
-    if (rec.jamDatang && !rec.jamPulang) {
-      return `TAP ${shiftPrefix} datang : ${rec.jamDatang}`;
+    if (rec.keterangan?.trim()) {
+      return rec.keterangan.trim();
     }
-    if (!rec.jamDatang && rec.jamPulang) {
-      return `TAD ${shiftPrefix} pulang : ${rec.jamPulang}`;
-    }
-    return 'LA Lupa Absen';
+    return 'LA Lupa Absen (00:00 - 00:00)';
   }
 
   const datang = rec.jamDatang || '';
@@ -1323,13 +1453,36 @@ const buildBkdExcelRowForEmployee = (
     if (rec) {
       const st = rec.status;
       if (st === 'LUPA_ABSEN') {
-        if (rec.jamDatang && !rec.jamPulang) totalTap++;
-        else if (!rec.jamDatang && rec.jamPulang) totalTad++;
+        const ketUpper = (rec.keterangan || '').toUpperCase();
+        if (/^\s*TAP\b|TIDAK\s*ABSEN\s*PULANG/i.test(ketUpper)) {
+          totalTap++;
+        } else if (/^\s*TAD\b|TIDAK\s*ABSEN\s*DATANG/i.test(ketUpper)) {
+          totalTad++;
+        } else if (
+          rec.jamDatang &&
+          !isZeroTimeValue(rec.jamDatang) &&
+          (!rec.jamPulang || isZeroTimeValue(rec.jamPulang))
+        ) {
+          totalTap++;
+        } else if (
+          (!rec.jamDatang || isZeroTimeValue(rec.jamDatang)) &&
+          rec.jamPulang &&
+          !isZeroTimeValue(rec.jamPulang)
+        ) {
+          totalTad++;
+        }
       }
-      if (st !== 'LIBUR' && st !== 'ALPA' && st !== 'SAKIT' && st !== 'IZIN' && st !== 'CUTI') {
+      if (
+        st !== 'LIBUR' &&
+        st !== 'ALPA' &&
+        st !== 'SAKIT' &&
+        st !== 'IZIN' &&
+        st !== 'CUTI' &&
+        st !== 'LUPA_ABSEN'
+      ) {
         const mIn = parseTimeToMinutes(rec.jamDatang);
         const mOut = parseTimeToMinutes(rec.jamPulang);
-        if (mIn !== null && mOut !== null && mOut > mIn) {
+        if (mIn !== null && mOut !== null && mIn > 0 && mOut > mIn) {
           totalOfficeMinutes += mOut - mIn;
         } else if (st === 'HADIR' || st === 'TERLAMBAT' || st === 'DL_PENUH') {
           totalOfficeMinutes += 8 * 60;
@@ -1809,12 +1962,16 @@ const parseBkdDateHeaderKey = (
   return null;
 };
 
+const LUPA_ABSEN_REGEX =
+  /\b(lupa\s*absen|lupa\s*finger|lupa\s*rekam|tidak\s*absen(?:\s*(?:datang|pulang))?|lupa\s*(?:datang|pulang)|sptjm\s*lupa)\b/i;
+
 const parseBkdDailyCellText = (
   rawVal: string,
   dateStr: string,
   empJamKerja: string,
   config: PresensiConfig,
-  isHolidayOrWeekend: boolean
+  isHolidayOrWeekend: boolean,
+  rowKeteranganFallback?: string
 ): DailyPresensiRecord | null => {
   const text = rawVal.trim();
   if (!text) {
@@ -1835,8 +1992,10 @@ const parseBkdDailyCellText = (
   const pulangMatch = text.match(/pulang\s*:\s*(\d{1,2}[:.]\d{2})/i);
   const rangeMatch = text.match(/(\d{1,2}[:.]\d{2})\s*[-–]\s*(\d{1,2}[:.]\d{2})/);
 
-  const jamDatang = (datangMatch?.[1] || rangeMatch?.[1])?.replace('.', ':');
-  const jamPulang = (pulangMatch?.[1] || rangeMatch?.[2])?.replace('.', ':');
+  const rawDatang = datangMatch?.[1] || rangeMatch?.[1];
+  const rawPulang = pulangMatch?.[1] || rangeMatch?.[2];
+  const jamDatang = rawDatang ? normalizeTime24Wib(rawDatang.replace('.', ':'), '') || undefined : undefined;
+  const jamPulang = rawPulang ? normalizeTime24Wib(rawPulang.replace('.', ':'), '') || undefined : undefined;
 
   const upper = text.toUpperCase();
   const firstToken = upper.split(/[\s([]+/)[0];
@@ -1848,16 +2007,19 @@ const parseBkdDailyCellText = (
     status = 'LIBUR';
   } else if (firstToken === 'X' || firstToken === 'A' || firstToken === 'TK' || firstToken === 'ALPA') {
     status = 'ALPA';
-    keterangan = 'Tanpa Keterangan (Alpha)';
-  } else if (firstToken === 'TAP') {
+    keterangan = text.length > 2 ? text : 'Tanpa Keterangan (Alpha)';
+  } else if (
+    firstToken === 'TAP' ||
+    firstToken === 'TAD' ||
+    firstToken === 'LA' ||
+    LUPA_ABSEN_REGEX.test(text)
+  ) {
     status = 'LUPA_ABSEN';
-    keterangan = 'TAP - Tidak Absen Pulang';
-  } else if (firstToken === 'TAD') {
-    status = 'LUPA_ABSEN';
-    keterangan = 'TAD - Tidak Absen Datang';
-  } else if (firstToken === 'LA') {
-    status = 'LUPA_ABSEN';
-    keterangan = text;
+    const isBareCode = /^(?:LA|TAP|TAD|LUPA\s*ABSEN)$/i.test(text);
+    keterangan =
+      isBareCode && rowKeteranganFallback?.trim()
+        ? `${text} — ${rowKeteranganFallback.trim()}`
+        : text;
   } else if (
     firstToken === 'DLDK-S' ||
     firstToken === 'DLLK-S' ||
@@ -1893,10 +2055,26 @@ const parseBkdDailyCellText = (
     status = 'TERLAMBAT';
   } else if (firstToken === 'Y' || firstToken === 'V' || firstToken === 'HADIR') {
     status = 'HADIR';
+  } else if (isZeroTimeValue(jamDatang) && isZeroTimeValue(jamPulang)) {
+    status = 'LUPA_ABSEN';
+    keterangan = text || rowKeteranganFallback?.trim() || 'Lupa Absen';
+  } else if (!jamDatang && !jamPulang && text.length >= 3) {
+    // Jika sel berisi teks keterangan non-jam (bukan kode hadir/libur), catat sebagai keterangan sumber
+    keterangan = text;
   }
 
+  const isLupaAbsen = status === 'LUPA_ABSEN';
+  const isNonWorking =
+    status === 'LIBUR' ||
+    status === 'ALPA' ||
+    status === 'SAKIT' ||
+    status === 'IZIN' ||
+    status === 'CUTI';
+
   const evalLate =
-    (status === 'HADIR' || status === 'TERLAMBAT') && jamDatang
+    (status === 'HADIR' || status === 'TERLAMBAT') &&
+    jamDatang &&
+    !isZeroTimeValue(jamDatang)
       ? evaluateLatenessStatus(
           jamDatang,
           config.defaultJamMasuk,
@@ -1905,21 +2083,32 @@ const parseBkdDailyCellText = (
       : { isLate: false, netMinutesLate: 0 };
 
   const finalStatus: PresensiStatusType =
-    status === 'HADIR' && evalLate.isLate ? 'TERLAMBAT' : status;
+    (status === 'HADIR' || status === 'TERLAMBAT') &&
+    jamDatang &&
+    !isZeroTimeValue(jamDatang)
+      ? evalLate.isLate
+        ? 'TERLAMBAT'
+        : 'HADIR'
+      : status;
 
   return {
     date: dateStr,
     status: finalStatus,
-    jamDatang: finalStatus === 'LIBUR' || finalStatus === 'ALPA' ? undefined : jamDatang,
-    jamPulang: finalStatus === 'LIBUR' || finalStatus === 'ALPA' ? undefined : jamPulang,
+    jamDatang: isLupaAbsen ? '00:00' : isNonWorking ? undefined : jamDatang,
+    jamPulang: isLupaAbsen ? '00:00' : isNonWorking ? undefined : jamPulang,
     polaKerja: empJamKerja,
-    menitTerlambat:
-      finalStatus === 'TERLAMBAT' ? Math.max(1, evalLate.netMinutesLate || 5) : 0,
+    menitTerlambat: isLupaAbsen || isNonWorking
+      ? 0
+      : finalStatus === 'TERLAMBAT'
+      ? Math.max(1, evalLate.netMinutesLate || 5)
+      : 0,
     menitPulangAwal:
-      jamPulang && finalStatus !== 'LIBUR' && finalStatus !== 'ALPA'
-        ? evaluateEarlyLeaveMinutes(jamPulang, dateStr, config)
-        : 0,
-    hasBukti: finalStatus === 'LUPA_ABSEN' && firstToken === 'LA',
+      isLupaAbsen || isNonWorking || !jamPulang || isZeroTimeValue(jamPulang)
+        ? 0
+        : evaluateEarlyLeaveMinutes(jamPulang, dateStr, config),
+    hasBukti:
+      finalStatus === 'LUPA_ABSEN' &&
+      (firstToken === 'LA' || /sptjm/i.test(text)),
     keterangan
   };
 };
@@ -2040,6 +2229,7 @@ export const parseImportedPresensiExcel = async (
   const shiftIdx = findColIdx(['jenis shift', 'shift']);
   const kategoriIdx = findColIdx(['kategori', 'kelompok']);
   const jabatanIdx = findColIdx(['jabatan', 'tugas']);
+  const keteranganIdx = findColIdx(['keterangan', 'catatan', 'ket']);
 
   if (namaIdx < 0) {
     return { employees: [], attendanceMap: {} };
@@ -2108,6 +2298,9 @@ export const parseImportedPresensiExcel = async (
       matched?.jabatan ||
       (kategori === 'Guru' ? 'Guru Mata Pelajaran' : 'Tenaga Kependidikan');
 
+    const rowKeterangan =
+      keteranganIdx >= 0 ? String(rawRow[keteranganIdx] ?? '').trim() : '';
+
     const candidateEmp: PresensiEmployeeItem = matched
       ? {
           ...matched,
@@ -2165,7 +2358,8 @@ export const parseImportedPresensiExcel = async (
         col.dateStr,
         canonicalEmp.jamKerja,
         config,
-        col.isOff
+        col.isOff,
+        rowKeterangan
       );
       if (parsedRec) {
         empRecs[col.dateStr] = parsedRec;

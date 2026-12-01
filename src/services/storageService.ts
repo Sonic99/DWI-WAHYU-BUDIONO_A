@@ -88,6 +88,7 @@ import {
   normalizePresensiStatus,
   normalizeTime24Wib,
   purgeSeededDummyAttendanceRecords,
+  purgeSeededDummyAttendanceWithReport,
   remapAttendanceMapByEmployeeAliases,
   sanitizeAndCleanAttendanceMap,
   sanitizeHolidaysInAttendanceMap
@@ -104,6 +105,7 @@ import {
   stripInlineGtkPhotos,
   upsertGtkPhotosToIdb
 } from './gtkPhotoStorage';
+import { clearPresensiActiveIdbState } from './presensiRepoStorage';
 
 const STORAGE_KEYS = {
   SCHOOL_PROFILE: 'sip_tu_school_profile_v1',
@@ -5167,10 +5169,10 @@ export const purgeMasterEntityDummyOrAll = (
   entity: 'siswa' | 'guru' | 'tendik',
   mode: 'dummy_only' | 'empty_all'
 ): { beforeCount: number; afterCount: number; removedCount: number } => {
-  markModulesDummyPurged([entity]);
   if (entity === 'siswa') {
     const current = getStoredSiswa();
     const next = mode === 'empty_all' ? [] : current.filter(s => !INITIAL_SISWA_IDS.has(s.id));
+    markModulesDummyPurged([entity]);
     saveStoredSiswa(next);
     appendAuditLog(
       mode === 'empty_all' ? 'KOSONGKAN_DATA_SISWA' : 'HAPUS_DUMMY_SISWA',
@@ -5184,6 +5186,7 @@ export const purgeMasterEntityDummyOrAll = (
   if (entity === 'guru') {
     const current = getStoredGuru();
     const next = mode === 'empty_all' ? [] : current.filter(g => !INITIAL_GURU_IDS.has(g.id));
+    markModulesDummyPurged([entity]);
     saveStoredGuru(next);
     appendAuditLog(
       mode === 'empty_all' ? 'KOSONGKAN_DATA_GURU' : 'HAPUS_DUMMY_GURU',
@@ -5196,6 +5199,7 @@ export const purgeMasterEntityDummyOrAll = (
 
   const current = getStoredTendik();
   const next = mode === 'empty_all' ? [] : current.filter(t => !INITIAL_TENDIK_IDS.has(t.id));
+  markModulesDummyPurged([entity]);
   saveStoredTendik(next);
   appendAuditLog(
     mode === 'empty_all' ? 'KOSONGKAN_DATA_TENDIK' : 'HAPUS_DUMMY_TENDIK',
@@ -5221,7 +5225,6 @@ export const purgeBuiltInDummyDataOnly = (
   ]
 ): { removedCounts: Record<string, number>; totalRemoved: number } => {
   const removedCounts: Record<string, number> = {};
-  markModulesDummyPurged(modules);
 
   if (modules.includes('siswa')) {
     const cur = getStoredSiswa();
@@ -5269,9 +5272,8 @@ export const purgeBuiltInDummyDataOnly = (
     try {
       const rawMap = localStorage.getItem(STORAGE_KEYS.PRESENSI_MAP);
       const parsedMap = rawMap ? JSON.parse(rawMap) : {};
-      const purgedRes = purgeSeededDummyAttendanceRecords(
+      const purgedRes = purgeSeededDummyAttendanceWithReport(
         parsedMap && typeof parsedMap === 'object' ? parsedMap : {},
-        getStoredPresensiConfig(),
         getStoredPresensiEmployees()
       );
       saveStoredPresensiMap(purgedRes.map);
@@ -5293,6 +5295,7 @@ export const purgeBuiltInDummyDataOnly = (
     removedCounts.backup = cur.length - next.length;
   }
 
+  markModulesDummyPurged(modules);
   const totalRemoved = Object.values(removedCounts).reduce((acc, n) => acc + (n || 0), 0);
   appendAuditLog(
     'HAPUS_DATA_DUMMY',
@@ -5305,7 +5308,6 @@ export const clearDatabaseModules = (
   modules: PurgableDatabaseModule[]
 ): { clearedCounts: Record<string, number>; totalCleared: number } => {
   const clearedCounts: Record<string, number> = {};
-  markModulesDummyPurged(modules);
 
   if (modules.includes('siswa')) {
     clearedCounts.siswa = getStoredSiswa().length;
@@ -5341,6 +5343,7 @@ export const clearDatabaseModules = (
     saveStoredPresensiMap({});
     saveStoredPresensiBukti([]);
     touchPresensiUpdatedAt();
+    void clearPresensiActiveIdbState();
   }
   if (modules.includes('backup')) {
     clearedCounts.backup = getStoredBackupHistory().length;
@@ -5351,6 +5354,7 @@ export const clearDatabaseModules = (
     saveStoredAuditLogs([]);
   }
 
+  markModulesDummyPurged(modules);
   const totalCleared = Object.values(clearedCounts).reduce((acc, n) => acc + (n || 0), 0);
   if (!modules.includes('audit')) {
     appendAuditLog(

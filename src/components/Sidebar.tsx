@@ -225,7 +225,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: 'Backup, Export & Email',
       shortLabel: 'Backup',
       icon: Database,
-      badgeFull: 'Lokal & Email',
+      badgeFull: 'Kosongkan & Backup',
       roles: ['admin_tu', 'staf_agenda'] as UserRole[]
     },
     {

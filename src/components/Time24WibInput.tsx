@@ -10,6 +10,7 @@ export interface Time24WibInputProps {
   zonaWaktu?: 'WIB' | 'WITA' | 'WIT';
   allowEmpty?: boolean;
   compact?: boolean;
+  disabled?: boolean;
   ariaLabel?: string;
   defaultHour?: string;
   defaultMinute?: string;
@@ -27,6 +28,7 @@ export const Time24WibInput: React.FC<Time24WibInputProps> = ({
   zonaWaktu = 'WIB',
   allowEmpty = false,
   compact = false,
+  disabled = false,
   ariaLabel = 'Waktu 24 Jam WIB',
   defaultHour = '06',
   defaultMinute = '45',
@@ -39,6 +41,7 @@ export const Time24WibInput: React.FC<Time24WibInputProps> = ({
   const minVal = hasValue ? normalized.slice(3, 5) : allowEmpty ? '' : defaultMinute;
 
   const handleHourChange = (nextH: string) => {
+    if (disabled) return;
     if (!nextH) {
       onChange('');
       return;
@@ -48,6 +51,7 @@ export const Time24WibInput: React.FC<Time24WibInputProps> = ({
   };
 
   const handleMinuteChange = (nextM: string) => {
+    if (disabled) return;
     if (!nextM) {
       onChange('');
       return;
@@ -59,7 +63,11 @@ export const Time24WibInput: React.FC<Time24WibInputProps> = ({
   return (
     <div
       data-testid={dataTestId}
-      className={`flex items-center border border-slate-300 rounded-lg bg-white font-mono tabular-nums focus-within:border-emerald-600 focus-within:ring-1 focus-within:ring-emerald-600 ${
+      className={`flex items-center border border-slate-300 rounded-lg font-mono tabular-nums ${
+        disabled
+          ? 'bg-slate-100 opacity-75 cursor-not-allowed'
+          : 'bg-white focus-within:border-emerald-600 focus-within:ring-1 focus-within:ring-emerald-600'
+      } ${
         compact ? 'px-1.5 py-1.5 text-xs' : 'px-2.5 py-1.5 text-xs'
       } ${className}`}
     >
@@ -67,8 +75,11 @@ export const Time24WibInput: React.FC<Time24WibInputProps> = ({
         <select
           aria-label={`${ariaLabel} (Jam 24h)`}
           value={hourVal}
+          disabled={disabled}
           onChange={e => handleHourChange(e.target.value)}
-          className="bg-transparent font-bold text-slate-900 focus:outline-none cursor-pointer pr-0.5"
+          className={`bg-transparent font-bold text-slate-900 focus:outline-none pr-0.5 ${
+            disabled ? 'cursor-not-allowed text-slate-500' : 'cursor-pointer'
+          }`}
         >
           {allowEmpty && <option value="">--</option>}
           {HOURS_24.map(h => (
@@ -81,8 +92,11 @@ export const Time24WibInput: React.FC<Time24WibInputProps> = ({
         <select
           aria-label={`${ariaLabel} (Menit)`}
           value={minVal}
+          disabled={disabled}
           onChange={e => handleMinuteChange(e.target.value)}
-          className="bg-transparent font-bold text-slate-900 focus:outline-none cursor-pointer pl-0.5"
+          className={`bg-transparent font-bold text-slate-900 focus:outline-none pl-0.5 ${
+            disabled ? 'cursor-not-allowed text-slate-500' : 'cursor-pointer'
+          }`}
         >
           {allowEmpty && <option value="">--</option>}
           {MINUTES_60.map(m => (

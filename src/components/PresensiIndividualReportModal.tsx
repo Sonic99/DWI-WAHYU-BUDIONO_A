@@ -397,15 +397,26 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
   const disciplineEvaluation = useMemo(() => {
     const pct = summary.persentaseHadir;
     const dinasLuarCount = summary.dinasLuar;
-    const narrative = `${selectedEmp.nama} tercatat melaksanakan kewajiban kedinasan selama ${
+    const sicCount = summary.sakit + summary.izin + summary.cuti;
+    const narrative = `${selectedEmp.nama} tercatat melaksanakan kewajiban kedinasan pada ${
       summary.hariKerjaEfektif
-    } hari kerja efektif pada bulan ${bulanLabel} ${selectedYear}, dengan capaian kehadiran efektif sebesar ${pct}% (${
+    } hari kerja efektif di bulan ${bulanLabel} ${selectedYear}, dengan capaian kehadiran efektif sebesar ${pct}% (${
       summary.hadirTepat
     } hari hadir tepat waktu${
       summary.terlambatHari > 0
-        ? `, ${summary.terlambatHari} kali terlambat dengan akumulasi ${summary.totalMenitTerlambat} menit`
+        ? `, ${summary.terlambatHari} kali terlambat (${summary.totalMenitTerlambat} menit)`
         : ', tanpa catatan keterlambatan'
-    }${dinasLuarCount > 0 ? `, serta ${dinasLuarCount} hari penugasan dinas luar` : ''}).${
+    }${
+      summary.pulangAwalHari > 0
+        ? `, ${summary.pulangAwalHari} hari pulang awal (${summary.totalMenitPulangAwal} menit)`
+        : ''
+    }${dinasLuarCount > 0 ? `, ${dinasLuarCount} hari dinas luar` : ''}${
+      summary.lupaAbsen > 0
+        ? `, ${summary.lupaAbsen} hari lupa absen (jam datang/pulang diset 00:00 sesuai keterangan sumber Excel)`
+        : ''
+    }${sicCount > 0 ? `, ${sicCount} hari sakit/izin/cuti` : ''}${
+      summary.alpa > 0 ? `, serta ${summary.alpa} hari tanpa keterangan (alpa)` : ''
+    }).${
       summary.potonganPersen > 0
         ? ` Sesuai ketentuan perhitungan bobot TPP, tercatat penyesuaian sebesar ${summary.potonganPersen}% (${formatRupiah(
             summary.potonganNominalRp
@@ -484,9 +495,20 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
             rec?.status || (col.isWeekend || col.holiday ? 'LIBUR' : 'HADIR');
           const meta = resolvePresensiStatusMeta(st);
           const isOff = st === 'LIBUR';
+          const isLupaAbsen = st === 'LUPA_ABSEN';
           const badgeStyle = isUnrecordedWeekday
             ? { color: '#64748b', backgroundColor: '#f8fafc', borderColor: '#cbd5e1' }
             : getStatusInlineBadgeStyle(st);
+          const excelKet = rec?.keterangan?.trim();
+          const statusOrExcelLabel = isUnrecordedWeekday
+            ? 'Belum Ada Data'
+            : isLupaAbsen
+            ? excelKet || meta.label
+            : excelKet && st !== 'HADIR' && st !== 'TERLAMBAT' && st !== 'LIBUR'
+            ? excelKet
+            : meta.label;
+          const datangText = isLupaAbsen ? '00:00' : rec?.jamDatang || '—';
+          const pulangText = isLupaAbsen ? '00:00' : rec?.jamPulang || '—';
           return (
             <tr
               key={col.dateStr}
@@ -505,13 +527,16 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
               <td className="border border-slate-300 py-1 px-1 text-center text-[9.5px]">
                 {col.dayName}
               </td>
-              <td className="border border-slate-300 py-1 px-1.5">
+              <td
+                className="border border-slate-300 py-1 px-1.5 max-w-[165px]"
+                title={excelKet || meta.label}
+              >
                 <div className="flex items-center justify-between gap-1">
                   <span
                     className="font-semibold truncate text-[9.5px]"
                     style={{ color: badgeStyle.color }}
                   >
-                    {isUnrecordedWeekday ? 'Belum Ada Data' : meta.label}
+                    {statusOrExcelLabel}
                   </span>
                   <span
                     className="px-1 py-0.2 rounded-xs border text-[8.5px] font-bold shrink-0"
@@ -528,22 +553,22 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                 className="border border-slate-300 py-1 px-1 text-center tabular-nums text-[9.5px]"
                 style={{ fontFamily: activeFonts.monoFont }}
               >
-                {rec?.jamDatang || '—'}
+                {datangText}
               </td>
               <td
                 className="border border-slate-300 py-1 px-1 text-center tabular-nums text-[9.5px]"
                 style={{ fontFamily: activeFonts.monoFont }}
               >
-                {rec?.jamPulang || '—'}
+                {pulangText}
               </td>
               <td
                 className="border border-slate-300 py-1 px-1 text-center tabular-nums text-[9.5px] font-semibold"
                 style={{
                   fontFamily: activeFonts.monoFont,
-                  color: rec?.menitTerlambat ? '#b45309' : undefined
+                  color: !isLupaAbsen && rec?.menitTerlambat ? '#b45309' : undefined
                 }}
               >
-                {rec?.menitTerlambat ? `${rec.menitTerlambat}m` : '—'}
+                {!isLupaAbsen && rec?.menitTerlambat ? `${rec.menitTerlambat}m` : '—'}
               </td>
             </tr>
           );
@@ -1039,16 +1064,16 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                   </div>
                   <div className="p-2">
                     <div className="text-[9px] uppercase tracking-wider text-slate-500 font-semibold">
-                      Izin / Sakit / Alpa
+                      Izin / Sakit / LA / Alpa
                     </div>
                     <div
                       className="text-[16px] font-extrabold tabular-nums mt-0.5"
                       style={{ fontFamily: activeFonts.headingFont }}
                     >
-                      {summary.sakit + summary.izin + summary.cuti} / {summary.alpa}
+                      {summary.sakit + summary.izin + summary.cuti} / {summary.lupaAbsen} / {summary.alpa}
                     </div>
                     <div className="text-[9px] text-slate-500">
-                      S:{summary.sakit} I:{summary.izin} C:{summary.cuti} · A:{summary.alpa}
+                      S:{summary.sakit} I:{summary.izin} C:{summary.cuti} · LA:{summary.lupaAbsen} · A:{summary.alpa}
                     </div>
                   </div>
                   <div className="p-2">
@@ -1276,6 +1301,7 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                         rec?.status || (col.isWeekend || col.holiday ? 'LIBUR' : 'HADIR');
                       const meta = resolvePresensiStatusMeta(st);
                       const isOff = st === 'LIBUR';
+                      const isLupaAbsen = st === 'LUPA_ABSEN';
                       return (
                         <tr
                           key={col.dateStr}
@@ -1295,25 +1321,29 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                             {col.dayName}
                           </td>
                           <td className="border border-slate-900 py-[2px] px-2 font-semibold">
-                            {isUnrecordedWeekday ? '[—] Belum Ada Data' : `[${meta.code}] ${meta.label}`}
+                            {isUnrecordedWeekday
+                              ? '[—] Belum Ada Data'
+                              : isLupaAbsen && rec?.keterangan?.trim()
+                              ? `[${meta.code}] ${rec.keterangan.trim()}`
+                              : `[${meta.code}] ${meta.label}`}
                           </td>
                           <td
                             className="border border-slate-900 py-[2px] px-1.5 text-center tabular-nums"
                             style={{ fontFamily: activeFonts.monoFont }}
                           >
-                            {rec?.jamDatang || '-'}
+                            {isLupaAbsen ? '00:00' : rec?.jamDatang || '-'}
                           </td>
                           <td
                             className="border border-slate-900 py-[2px] px-1.5 text-center tabular-nums"
                             style={{ fontFamily: activeFonts.monoFont }}
                           >
-                            {rec?.jamPulang || '-'}
+                            {isLupaAbsen ? '00:00' : rec?.jamPulang || '-'}
                           </td>
                           <td
                             className="border border-slate-900 py-[2px] px-1.5 text-center tabular-nums"
                             style={{ fontFamily: activeFonts.monoFont }}
                           >
-                            {rec?.menitTerlambat ? `${rec.menitTerlambat}m` : '-'}
+                            {!isLupaAbsen && rec?.menitTerlambat ? `${rec.menitTerlambat}m` : '-'}
                           </td>
                           <td className="border border-slate-900 py-[2px] px-2 truncate max-w-[180px]">
                             {rec?.keterangan || (col.holiday ? col.holiday.name : '-')}
