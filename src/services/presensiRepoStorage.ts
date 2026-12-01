@@ -122,6 +122,17 @@ export const loadPresensiActiveStateFromIdb = async (): Promise<{
   });
 };
 
+const emitPresensiRepoMutation = (source: string): void => {
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(
+      new CustomEvent('sip-tu-storage-mutated', { detail: { source } })
+    );
+  } catch {
+    // ignore
+  }
+};
+
 export const savePresensiActiveStateToIdb = async (
   employees: PresensiEmployeeItem[],
   attendanceMap: Record<string, Record<string, DailyPresensiRecord>>
@@ -145,6 +156,7 @@ export const savePresensiActiveStateToIdb = async (
       tx.objectStore(STORE_ACTIVE_STATE).put(payload);
       tx.oncomplete = () => {
         db.close();
+        emitPresensiRepoMutation('presensi_active_idb');
         resolve();
       };
       tx.onerror = () => {
@@ -170,6 +182,36 @@ export const clearPresensiActiveIdbState = async (): Promise<void> => {
       }
       const tx = db.transaction([STORE_ACTIVE_STATE], 'readwrite');
       tx.objectStore(STORE_ACTIVE_STATE).delete('current');
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+};
+
+export const clearAllPresensiIdbStores = async (): Promise<void> => {
+  const db = await openRepoDatabase();
+  if (!db) return;
+  return new Promise(resolve => {
+    try {
+      const storeNames = [STORE_SNAPSHOTS, STORE_RAW_FILES, STORE_ACTIVE_STATE].filter(name =>
+        db.objectStoreNames.contains(name)
+      );
+      if (storeNames.length === 0) {
+        db.close();
+        resolve();
+        return;
+      }
+      const tx = db.transaction(storeNames, 'readwrite');
+      storeNames.forEach(name => tx.objectStore(name).clear());
       tx.oncomplete = () => {
         db.close();
         resolve();
@@ -561,6 +603,42 @@ export const updatePresensiMonthlyRepoMeta = async (
   };
 
   return upsertPresensiMonthlyRepoItem(updated);
+};
+
+export const bulkHydratePresensiMonthlyRepoToIdb = async (
+  items: PresensiMonthlyRepoItem[]
+): Promise<void> => {
+  const validItems = (Array.isArray(items) ? items : [])
+    .filter(isValidRepoItem)
+    .map(sanitizeRepoItemDuplicates);
+  const db = await openRepoDatabase();
+  if (!db) return;
+  return new Promise(resolve => {
+    try {
+      if (!db.objectStoreNames.contains(STORE_SNAPSHOTS)) {
+        db.close();
+        resolve();
+        return;
+      }
+      const tx = db.transaction([STORE_SNAPSHOTS], 'readwrite');
+      const store = tx.objectStore(STORE_SNAPSHOTS);
+      store.clear();
+      validItems.forEach(item => {
+        store.put(item);
+      });
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
 };
 
 export const deletePresensiMonthlyRepoItem = async (

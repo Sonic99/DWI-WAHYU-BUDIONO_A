@@ -31,9 +31,11 @@ import {
   CalendarCheck,
   Contact2,
   MapPin,
-  Award
+  Award,
+  Save
 } from 'lucide-react';
 import { UserRole } from '../types';
+import type { RepositorySyncStatus } from '../services/repositorySyncService';
 
 interface SidebarProps {
   currentTab: string;
@@ -47,6 +49,8 @@ interface SidebarProps {
     disposisiPending: number;
     reviewPending: number;
   };
+  onSaveAllAndOpenRepository?: () => void;
+  repoStatus?: RepositorySyncStatus;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -55,7 +59,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   userRole,
   isOpen,
   onToggle,
-  counts
+  counts,
+  onSaveAllAndOpenRepository,
+  repoStatus
 }) => {
   const isAllowed = (roles: UserRole[]) => roles.includes(userRole);
 
@@ -222,11 +228,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'backup-restore',
-      label: 'Backup, Export & Email',
-      shortLabel: 'Backup',
+      label: 'Repositori Penyimpanan Data',
+      shortLabel: 'Repositori',
       icon: Database,
-      badgeFull: 'Kosongkan & Backup',
-      roles: ['admin_tu', 'staf_agenda'] as UserRole[]
+      badgeFull: 'Backup & Nol',
+      roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf'] as UserRole[]
     },
     {
       id: 'manajemen-pengguna',
@@ -302,6 +308,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           {/* Navigation Links */}
           <nav className="space-y-1">
+            {onSaveAllAndOpenRepository && (
+              <div className="relative group pb-1 mb-1 border-b border-slate-800/80">
+                <button
+                  type="button"
+                  onClick={onSaveAllAndOpenRepository}
+                  title="Simpan seluruh data sekarang & buka Repositori Penyimpanan Data"
+                  className={`w-full flex items-center rounded-lg transition-all cursor-pointer ${
+                    isOpen
+                      ? 'justify-between px-3 py-2 text-xs font-bold'
+                      : 'justify-center p-2.5 text-xs'
+                  } bg-emerald-700/90 hover:bg-emerald-600 text-white shadow-sm`}
+                >
+                  <div className="flex items-center gap-3 truncate">
+                    <Save className="w-4 h-4 shrink-0 text-emerald-200" />
+                    {isOpen && <span className="truncate">Simpan Data Keseluruhan</span>}
+                  </div>
+                  {isOpen && (
+                    <span className="text-[10px] font-mono text-emerald-100 pl-1 shrink-0 tabular-nums">
+                      0,25 dtk
+                    </span>
+                  )}
+                </button>
+                {!isOpen && (
+                  <div className="absolute left-full top-1/2 -translate-y-1/2 ml-2.5 px-2.5 py-1.5 bg-slate-950 text-white text-xs font-medium rounded-md shadow-xl border border-slate-700 whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity z-50">
+                    Simpan Data Keseluruhan (0,25 dtk · Repo)
+                  </div>
+                )}
+              </div>
+            )}
             {navItems.filter(item => isAllowed(item.roles)).map(item => {
               const Icon = item.icon;
               const isActive = currentTab === item.id;
@@ -362,8 +397,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {/* Security & Web Status in Expanded Mode */}
               <div className="space-y-1.5 text-xs text-slate-400">
                 <div className="flex items-center gap-2">
-                  <HardDrive className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span className="truncate text-[11px]">Database Lokal Aktif</span>
+                  <HardDrive
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      repoStatus?.isClearedZero
+                        ? 'text-amber-400'
+                        : repoStatus?.cloudConnected
+                        ? 'text-emerald-400'
+                        : 'text-emerald-400'
+                    }`}
+                  />
+                  <span className="truncate text-[11px] tabular-nums">
+                    {repoStatus?.isClearedZero
+                      ? 'Repositori Kosong (0)'
+                      : repoStatus?.cloudConnected
+                      ? 'Repo Cloud & Lokal (0,25 dtk)'
+                      : 'Repo Internal (0,25 dtk)'}
+                  </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <Mail className="w-3.5 h-3.5 text-blue-400 shrink-0" />

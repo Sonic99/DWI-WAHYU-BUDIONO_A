@@ -15,8 +15,12 @@ import {
   ArrowRight,
   Command,
   FileText,
-  Bell
+  Bell,
+  Cloud,
+  LogIn,
+  LogOut
 } from 'lucide-react';
+import type { RepositorySyncStatus } from '../services/repositorySyncService';
 
 interface HeaderProps {
   currentTab: string;
@@ -30,6 +34,10 @@ interface HeaderProps {
   suratMasukList: SuratMasuk[];
   suratKeluarList: SuratKeluar[];
   onSelectLetter: (type: 'masuk' | 'keluar', surat: SuratMasuk | SuratKeluar, action?: 'view' | 'disposisi' | 'print') => void;
+  repoStatus?: RepositorySyncStatus;
+  onSignInGoogle?: () => void;
+  onSignOutGoogle?: () => void;
+  onOpenRepository?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -43,7 +51,11 @@ export const Header: React.FC<HeaderProps> = ({
   onToggleSidebar,
   suratMasukList,
   suratKeluarList,
-  onSelectLetter
+  onSelectLetter,
+  repoStatus,
+  onSignInGoogle,
+  onSignOutGoogle,
+  onOpenRepository
 }) => {
   // Global search state
   const [searchQuery, setSearchQuery] = useState('');
@@ -538,6 +550,43 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           )}
         </div>
+
+        {/* Cross-Device Google Cloud Sync Trigger */}
+        {repoStatus?.cloudConnected ? (
+          <div className="hidden lg:flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => (onOpenRepository ? onOpenRepository() : onNavigate('backup-restore'))}
+              title={`Tersinkronisasi dengan Google (${repoStatus.cloudUserEmail || ''}) — klik untuk buka Repositori Penyimpanan Data`}
+              className="flex items-center gap-1.5 px-2.5 py-1 text-xs text-emerald-300 bg-emerald-950/60 hover:bg-emerald-900/70 rounded-lg border border-emerald-700/70 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Cloud className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span className="max-w-[115px] truncate">{repoStatus.cloudUserEmail || 'Cloud Aktif'}</span>
+            </button>
+            {onSignOutGoogle && (
+              <button
+                type="button"
+                onClick={onSignOutGoogle}
+                title="Keluar dari sinkronisasi akun Google"
+                className="p-1.5 text-slate-400 hover:text-rose-300 bg-slate-800 hover:bg-slate-700 rounded-lg border border-slate-700 transition-colors cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        ) : (
+          onSignInGoogle && (
+            <button
+              type="button"
+              onClick={onSignInGoogle}
+              title="Masuk akun Google agar seluruh data aman saat pindah komputer atau HP"
+              className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-sky-300 bg-sky-950/50 hover:bg-sky-900/70 rounded-lg border border-sky-700/70 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <LogIn className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              <span>Masuk Google (PC/HP)</span>
+            </button>
+          )
+        )}
 
         {/* User Role Switcher Trigger */}
         <button

@@ -64,6 +64,10 @@ import {
   clearPresensiActiveIdbState,
   cleanupLegacyAndCorruptPresensiIdb
 } from './services/presensiRepoStorage';
+import {
+  repositorySyncEngine,
+  type RepositorySyncStatus
+} from './services/repositorySyncService';
 
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
@@ -117,7 +121,10 @@ import {
   Minimize2,
   Globe,
   AlertTriangle,
-  RotateCcw
+  RotateCcw,
+  Save,
+  CheckCircle2,
+  X
 } from 'lucide-react';
 
 interface ViewErrorBoundaryProps {
@@ -253,6 +260,15 @@ export default function App() {
   const hasEditedStrukturRef = React.useRef(false);
   const hasEditedGtkRef = React.useRef(false);
   const [dbRevision, setDbRevision] = useState(0);
+  const [repoStatus, setRepoStatus] = useState<RepositorySyncStatus>(() =>
+    repositorySyncEngine.getStatus()
+  );
+  const [repoScrollTrigger, setRepoScrollTrigger] = useState(0);
+  const [isSavingAllRepo, setIsSavingAllRepo] = useState(false);
+  const [appBannerMessage, setAppBannerMessage] = useState<{
+    text: string;
+    isError?: boolean;
+  } | null>(null);
 
   // Refresh helper
   const reloadAllData = () => {
@@ -286,9 +302,18 @@ export default function App() {
     });
   };
 
-  // Synchronize on load
+  // Synchronize on load & start 0.25s Repository Auto-Save + Cross-Device Cloud Sync
   useEffect(() => {
     reloadAllData();
+    const unsubStatus = repositorySyncEngine.subscribe(setRepoStatus);
+    const stopEngine = repositorySyncEngine.start(() => {
+      reloadAllData();
+    });
+    return () => {
+      unsubStatus();
+      stopEngine();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Save sidebar preference
@@ -539,14 +564,78 @@ export default function App() {
     setCurrentTab('template-ai');
   };
 
-  // Direct Email Backup Trigger
+  // Direct Email Backup Trigger (inline status banner instead of window.alert)
   const handleQuickEmailBackup = async () => {
     const targetEmail = schoolProfile.emailBackupDefault || 'smanixsurabaya@gmail.com';
     const res = await sendBackupToEmail(targetEmail, 'Pencadangan cepat dari bilah menu utama');
     if (res.success) {
-      alert(`Cadangan database berhasil dikirimkan ke surel: ${targetEmail}`);
+      setAppBannerMessage({
+        text: `Cadangan database berhasil dikirimkan ke surel: ${targetEmail}`,
+        isError: false
+      });
       reloadAllData();
     }
+  };
+
+  // Menu "Simpan Data Keseluruhan" -> simpan langsung & buka Repositori Penyimpanan Data
+  const handleSaveAllToRepositoryAndOpenRepo = async () => {
+    setIsSavingAllRepo(true);
+    try {
+      const res = await repositorySyncEngine.saveAllToRepositoryNow();
+      setCurrentTab('backup-restore');
+      setRepoScrollTrigger(v => v + 1);
+      setAppBannerMessage({
+        text: res.backupUpdated
+          ? `Simpan Data Keseluruhan selesai (${res.totalRecords} entri) di repositori internal.`
+          : `Data repositori sudah tersimpan sepenuhnya (${res.totalRecords} entri, tanpa duplikasi backup).`,
+        isError: false
+      });
+    } catch (err: any) {
+      setCurrentTab('backup-restore');
+      setRepoScrollTrigger(v => v + 1);
+      setAppBannerMessage({
+        text: err?.message || 'Gagal menyimpan keseluruhan data ke repositori.',
+        isError: true
+      });
+    } finally {
+      setIsSavingAllRepo(false);
+    }
+  };
+
+  const handleSignInGoogle = async () => {
+    try {
+      await repositorySyncEngine.signInGoogle();
+      setAppBannerMessage({
+        text: 'Berhasil masuk akun Google. Seluruh data repositori tersinkronisasi aman antar perangkat PC & HP.',
+        isError: false
+      });
+    } catch (err: any) {
+      setAppBannerMessage({
+        text: err?.message || 'Login Google dibatalkan atau gagal.',
+        isError: true
+      });
+    }
+  };
+
+  const handleSignOutGoogle = async () => {
+    try {
+      await repositorySyncEngine.signOutGoogle();
+      setAppBannerMessage({
+        text: 'Berhasil keluar dari sinkronisasi akun Google.',
+        isError: false
+      });
+    } catch (err: any) {
+      setAppBannerMessage({
+        text: err?.message || 'Gagal keluar dari akun Google.',
+        isError: true
+      });
+    }
+  };
+
+  const handleClearAllDataToZero = async () => {
+    const res = await repositorySyncEngine.clearAllDataToZeroEverywhere();
+    reloadAllData();
+    return res;
   };
 
   // Pending counts for sidebar
@@ -681,6 +770,13 @@ export default function App() {
           suratMasukList={suratMasukList}
           suratKeluarList={suratKeluarList}
           onSelectLetter={handleSelectLetterFromSearch}
+          repoStatus={repoStatus}
+          onSignInGoogle={() => void handleSignInGoogle()}
+          onSignOutGoogle={() => void handleSignOutGoogle()}
+          onOpenRepository={() => {
+            setCurrentTab('backup-restore');
+            setRepoScrollTrigger(v => v + 1);
+          }}
         />
       )}
 
@@ -752,6 +848,23 @@ export default function App() {
             <span className="hidden sm:inline">Cetak Rekap</span>
           </button>
 
+          {/* Menu Cepat Simpan Data Keseluruhan -> Repositori Penyimpanan Data */}
+          <button
+            type="button"
+            onClick={handleSaveAllToRepositoryAndOpenRepo}
+            disabled={isSavingAllRepo}
+            className="px-2.5 py-1 text-xs font-bold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-md flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
+            title="Simpan seluruh data sekarang (auto-save 0,25 detik) dan buka Repositori Penyimpanan Data"
+          >
+            <Save className="w-3.5 h-3.5 text-emerald-700" />
+            <span>Simpan Data Keseluruhan</span>
+            <span className="hidden lg:inline font-mono text-[10px] text-emerald-700 tabular-nums">
+              {repoStatus.isClearedZero
+                ? '0 Data'
+                : `${repoStatus.totalOperationalRecords} · 0,25 dtk`}
+            </span>
+          </button>
+
           {/* Web Address Button */}
           <button
             onClick={() => setIsWebAddressModalOpen(true)}
@@ -798,12 +911,39 @@ export default function App() {
             isOpen={isSidebarOpen}
             onToggle={toggleSidebar}
             counts={counts}
+            onSaveAllAndOpenRepository={() => void handleSaveAllToRepositoryAndOpenRepo()}
+            repoStatus={repoStatus}
           />
         )}
 
         {/* Content Area */}
         <main className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8 transition-all duration-300 print:overflow-visible print:p-0 print:bg-white">
           <div className="max-w-7xl mx-auto print:max-w-none print:w-full print:m-0">
+            {appBannerMessage && (
+              <div
+                className={`no-print print:hidden mb-4 p-3 rounded-lg border text-xs flex items-center justify-between gap-2 ${
+                  appBannerMessage.isError
+                    ? 'bg-rose-50 border-rose-200 text-rose-900'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  {appBannerMessage.isError ? (
+                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  )}
+                  <span className="font-medium">{appBannerMessage.text}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAppBannerMessage(null)}
+                  className="text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
             <ViewErrorBoundary
               key={currentTab}
               onBackToDashboard={() => setCurrentTab('dashboard')}
@@ -1101,7 +1241,7 @@ export default function App() {
               />
             )}
 
-            {/* View 6: Backup, Export & Email Sync */}
+            {/* View 6: Backup, Export, Email Sync & Repositori Penyimpanan Data */}
             {currentTab === 'backup-restore' && (
               <BackupRestoreView
                 schoolProfile={schoolProfile}
@@ -1109,6 +1249,13 @@ export default function App() {
                 backupHistory={backupHistory}
                 onRefreshData={reloadAllData}
                 onUpdateSchoolProfile={handleSaveSchoolProfile}
+                repoStatus={repoStatus}
+                repoScrollTrigger={repoScrollTrigger}
+                onSaveAllToRepository={() => repositorySyncEngine.saveAllToRepositoryNow()}
+                onPullFromCloud={() => repositorySyncEngine.pullFromCloudNow()}
+                onClearAllDataToZero={handleClearAllDataToZero}
+                onSignInGoogle={handleSignInGoogle}
+                onSignOutGoogle={handleSignOutGoogle}
               />
             )}
 

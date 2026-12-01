@@ -1,0 +1,131 @@
+{
+  "entities": {
+    "RepositoryVaultMeta": {
+      "title": "RepositoryVaultMeta",
+      "description": "Metadata status sinkronisasi repositori keseluruhan sekolah per pengguna terautentikasi untuk menjaga keselarasan antar perangkat (PC dan HP).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID Firebase Auth pemilik repositori.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "checksum": {
+          "type": "string",
+          "description": "Hash deterministik isi repositori untuk memastikan backup hanya tersimpan sekali saat ada perubahan.",
+          "maxLength": 128
+        },
+        "totalRecords": {
+          "type": "integer",
+          "description": "Jumlah total entri data pada seluruh modul aplikasi."
+        },
+        "moduleCount": {
+          "type": "integer",
+          "description": "Jumlah modul repositori aktif."
+        },
+        "isCleared": {
+          "type": "boolean",
+          "description": "Bernilai true jika tombol Kosongkan Data ditekan sehingga seluruh perangkat mengembalikan data menjadi nol."
+        },
+        "deviceId": {
+          "type": "string",
+          "description": "Identitas perangkat pengubah terakhir.",
+          "maxLength": 128
+        },
+        "schoolName": {
+          "type": "string",
+          "description": "Nama instansi sekolah.",
+          "maxLength": 200
+        },
+        "ownerEmail": {
+          "type": "string",
+          "description": "Email terverifikasi pemilik repositori.",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "checksum",
+        "totalRecords",
+        "moduleCount",
+        "isCleared",
+        "deviceId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RepositoryModuleVault": {
+      "title": "RepositoryModuleVault",
+      "description": "Dokumen penyimpanan terstruktur per modul aplikasi (siswa, guru, tendik, surat, presensi, SKP, ujian, dll.) menggunakan native map.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID Firebase Auth pemilik repositori.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "moduleKey": {
+          "type": "string",
+          "description": "Kunci modul repositori.",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "checksum": {
+          "type": "string",
+          "description": "Hash deterministik isi modul untuk sinkronisasi inkremental satu kali per perubahan.",
+          "maxLength": 128
+        },
+        "recordCount": {
+          "type": "integer",
+          "description": "Jumlah entri data pada modul ini."
+        },
+        "isCleared": {
+          "type": "boolean",
+          "description": "Bernilai true bila modul ini dikosongkan menjadi nol."
+        },
+        "payload": {
+          "type": "object",
+          "description": "Data native map modul aplikasi."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "moduleKey",
+        "checksum",
+        "recordCount",
+        "isCleared",
+        "payload",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/repositories/{repoOwnerId}": {
+      "schema": { "$ref": "#/entities/RepositoryVaultMeta" },
+      "description": "Dokumen induk repositori cloud per akun Google terverifikasi."
+    },
+    "/repositories/{repoOwnerId}/modules/{moduleKey}": {
+      "schema": { "$ref": "#/entities/RepositoryModuleVault" },
+      "description": "Subkoleksi modul repositori untuk penyimpanan otomatis 0,25 detik dan pemulihan lintas perangkat (PC & HP)."
+    }
+  }
+}

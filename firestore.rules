@@ -1,0 +1,190 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(ownerId) {
+      return isSignedIn() && request.auth.uid == ownerId;
+    }
+
+    function ownsParentRepo(repoOwnerId) {
+      return get(/databases/$(database)/documents/repositories/$(repoOwnerId)).data.ownerId == request.auth.uid;
+    }
+
+    function isValidRepositoryMeta(data) {
+      return data.keys().hasAll([
+        'ownerId',
+        'checksum',
+        'totalRecords',
+        'moduleCount',
+        'isCleared',
+        'deviceId',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId',
+        'checksum',
+        'totalRecords',
+        'moduleCount',
+        'isCleared',
+        'deviceId',
+        'schoolName',
+        'ownerEmail',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.ownerId) &&
+      data.ownerId == request.auth.uid &&
+      data.checksum is string && data.checksum.size() >= 1 && data.checksum.size() <= 128 &&
+      data.totalRecords is int && data.totalRecords >= 0 && data.totalRecords <= 1000000 &&
+      data.moduleCount is int && data.moduleCount >= 0 && data.moduleCount <= 50 &&
+      data.isCleared is bool &&
+      data.deviceId is string && data.deviceId.size() >= 1 && data.deviceId.size() <= 128 &&
+      (!('schoolName' in data) || (data.schoolName is string && data.schoolName.size() <= 200)) &&
+      (!('ownerEmail' in data) || (data.ownerEmail is string && data.ownerEmail.size() <= 200)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidRepositoryModule(data, expectedModuleKey) {
+      return data.keys().hasAll([
+        'ownerId',
+        'moduleKey',
+        'checksum',
+        'recordCount',
+        'isCleared',
+        'payload',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId',
+        'moduleKey',
+        'checksum',
+        'recordCount',
+        'isCleared',
+        'payload',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.ownerId) &&
+      data.ownerId == request.auth.uid &&
+      isValidId(data.moduleKey) &&
+      data.moduleKey.size() <= 64 &&
+      data.moduleKey == expectedModuleKey &&
+      data.checksum is string && data.checksum.size() >= 1 && data.checksum.size() <= 128 &&
+      data.recordCount is int && data.recordCount >= 0 && data.recordCount <= 500000 &&
+      data.isCleared is bool &&
+      data.payload is map &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    match /repositories/{repoOwnerId} {
+      allow get: if isVerifiedUser() &&
+        isValidId(repoOwnerId) &&
+        isOwner(repoOwnerId);
+
+      allow list: if isVerifiedUser() &&
+        existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(repoOwnerId) &&
+        isOwner(repoOwnerId) &&
+        isValidRepositoryMeta(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(repoOwnerId) &&
+        isOwner(repoOwnerId) &&
+        isValidRepositoryMeta(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'checksum',
+          'totalRecords',
+          'moduleCount',
+          'isCleared',
+          'deviceId',
+          'schoolName',
+          'ownerEmail',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(repoOwnerId) &&
+        isOwner(repoOwnerId);
+
+      match /modules/{moduleKey} {
+        allow get: if isVerifiedUser() &&
+          isValidId(repoOwnerId) &&
+          isValidId(moduleKey) &&
+          isOwner(repoOwnerId) &&
+          ownsParentRepo(repoOwnerId);
+
+        allow list: if isVerifiedUser() &&
+          existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(repoOwnerId) &&
+          isValidId(moduleKey) &&
+          isOwner(repoOwnerId) &&
+          isValidRepositoryModule(incoming(), moduleKey) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          ownsParentRepo(repoOwnerId);
+
+        allow update: if isVerifiedUser() &&
+          isValidId(repoOwnerId) &&
+          isValidId(moduleKey) &&
+          isOwner(repoOwnerId) &&
+          isValidRepositoryModule(incoming(), moduleKey) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().moduleKey == existing().moduleKey &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          ownsParentRepo(repoOwnerId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'checksum',
+            'recordCount',
+            'isCleared',
+            'payload',
+            'updatedAt'
+          ]);
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(repoOwnerId) &&
+          isValidId(moduleKey) &&
+          isOwner(repoOwnerId) &&
+          ownsParentRepo(repoOwnerId);
+      }
+    }
+  }
+}

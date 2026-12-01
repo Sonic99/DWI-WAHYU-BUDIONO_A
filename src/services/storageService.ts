@@ -105,7 +105,22 @@ import {
   stripInlineGtkPhotos,
   upsertGtkPhotosToIdb
 } from './gtkPhotoStorage';
-import { clearPresensiActiveIdbState } from './presensiRepoStorage';
+import {
+  clearAllPresensiIdbStores,
+  clearPresensiActiveIdbState
+} from './presensiRepoStorage';
+
+export const REPOSITORY_MUTATION_EVENT = 'sip-tu-storage-mutated';
+let suppressMutationBroadcast = false;
+
+export const emitRepositoryMutation = (source = 'storage'): void => {
+  if (suppressMutationBroadcast || typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(new CustomEvent(REPOSITORY_MUTATION_EVENT, { detail: { source } }));
+  } catch {
+    // ignore
+  }
+};
 
 const STORAGE_KEYS = {
   SCHOOL_PROFILE: 'sip_tu_school_profile_v1',
@@ -240,6 +255,7 @@ export const getStoredSchoolProfile = (): SchoolProfile => {
 
 export const saveStoredSchoolProfile = (profile: SchoolProfile): void => {
   localStorage.setItem(STORAGE_KEYS.SCHOOL_PROFILE, JSON.stringify(profile));
+  emitRepositoryMutation('school_profile');
 };
 
 export const sanitizePrefixNomorUjian = (prefix: string): string => {
@@ -324,6 +340,7 @@ export const getStoredKartuUjianSettings = (): KartuUjianSettings => {
 
 export const saveStoredKartuUjianSettings = (settings: KartuUjianSettings): void => {
   localStorage.setItem(STORAGE_KEYS.KARTU_UJIAN, JSON.stringify(settings));
+  emitRepositoryMutation('kartu_ujian');
 };
 
 // ================= REPOSITORI JADWAL ULANGAN =================
@@ -430,6 +447,7 @@ export const getStoredJadwalUlanganRepo = (
 
 export const saveStoredJadwalUlanganRepo = (repo: JadwalUlanganRepoItem[]): void => {
   localStorage.setItem(STORAGE_KEYS.JADWAL_ULANGAN_REPO, JSON.stringify(repo));
+  emitRepositoryMutation('jadwal_ulangan_repo');
 };
 
 export const ensureCurrentJadwalArchivedInRepo = (
@@ -515,6 +533,7 @@ export const getStoredBukuIndukConfig = (): BukuIndukActiveConfig => {
 
 export const saveStoredBukuIndukConfig = (cfg: BukuIndukActiveConfig): void => {
   localStorage.setItem(STORAGE_KEYS.BUKU_INDUK_CONFIG, JSON.stringify(cfg));
+  emitRepositoryMutation('buku_induk_config');
 };
 
 export const getStoredBukuIndukKurikulumRepo = (): BukuIndukKurikulumRepoItem[] => {
@@ -545,6 +564,7 @@ export const getStoredBukuIndukKurikulumRepo = (): BukuIndukKurikulumRepoItem[] 
 
 export const saveStoredBukuIndukKurikulumRepo = (repo: BukuIndukKurikulumRepoItem[]): void => {
   localStorage.setItem(STORAGE_KEYS.BUKU_INDUK_KURIKULUM_REPO, JSON.stringify(repo));
+  emitRepositoryMutation('buku_induk_kurikulum_repo');
 };
 
 export const createKurikulumRepoFromConfig = (
@@ -611,6 +631,7 @@ export const getStoredBukuIndukSiswaMeta = (): Record<string, BukuIndukSiswaMeta
 
 export const saveStoredBukuIndukSiswaMeta = (map: Record<string, BukuIndukSiswaMeta>): void => {
   localStorage.setItem(STORAGE_KEYS.BUKU_INDUK_SISWA_META, JSON.stringify(map));
+  emitRepositoryMutation('buku_induk_siswa_meta');
 };
 
 export const exportBukuIndukSiswaToExcel = (
@@ -728,6 +749,7 @@ export const getStoredPanitiaPengawas = (): PanitiaPengawasItem[] => {
 
 export const saveStoredPanitiaPengawas = (list: PanitiaPengawasItem[]): void => {
   localStorage.setItem(STORAGE_KEYS.PANITIA_PENGAWAS, JSON.stringify(list));
+  emitRepositoryMutation('panitia_pengawas');
 };
 
 export const getStoredKartuPanitiaSettings = (): KartuPanitiaSettings => {
@@ -764,6 +786,7 @@ export const getStoredKartuPanitiaSettings = (): KartuPanitiaSettings => {
 
 export const saveStoredKartuPanitiaSettings = (settings: KartuPanitiaSettings): void => {
   localStorage.setItem(STORAGE_KEYS.KARTU_PANITIA_SETTINGS, JSON.stringify(settings));
+  emitRepositoryMutation('kartu_panitia_settings');
 };
 
 // ================= SETTING TEMPEL NOMOR RUANG UJIAN PER TINGKAT =================
@@ -860,6 +883,7 @@ export const saveStoredTempelRuangConfig = (bundle: TempelRuangConfigBundle): vo
       updatedAt: new Date().toISOString()
     })
   );
+  emitRepositoryMutation('tempel_ruang_config');
 };
 
 // ================= STRUKTUR ORGANISASI SEKOLAH =================
@@ -911,6 +935,7 @@ export const saveStoredStrukturOrganisasi = (bundle: StrukturOrganisasiBundle): 
       // IndexedDB already holds the full bundle + photos safely
     }
   }
+  emitRepositoryMutation('struktur_organisasi');
 };
 
 export const hydrateStoredStrukturOrganisasiAsync = async (): Promise<StrukturOrganisasiBundle | null> => {
@@ -977,6 +1002,7 @@ export const getStoredDaftarHadirMarks = (): DaftarHadirStoredMarks => {
 
 export const saveStoredDaftarHadirMarks = (marks: DaftarHadirStoredMarks): void => {
   localStorage.setItem(STORAGE_KEYS.DAFTAR_HADIR_UJIAN_MARKS, JSON.stringify(marks));
+  emitRepositoryMutation('daftar_hadir_marks');
 };
 
 export const exportDaftarHadirSiswaExcel = (params: {
@@ -1092,6 +1118,7 @@ export const getStoredBeritaAcaraUjian = (): BeritaAcaraUjianRecord[] => {
 
 export const saveStoredBeritaAcaraUjian = (records: BeritaAcaraUjianRecord[]): void => {
   localStorage.setItem(STORAGE_KEYS.BERITA_ACARA_UJIAN, JSON.stringify(records));
+  emitRepositoryMutation('berita_acara_ujian');
 };
 
 export const exportBeritaAcaraUjianExcel = (records: BeritaAcaraUjianRecord[]): void => {
@@ -1179,6 +1206,7 @@ export const exportBeritaAcaraUjianExcel = (records: BeritaAcaraUjianRecord[]): 
 const safeLocalStorageSet = (key: string, value: string): void => {
   try {
     localStorage.setItem(key, value);
+    emitRepositoryMutation(key);
   } catch {
     // ignore quota/private mode errors
   }
@@ -1685,6 +1713,7 @@ export const saveStoredPresensiMonthlyRepo = (list: PresensiMonthlyRepoItem[]): 
       // ignore if still exceeding quota; IndexedDB persists unlimited monthly archives
     }
   }
+  emitRepositoryMutation('presensi_monthly_repo');
 };
 
 export const getStoredUsers = (): User[] => {
@@ -1702,6 +1731,7 @@ export const getStoredUsers = (): User[] => {
 
 export const saveStoredUsers = (users: User[]): void => {
   localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
+  emitRepositoryMutation('users');
 };
 
 export const getStoredCurrentUser = (): User => {
@@ -1722,6 +1752,7 @@ export const getStoredCurrentUser = (): User => {
 
 export const saveStoredCurrentUser = (user: User): void => {
   localStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(user));
+  emitRepositoryMutation('current_user');
 };
 
 export const getStoredSuratMasuk = (): SuratMasuk[] => {
@@ -1741,6 +1772,7 @@ export const getStoredSuratMasuk = (): SuratMasuk[] => {
 
 export const saveStoredSuratMasuk = (list: SuratMasuk[]): void => {
   localStorage.setItem(STORAGE_KEYS.SURAT_MASUK, JSON.stringify(list));
+  emitRepositoryMutation('surat_masuk');
 };
 
 export const getStoredSuratKeluar = (): SuratKeluar[] => {
@@ -1760,6 +1792,7 @@ export const getStoredSuratKeluar = (): SuratKeluar[] => {
 
 export const saveStoredSuratKeluar = (list: SuratKeluar[]): void => {
   localStorage.setItem(STORAGE_KEYS.SURAT_KELUAR, JSON.stringify(list));
+  emitRepositoryMutation('surat_keluar');
 };
 
 export const getStoredAuditLogs = (): AuditLog[] => {
@@ -1779,6 +1812,7 @@ export const getStoredAuditLogs = (): AuditLog[] => {
 
 export const saveStoredAuditLogs = (logs: AuditLog[]): void => {
   localStorage.setItem(STORAGE_KEYS.AUDIT_LOGS, JSON.stringify(logs));
+  emitRepositoryMutation('audit_logs');
 };
 
 export const appendAuditLog = (action: string, details: string): void => {
@@ -1818,6 +1852,7 @@ export const getStoredBackupHistory = (): BackupRecord[] => {
 
 export const saveStoredBackupHistory = (history: BackupRecord[]): void => {
   localStorage.setItem(STORAGE_KEYS.BACKUP_HISTORY, JSON.stringify(history));
+  emitRepositoryMutation('backup_history');
 };
 
 // ================= MASTER DATA SISWA & GURU =================
@@ -1844,6 +1879,7 @@ export const saveStoredSiswa = (siswaList: Siswa[]): void => {
     markModulesDummyPurged(['siswa']);
   }
   localStorage.setItem(STORAGE_KEYS.SISWA, JSON.stringify(siswaList));
+  emitRepositoryMutation('siswa');
 };
 
 export const getStoredGuru = (): Guru[] => {
@@ -1894,6 +1930,7 @@ export const saveStoredGuru = (guruList: Guru[]): void => {
       // IndexedDB holds inline photos safely
     }
   }
+  emitRepositoryMutation('guru');
 };
 
 export const getStoredTendik = (): Tendik[] => {
@@ -1943,6 +1980,7 @@ export const saveStoredTendik = (tendikList: Tendik[]): void => {
       // IndexedDB holds inline photos safely
     }
   }
+  emitRepositoryMutation('tendik');
 };
 
 export const hydrateStoredGtkAsync = async (): Promise<{
@@ -1985,6 +2023,7 @@ export const getStoredTemplates = (): TemplateSurat[] => {
 
 export const saveStoredTemplates = (templates: TemplateSurat[]): void => {
   localStorage.setItem(STORAGE_KEYS.TEMPLATES, JSON.stringify(templates));
+  emitRepositoryMutation('templates');
 };
 
 export const appendBackupHistory = (record: Omit<BackupRecord, 'id' | 'timestamp'>): BackupRecord => {
@@ -2005,6 +2044,7 @@ export const appendBackupHistory = (record: Omit<BackupRecord, 'id' | 'timestamp
   const profile = getStoredSchoolProfile();
   profile.lastBackupDate = timestamp;
   saveStoredSchoolProfile(profile);
+  emitRepositoryMutation('backup_history');
 
   return newRecord;
 };
@@ -6268,6 +6308,406 @@ export const saveStoredSkpRecords = (records: SkpDocumentRecord[]): void => {
       localStorage.setItem(STORAGE_KEYS.SKP_RECORDS, JSON.stringify(compact));
     } catch {}
   }
+  emitRepositoryMutation('skp_records');
 };
+
+export interface RepositoryModuleExportItem {
+  moduleKey: string;
+  recordCount: number;
+  payload: Record<string, unknown>;
+}
+
+const safeReadJsonFromStorage = <T>(key: string, fallback: T): T => {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+};
+
+export const exportAllRepositoryModulesBundle = (overrides?: {
+  presensiEmployees?: PresensiEmployeeItem[];
+  presensiMap?: Record<string, Record<string, DailyPresensiRecord>>;
+  presensiMonthlyRepo?: PresensiMonthlyRepoItem[];
+}): RepositoryModuleExportItem[] => {
+  const purgedFlags = Array.from(getPurgedDummyModules());
+  const siswa = getStoredSiswa();
+  const guru = getStoredGuru();
+  const tendik = getStoredTendik();
+  const suratMasuk = getStoredSuratMasuk();
+  const suratKeluar = getStoredSuratKeluar();
+  const skp = getStoredSkpRecords();
+  const panitia = getStoredPanitiaPengawas();
+  const auditLogs = getStoredAuditLogs();
+  const backupHistory = getStoredBackupHistory();
+  const presensiEmployees =
+    overrides?.presensiEmployees ?? getStoredPresensiEmployees(guru, tendik);
+  const presensiMap =
+    overrides?.presensiMap ?? getStoredPresensiMap();
+  const presensiConfig = getStoredPresensiConfig();
+  const presensiBukti = getStoredPresensiBukti();
+  const presensiMonthlyRepo =
+    overrides?.presensiMonthlyRepo ?? getStoredPresensiMonthlyRepo();
+  const daftarHadirMarks = getStoredDaftarHadirMarks();
+  const beritaAcara = getStoredBeritaAcaraUjian();
+
+  const presensiEntryCount = Object.values(presensiMap).reduce(
+    (sum, empRecs) => sum + (empRecs ? Object.keys(empRecs).length : 0),
+    0
+  );
+
+  return [
+    {
+      moduleKey: 'school_profile',
+      recordCount: 1,
+      payload: { data: getStoredSchoolProfile() }
+    },
+    {
+      moduleKey: 'users',
+      recordCount: getStoredUsers().length,
+      payload: { users: getStoredUsers(), currentUser: getStoredCurrentUser() }
+    },
+    {
+      moduleKey: 'surat_masuk',
+      recordCount: suratMasuk.length,
+      payload: { items: suratMasuk }
+    },
+    {
+      moduleKey: 'surat_keluar',
+      recordCount: suratKeluar.length,
+      payload: { items: suratKeluar }
+    },
+    {
+      moduleKey: 'siswa',
+      recordCount: siswa.length,
+      payload: { items: siswa }
+    },
+    {
+      moduleKey: 'guru',
+      recordCount: guru.length,
+      payload: { items: guru }
+    },
+    {
+      moduleKey: 'tendik',
+      recordCount: tendik.length,
+      payload: { items: tendik }
+    },
+    {
+      moduleKey: 'templates',
+      recordCount: getStoredTemplates().length,
+      payload: { items: getStoredTemplates() }
+    },
+    {
+      moduleKey: 'kartu_ujian',
+      recordCount: 1,
+      payload: { settings: getStoredKartuUjianSettings() }
+    },
+    {
+      moduleKey: 'jadwal_ulangan_repo',
+      recordCount: getStoredJadwalUlanganRepo().length,
+      payload: { items: getStoredJadwalUlanganRepo() }
+    },
+    {
+      moduleKey: 'buku_induk',
+      recordCount: Object.keys(getStoredBukuIndukSiswaMeta()).length,
+      payload: {
+        config: getStoredBukuIndukConfig(),
+        kurikulumRepo: getStoredBukuIndukKurikulumRepo(),
+        siswaMeta: getStoredBukuIndukSiswaMeta()
+      }
+    },
+    {
+      moduleKey: 'tempel_ruang',
+      recordCount: getStoredTempelRuangConfig().ruangList.length,
+      payload: { bundle: getStoredTempelRuangConfig() }
+    },
+    {
+      moduleKey: 'struktur_organisasi',
+      recordCount: getStoredStrukturOrganisasi().nodes.length,
+      payload: { bundle: getStoredStrukturOrganisasi() }
+    },
+    {
+      moduleKey: 'daftar_hadir_berita',
+      recordCount:
+        Object.keys(daftarHadirMarks.siswaStatus || {}).length + beritaAcara.length,
+      payload: { marks: daftarHadirMarks, beritaAcara }
+    },
+    {
+      moduleKey: 'presensi_core',
+      recordCount: presensiEmployees.length + presensiBukti.length,
+      payload: {
+        config: presensiConfig,
+        employees: presensiEmployees,
+        bukti: presensiBukti,
+        purgedFlags
+      }
+    },
+    {
+      moduleKey: 'presensi_map',
+      recordCount: presensiEntryCount,
+      payload: { map: presensiMap }
+    },
+    {
+      moduleKey: 'presensi_monthly_repo',
+      recordCount: presensiMonthlyRepo.length,
+      payload: { items: presensiMonthlyRepo }
+    },
+    {
+      moduleKey: 'panitia_pengawas',
+      recordCount: panitia.length,
+      payload: {
+        items: panitia,
+        settings: getStoredKartuPanitiaSettings()
+      }
+    },
+    {
+      moduleKey: 'skp_records',
+      recordCount: skp.length,
+      payload: { items: skp }
+    },
+    {
+      moduleKey: 'audit_logs',
+      recordCount: auditLogs.length,
+      payload: { items: auditLogs.slice(0, 250) }
+    },
+    {
+      moduleKey: 'backup_history',
+      recordCount: backupHistory.length,
+      payload: { items: backupHistory.slice(0, 100) }
+    }
+  ];
+};
+
+export const applyAllRepositoryModulesBundle = (
+  modulesByKey: Record<string, Record<string, unknown>>
+): void => {
+  suppressMutationBroadcast = true;
+  try {
+    const presensiCore = modulesByKey.presensi_core;
+    if (presensiCore && Array.isArray(presensiCore.purgedFlags)) {
+      clearPurgedDummyModules();
+      const validFlags = presensiCore.purgedFlags.filter(
+        (x): x is PurgableDatabaseModule => typeof x === 'string'
+      );
+      if (validFlags.length > 0) {
+        markModulesDummyPurged(validFlags);
+      }
+    }
+
+    if (modulesByKey.school_profile?.data) {
+      localStorage.setItem(
+        STORAGE_KEYS.SCHOOL_PROFILE,
+        JSON.stringify(modulesByKey.school_profile.data)
+      );
+    }
+    if (modulesByKey.users?.users && Array.isArray(modulesByKey.users.users)) {
+      localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(modulesByKey.users.users));
+    }
+    if (modulesByKey.users?.currentUser) {
+      localStorage.setItem(
+        STORAGE_KEYS.CURRENT_USER,
+        JSON.stringify(modulesByKey.users.currentUser)
+      );
+    }
+    if (modulesByKey.surat_masuk && Array.isArray(modulesByKey.surat_masuk.items)) {
+      localStorage.setItem(
+        STORAGE_KEYS.SURAT_MASUK,
+        JSON.stringify(modulesByKey.surat_masuk.items)
+      );
+    }
+    if (modulesByKey.surat_keluar && Array.isArray(modulesByKey.surat_keluar.items)) {
+      localStorage.setItem(
+        STORAGE_KEYS.SURAT_KELUAR,
+        JSON.stringify(modulesByKey.surat_keluar.items)
+      );
+    }
+    if (modulesByKey.siswa && Array.isArray(modulesByKey.siswa.items)) {
+      const items = modulesByKey.siswa.items as Siswa[];
+      if (items.length === 0) markModulesDummyPurged(['siswa']);
+      localStorage.setItem(STORAGE_KEYS.SISWA, JSON.stringify(items));
+    }
+    if (modulesByKey.guru && Array.isArray(modulesByKey.guru.items)) {
+      const items = modulesByKey.guru.items as Guru[];
+      if (items.length === 0) markModulesDummyPurged(['guru']);
+      saveStoredGuru(items);
+    }
+    if (modulesByKey.tendik && Array.isArray(modulesByKey.tendik.items)) {
+      const items = modulesByKey.tendik.items as Tendik[];
+      if (items.length === 0) markModulesDummyPurged(['tendik']);
+      saveStoredTendik(items);
+    }
+    if (modulesByKey.templates && Array.isArray(modulesByKey.templates.items)) {
+      localStorage.setItem(
+        STORAGE_KEYS.TEMPLATES,
+        JSON.stringify(modulesByKey.templates.items)
+      );
+    }
+    if (modulesByKey.kartu_ujian?.settings) {
+      localStorage.setItem(
+        STORAGE_KEYS.KARTU_UJIAN,
+        JSON.stringify(modulesByKey.kartu_ujian.settings)
+      );
+    }
+    if (
+      modulesByKey.jadwal_ulangan_repo &&
+      Array.isArray(modulesByKey.jadwal_ulangan_repo.items)
+    ) {
+      localStorage.setItem(
+        STORAGE_KEYS.JADWAL_ULANGAN_REPO,
+        JSON.stringify(modulesByKey.jadwal_ulangan_repo.items)
+      );
+    }
+    if (modulesByKey.buku_induk) {
+      if (modulesByKey.buku_induk.config) {
+        localStorage.setItem(
+          STORAGE_KEYS.BUKU_INDUK_CONFIG,
+          JSON.stringify(modulesByKey.buku_induk.config)
+        );
+      }
+      if (Array.isArray(modulesByKey.buku_induk.kurikulumRepo)) {
+        localStorage.setItem(
+          STORAGE_KEYS.BUKU_INDUK_KURIKULUM_REPO,
+          JSON.stringify(modulesByKey.buku_induk.kurikulumRepo)
+        );
+      }
+      if (modulesByKey.buku_induk.siswaMeta) {
+        localStorage.setItem(
+          STORAGE_KEYS.BUKU_INDUK_SISWA_META,
+          JSON.stringify(modulesByKey.buku_induk.siswaMeta)
+        );
+      }
+    }
+    if (modulesByKey.tempel_ruang?.bundle) {
+      localStorage.setItem(
+        STORAGE_KEYS.TEMPEL_RUANG_CONFIG,
+        JSON.stringify(modulesByKey.tempel_ruang.bundle)
+      );
+    }
+    if (modulesByKey.struktur_organisasi?.bundle) {
+      saveStoredStrukturOrganisasi(
+        modulesByKey.struktur_organisasi.bundle as StrukturOrganisasiBundle
+      );
+    }
+    if (modulesByKey.daftar_hadir_berita) {
+      if (modulesByKey.daftar_hadir_berita.marks) {
+        localStorage.setItem(
+          STORAGE_KEYS.DAFTAR_HADIR_UJIAN_MARKS,
+          JSON.stringify(modulesByKey.daftar_hadir_berita.marks)
+        );
+      }
+      if (Array.isArray(modulesByKey.daftar_hadir_berita.beritaAcara)) {
+        localStorage.setItem(
+          STORAGE_KEYS.BERITA_ACARA_UJIAN,
+          JSON.stringify(modulesByKey.daftar_hadir_berita.beritaAcara)
+        );
+      }
+    }
+    if (presensiCore) {
+      if (presensiCore.config) {
+        saveStoredPresensiConfig(presensiCore.config as PresensiConfig);
+      }
+      if (Array.isArray(presensiCore.employees)) {
+        if (presensiCore.employees.length === 0) markModulesDummyPurged(['presensi']);
+        saveStoredPresensiEmployees(presensiCore.employees as PresensiEmployeeItem[]);
+      }
+      if (Array.isArray(presensiCore.bukti)) {
+        saveStoredPresensiBukti(presensiCore.bukti as PresensiBuktiIzinItem[]);
+      }
+    }
+    if (modulesByKey.presensi_map?.map) {
+      saveStoredPresensiMap(
+        modulesByKey.presensi_map.map as Record<string, Record<string, DailyPresensiRecord>>
+      );
+    }
+    if (
+      modulesByKey.presensi_monthly_repo &&
+      Array.isArray(modulesByKey.presensi_monthly_repo.items)
+    ) {
+      saveStoredPresensiMonthlyRepo(
+        modulesByKey.presensi_monthly_repo.items as PresensiMonthlyRepoItem[]
+      );
+    }
+    if (modulesByKey.panitia_pengawas) {
+      if (Array.isArray(modulesByKey.panitia_pengawas.items)) {
+        if (modulesByKey.panitia_pengawas.items.length === 0) {
+          markModulesDummyPurged(['panitia']);
+        }
+        localStorage.setItem(
+          STORAGE_KEYS.PANITIA_PENGAWAS,
+          JSON.stringify(modulesByKey.panitia_pengawas.items)
+        );
+      }
+      if (modulesByKey.panitia_pengawas.settings) {
+        localStorage.setItem(
+          STORAGE_KEYS.KARTU_PANITIA_SETTINGS,
+          JSON.stringify(modulesByKey.panitia_pengawas.settings)
+        );
+      }
+    }
+    if (modulesByKey.skp_records && Array.isArray(modulesByKey.skp_records.items)) {
+      if (modulesByKey.skp_records.items.length === 0) markModulesDummyPurged(['skp']);
+      localStorage.setItem(
+        STORAGE_KEYS.SKP_RECORDS,
+        JSON.stringify(modulesByKey.skp_records.items)
+      );
+    }
+    if (modulesByKey.audit_logs && Array.isArray(modulesByKey.audit_logs.items)) {
+      if (modulesByKey.audit_logs.items.length === 0) markModulesDummyPurged(['audit']);
+      localStorage.setItem(
+        STORAGE_KEYS.AUDIT_LOGS,
+        JSON.stringify(modulesByKey.audit_logs.items)
+      );
+    }
+    if (modulesByKey.backup_history && Array.isArray(modulesByKey.backup_history.items)) {
+      if (modulesByKey.backup_history.items.length === 0) markModulesDummyPurged(['backup']);
+      localStorage.setItem(
+        STORAGE_KEYS.BACKUP_HISTORY,
+        JSON.stringify(modulesByKey.backup_history.items)
+      );
+    }
+    void safeReadJsonFromStorage(STORAGE_KEYS.SCHOOL_PROFILE, initialSchoolProfile);
+  } finally {
+    suppressMutationBroadcast = false;
+  }
+};
+
+/**
+ * Mengosongkan seluruh modul data operasional menjadi 0 (nol) secara lokal & IndexedDB,
+ * sambil mempertahankan profil sekolah dan akun login agar sistem tetap siap dipakai.
+ */
+export const clearEntireDatabaseToZero = (): { clearedCount: number } => {
+  suppressMutationBroadcast = true;
+  let clearedCount = 0;
+  try {
+    const res = clearDatabaseModules([
+      'siswa',
+      'guru',
+      'tendik',
+      'surat_masuk',
+      'surat_keluar',
+      'presensi',
+      'skp',
+      'panitia',
+      'backup',
+      'audit'
+    ]);
+    clearedCount = res.totalCleared;
+    localStorage.setItem(STORAGE_KEYS.BUKU_INDUK_SISWA_META, JSON.stringify({}));
+    localStorage.setItem(
+      STORAGE_KEYS.DAFTAR_HADIR_UJIAN_MARKS,
+      JSON.stringify({ siswaStatus: {}, pengawasMarks: {} })
+    );
+    localStorage.setItem(STORAGE_KEYS.BERITA_ACARA_UJIAN, JSON.stringify([]));
+    localStorage.setItem(STORAGE_KEYS.PRESENSI_MONTHLY_REPO, JSON.stringify([]));
+    void clearAllPresensiIdbStores();
+  } finally {
+    suppressMutationBroadcast = false;
+  }
+  emitRepositoryMutation('clear_all_zero');
+  return { clearedCount };
+};
+
 
 

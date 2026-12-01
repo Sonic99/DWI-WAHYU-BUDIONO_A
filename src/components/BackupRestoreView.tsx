@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { SchoolProfile, User, BackupRecord } from '../types';
 import { 
   downloadLocalBackup, 
@@ -11,6 +11,10 @@ import {
   clearDatabaseModules,
   PurgableDatabaseModule
 } from '../services/storageService';
+import {
+  repositorySyncEngine,
+  type RepositorySyncStatus
+} from '../services/repositorySyncService';
 import { 
   Database, 
   HardDriveDownload, 
@@ -27,7 +31,12 @@ import {
   HelpCircle,
   Trash2,
   Eraser,
-  X
+  X,
+  Save,
+  Cloud,
+  LogIn,
+  LogOut,
+  HardDrive
 } from 'lucide-react';
 
 interface BackupRestoreViewProps {
@@ -36,6 +45,26 @@ interface BackupRestoreViewProps {
   backupHistory: BackupRecord[];
   onRefreshData: () => void;
   onUpdateSchoolProfile: (profile: SchoolProfile) => void;
+  repoStatus?: RepositorySyncStatus;
+  repoScrollTrigger?: number;
+  onSaveAllToRepository?: () => Promise<{
+    checksum: string;
+    totalRecords: number;
+    cloudSynced: boolean;
+    backupUpdated: boolean;
+    savedAt: string;
+  }>;
+  onPullFromCloud?: () => Promise<{
+    restoredModules: number;
+    totalRecords: number;
+    isClearedZero: boolean;
+  }>;
+  onClearAllDataToZero?: () => Promise<{
+    clearedCount: number;
+    cloudCleared: boolean;
+  }>;
+  onSignInGoogle?: () => Promise<void>;
+  onSignOutGoogle?: () => Promise<void>;
 }
 
 export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
@@ -43,8 +72,41 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
   currentUser,
   backupHistory,
   onRefreshData,
-  onUpdateSchoolProfile
+  onUpdateSchoolProfile,
+  repoStatus: externalRepoStatus,
+  repoScrollTrigger = 0,
+  onSaveAllToRepository,
+  onPullFromCloud,
+  onClearAllDataToZero,
+  onSignInGoogle,
+  onSignOutGoogle
 }) => {
+  const [fallbackRepoStatus, setFallbackRepoStatus] = useState<RepositorySyncStatus>(() =>
+    repositorySyncEngine.getStatus()
+  );
+  useEffect(() => {
+    if (externalRepoStatus) return;
+    return repositorySyncEngine.subscribe(setFallbackRepoStatus);
+  }, [externalRepoStatus]);
+
+  const repoStatus = externalRepoStatus || fallbackRepoStatus;
+  const repoSectionRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (repoScrollTrigger > 0) {
+      repoSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [repoScrollTrigger]);
+
+  const [isSavingRepo, setIsSavingRepo] = useState(false);
+  const [isPullingCloud, setIsPullingCloud] = useState(false);
+  const [isClearingZero, setIsClearingZero] = useState(false);
+  const [confirmClearZero, setConfirmClearZero] = useState(false);
+  const [repoActionMessage, setRepoActionMessage] = useState<{
+    text: string;
+    isError?: boolean;
+  } | null>(null);
+  const [confirmRestorePending, setConfirmRestorePending] = useState(false);
   const [emailTarget, setEmailTarget] = useState(schoolProfile.emailBackupDefault || 'smanixsurabaya@gmail.com');
   const [backupNote, setBackupNote] = useState('');
   const [isSendingEmail, setIsSendingEmail] = useState(false);
@@ -121,7 +183,80 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
     );
   };
 
-  const executeCleanDatabaseAction = () => {
+  const handleRepoSaveAllNow = async () => {
+    setIsSavingRepo(true);
+    setRepoActionMessage(null);
+    try {
+      const res = onSaveAllToRepository
+        ? await onSaveAllToRepository()
+        : await repositorySyncEngine.saveAllToRepositoryNow();
+      setInventoryRev(v => v + 1);
+      setRepoActionMessage({
+        text: res.backupUpdated
+          ? `Seluruh data (${res.totalRecords} entri) tersimpan ke repositori internal (1× backup penuh diperbarui)${res.cloudSynced ? ' & tersinkron ke Cloud PC/HP.' : '.'}`
+          : `Seluruh data (${res.totalRecords} entri) sudah identik di repositori internal — tidak membuat duplikasi backup${res.cloudSynced ? ' & sinkron ke Cloud PC/HP.' : '.'}`,
+        isError: false
+      });
+    } catch (err: any) {
+      setRepoActionMessage({
+        text: err?.message || 'Gagal menyimpan data keseluruhan ke repositori.',
+        isError: true
+      });
+    } finally {
+      setIsSavingRepo(false);
+    }
+  };
+
+  const handleRepoPullCloudNow = async () => {
+    setIsPullingCloud(true);
+    setRepoActionMessage(null);
+    try {
+      const res = onPullFromCloud
+        ? await onPullFromCloud()
+        : await repositorySyncEngine.pullFromCloudNow();
+      setInventoryRev(v => v + 1);
+      onRefreshData();
+      setRepoActionMessage({
+        text: res.isClearedZero
+          ? 'Data dari repositori Cloud berada dalam kondisi kosong (0 entri).'
+          : `Berhasil memulihkan ${res.restoredModules} modul (${res.totalRecords} entri) dari repositori Cloud ke perangkat ini.`,
+        isError: false
+      });
+    } catch (err: any) {
+      setRepoActionMessage({
+        text: err?.message || 'Gagal menarik data dari repositori Cloud.',
+        isError: true
+      });
+    } finally {
+      setIsPullingCloud(false);
+    }
+  };
+
+  const handleRepoClearZeroNow = async () => {
+    setIsClearingZero(true);
+    setRepoActionMessage(null);
+    try {
+      const res = onClearAllDataToZero
+        ? await onClearAllDataToZero()
+        : await repositorySyncEngine.clearAllDataToZeroEverywhere();
+      setConfirmClearZero(false);
+      setInventoryRev(v => v + 1);
+      onRefreshData();
+      setRepoActionMessage({
+        text: `Seluruh data operasional (${res.clearedCount} entri) dikosongkan menjadi 0 secara lokal, repositori internal${res.cloudCleared ? ', dan repositori Cloud PC/HP' : ''}.`,
+        isError: false
+      });
+    } catch (err: any) {
+      setRepoActionMessage({
+        text: err?.message || 'Gagal mengosongkan database ke angka nol.',
+        isError: true
+      });
+    } finally {
+      setIsClearingZero(false);
+    }
+  };
+
+  const executeCleanDatabaseAction = async () => {
     if (!confirmDatabaseAction) return;
     if (confirmDatabaseAction === 'purge_dummy') {
       const res = purgeBuiltInDummyDataOnly(selectedCleanModules);
@@ -148,6 +283,15 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
     setConfirmDatabaseAction(null);
     setInventoryRev(v => v + 1);
     onRefreshData();
+    try {
+      if (onSaveAllToRepository) {
+        await onSaveAllToRepository();
+      } else {
+        await repositorySyncEngine.saveAllToRepositoryNow();
+      }
+    } catch {
+      // background 0.25s autosave handles fallback cleanly
+    }
   };
 
   // Handle Local Backup Download
@@ -167,7 +311,10 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
   // Handle Send Backup to Email
   const handleSendEmailBackup = async () => {
     if (!emailTarget.trim()) {
-      alert('Masukkan alamat email tujuan backup.');
+      setEmailStatusMessage({
+        text: 'Masukkan alamat email tujuan backup terlebih dahulu.',
+        isError: true
+      });
       return;
     }
 
@@ -231,17 +378,12 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
     reader.readAsText(file);
   };
 
-  // Execute Restore
+  // Execute Restore (with inline confirmation, no native window.confirm)
   const handleExecuteRestore = () => {
     if (!selectedJsonFile) return;
 
-    const confirmMsg = restoreMode === 'replace'
-      ? 'PERINGATAN: Mode "Timpa Penuh" akan menggantikan seluruh database saat ini dengan data dari berkas backup. Lanjutkan?'
-      : 'Mode "Gabungkan" akan menyatukan data arsip dari berkas backup dengan database yang ada. Lanjutkan?';
-
-    if (!confirm(confirmMsg)) return;
-
     setIsRestoring(true);
+    setConfirmRestorePending(false);
     const reader = new FileReader();
     reader.onload = (event) => {
       try {
@@ -253,6 +395,7 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
           setRestorePreview(null);
           if (fileInputRef.current) fileInputRef.current.value = '';
           onRefreshData();
+          void (onSaveAllToRepository ? onSaveAllToRepository() : repositorySyncEngine.saveAllToRepositoryNow());
         } else {
           setRestoreStatusMessage({ text: res.message, isError: true });
         }
@@ -265,8 +408,225 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
     reader.readAsText(selectedJsonFile);
   };
 
+  const formattedSavedTime = repoStatus.lastSavedAt
+    ? new Date(repoStatus.lastSavedAt).toLocaleString('id-ID', {
+        dateStyle: 'medium',
+        timeStyle: 'medium'
+      })
+    : 'Belum ada penyimpanan';
+
   return (
     <div className="space-y-6">
+      {/* Section Top: Repositori Penyimpanan Data Keseluruhan (0,25 detik + 1× Internal Backup + Cloud PC/HP) */}
+      <div
+        ref={repoSectionRef}
+        className="bg-white border border-slate-200 rounded-lg p-5 shadow-xs space-y-4"
+      >
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+          <div className="flex items-start gap-2.5">
+            <HardDrive className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                Repositori Penyimpanan Data Keseluruhan
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Setiap perubahan otomatis tersimpan dalam 0,25 detik ke repositori internal dengan 1× cadangan terpadu tanpa duplikasi, serta aman berpindah PC/HP melalui akun Google hingga menu Kosongkan Data dijalankan.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleRepoSaveAllNow}
+              disabled={isSavingRepo}
+              className="px-3.5 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              {isSavingRepo ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Save className="w-3.5 h-3.5" />
+              )}
+              <span>Simpan Data Keseluruhan</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmClearZero(true)}
+              disabled={isClearingZero}
+              className="px-3.5 py-2 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-300 rounded flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Kosongkan Data (Kembali Nol)</span>
+            </button>
+          </div>
+        </div>
+
+        {/* 4 Summary Metrics */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 space-y-1">
+            <div className="text-[11px] font-semibold text-slate-500">Kecepatan Simpan Otomatis</div>
+            <div className="text-sm font-bold text-slate-900 tabular-nums">
+              0,25 detik ({repoStatus.debounceMs} ms)
+            </div>
+            <div className="text-[11px] text-emerald-700 font-medium">
+              {repoStatus.phase === 'saving'
+                ? 'Sedang menyimpan...'
+                : repoStatus.phase === 'pending'
+                ? 'Menunggu jeda 0,25 dtk...'
+                : repoStatus.phase === 'syncing_cloud'
+                ? 'Menyinkronkan ke Cloud...'
+                : repoStatus.isClearedZero
+                ? 'Status: Data Nol (0)'
+                : 'Status: Tersimpan Otomatis'}
+            </div>
+          </div>
+
+          <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 space-y-1">
+            <div className="text-[11px] font-semibold text-slate-500">Backup Internal Tunggal</div>
+            <div className="text-sm font-bold text-slate-900 tabular-nums">
+              {repoStatus.singleBackupCount}× Tersimpan Penuh
+            </div>
+            <div className="text-[11px] text-slate-600 truncate" title={formattedSavedTime}>
+              Hanya sekali per perubahan · {formattedSavedTime}
+            </div>
+          </div>
+
+          <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 space-y-1">
+            <div className="text-[11px] font-semibold text-slate-500">Total Entri Repositori</div>
+            <div className="text-sm font-bold text-slate-900 tabular-nums">
+              {repoStatus.isClearedZero ? '0 entri (Nol)' : `${repoStatus.totalOperationalRecords} entri aktif`}
+            </div>
+            <div className="text-[11px] font-mono text-slate-500 truncate">
+              Checksum: {repoStatus.lastChecksum ? repoStatus.lastChecksum.slice(0, 16) : '-'}
+            </div>
+          </div>
+
+          <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 space-y-1">
+            <div className="text-[11px] font-semibold text-slate-500">Sinkronisasi Antar Perangkat (PC &amp; HP)</div>
+            <div className="text-sm font-bold text-slate-900 truncate">
+              {repoStatus.cloudConnected ? 'Terhubung ke Cloud Google' : 'Mode Internal Perangkat'}
+            </div>
+            <div className="text-[11px] text-slate-600 truncate">
+              {repoStatus.cloudConnected
+                ? repoStatus.cloudUserEmail || 'Akun terverifikasi'
+                : 'Masuk Google agar aman pindah PC/HP'}
+            </div>
+          </div>
+        </div>
+
+        {/* Cloud Account & Sync Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+          <div className="flex items-center gap-2 text-slate-700 min-w-0">
+            <Cloud className={`w-4 h-4 shrink-0 ${repoStatus.cloudConnected ? 'text-emerald-600' : 'text-slate-400'}`} />
+            <span className="truncate">
+              {repoStatus.cloudConnected
+                ? `Sinkronisasi Cloud Aktif (${repoStatus.cloudUserEmail}) — data otomatis tersedia saat membuka dari komputer atau HP lain.`
+                : 'Hubungkan akun Google Anda untuk mencadangkan dan memindahkan seluruh data ke komputer atau HP lain secara otomatis.'}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {repoStatus.cloudConnected ? (
+              <>
+                <button
+                  type="button"
+                  onClick={handleRepoPullCloudNow}
+                  disabled={isPullingCloud}
+                  className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 text-blue-600 ${isPullingCloud ? 'animate-spin' : ''}`} />
+                  <span>Tarik Data Terbaru Cloud</span>
+                </button>
+                {onSignOutGoogle && (
+                  <button
+                    type="button"
+                    onClick={() => void onSignOutGoogle()}
+                    className="px-3 py-1.5 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 rounded font-semibold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Keluar Google</span>
+                  </button>
+                )}
+              </>
+            ) : (
+              onSignInGoogle && (
+                <button
+                  type="button"
+                  onClick={() => void onSignInGoogle()}
+                  className="px-3.5 py-1.5 bg-blue-700 hover:bg-blue-800 text-white rounded font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>Masuk Akun Google (Simpan PC &amp; HP)</span>
+                </button>
+              )
+            )}
+          </div>
+        </div>
+
+        {/* Inline Confirmation for Clear All to Zero */}
+        {confirmClearZero && (
+          <div className="p-3.5 rounded-lg border border-rose-300 bg-rose-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="flex items-start gap-2 text-rose-950">
+              <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold">
+                  Konfirmasi Kosongkan Seluruh Data ke Nol (0)?
+                </div>
+                <div className="text-[11px] text-rose-900 mt-0.5">
+                  Semua data siswa, guru, tendik, surat masuk/keluar, presensi bulanan, SKP, panitia, berita acara, dan log akan direset ke 0 baik di browser ini, repositori internal, maupun cloud antar perangkat. Profil sekolah &amp; akun pengguna tetap aman.
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setConfirmClearZero(false)}
+                className="px-3 py-1.5 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded font-semibold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={isClearingZero}
+                onClick={handleRepoClearZeroNow}
+                className="px-3.5 py-1.5 bg-rose-700 hover:bg-rose-800 disabled:opacity-50 text-white rounded font-bold cursor-pointer"
+              >
+                {isClearingZero ? 'Mengosongkan...' : 'Ya, Kosongkan ke Nol'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {(repoActionMessage || repoStatus.cloudError) && (
+          <div
+            className={`p-3 rounded-lg border text-xs flex items-center justify-between gap-2 ${
+              repoActionMessage?.isError || (!repoActionMessage && repoStatus.cloudError)
+                ? 'bg-rose-50 border-rose-200 text-rose-900'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              {repoActionMessage?.isError || (!repoActionMessage && repoStatus.cloudError) ? (
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              )}
+              <span className="font-medium">
+                {repoActionMessage?.text || repoStatus.cloudError}
+              </span>
+            </div>
+            {repoActionMessage && (
+              <button
+                type="button"
+                onClick={() => setRepoActionMessage(null)}
+                className="text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
+      </div>
       {/* Header Banner */}
       <div className="bg-white border border-slate-200 rounded-lg p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -570,7 +930,10 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
                     onClick={() => {
                       const updated = { ...schoolProfile, emailBackupDefault: emailTarget };
                       onUpdateSchoolProfile(updated);
-                      alert(`Surel default backup diperbarui menjadi: ${emailTarget}`);
+                      setEmailStatusMessage({
+                        text: `Surel default backup diperbarui menjadi: ${emailTarget}`,
+                        isError: false
+                      });
                     }}
                     className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded font-medium text-xs whitespace-nowrap"
                   >
@@ -741,23 +1104,49 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
               )}
             </div>
 
-            <button
-              onClick={handleExecuteRestore}
-              disabled={!selectedJsonFile || !restorePreview?.valid || isRestoring}
-              className="w-full py-2.5 px-4 bg-amber-600 hover:bg-amber-700 text-white rounded font-bold text-xs flex items-center justify-center gap-2 shadow-xs transition-colors disabled:opacity-40"
-            >
-              {isRestoring ? (
-                <>
-                  <RefreshCw className="w-4 h-4 animate-spin" />
-                  <span>Memulihkan Database...</span>
-                </>
-              ) : (
-                <>
-                  <UploadCloud className="w-4 h-4" />
-                  <span>Jalankan Pemulihan Database</span>
-                </>
-              )}
-            </button>
+            {confirmRestorePending ? (
+              <div className="p-3 rounded border border-amber-300 bg-amber-50 space-y-2">
+                <p className="text-[11px] font-semibold text-amber-950">
+                  {restoreMode === 'replace'
+                    ? 'PERINGATAN: Mode Timpa Penuh akan mengganti seluruh database saat ini. Lanjutkan?'
+                    : 'Mode Gabungkan akan menyatukan berkas backup ke database aktif. Lanjutkan?'}
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmRestorePending(false)}
+                    className="flex-1 py-1.5 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded font-semibold cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExecuteRestore}
+                    className="flex-1 py-1.5 bg-amber-700 hover:bg-amber-800 text-white rounded font-bold cursor-pointer"
+                  >
+                    Ya, Pulihkan
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                onClick={() => setConfirmRestorePending(true)}
+                disabled={!selectedJsonFile || !restorePreview?.valid || isRestoring}
+                className="w-full py-2.5 px-4 bg-amber-600 hover:bg-amber-700 text-white rounded font-bold text-xs flex items-center justify-center gap-2 shadow-xs transition-colors disabled:opacity-40 cursor-pointer"
+              >
+                {isRestoring ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <span>Memulihkan Database...</span>
+                  </>
+                ) : (
+                  <>
+                    <UploadCloud className="w-4 h-4" />
+                    <span>Jalankan Pemulihan Database</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </div>
 
