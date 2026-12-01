@@ -5,7 +5,11 @@ import {
   sendBackupToEmail, 
   restoreDatabaseFromJson, 
   exportToCSV, 
-  resetToInitialDemoData 
+  resetToInitialDemoData,
+  getDatabaseDummyInventory,
+  purgeBuiltInDummyDataOnly,
+  clearDatabaseModules,
+  PurgableDatabaseModule
 } from '../services/storageService';
 import { 
   Database, 
@@ -20,7 +24,10 @@ import {
   CheckCircle2,
   FileSpreadsheet,
   Send,
-  HelpCircle
+  HelpCircle,
+  Trash2,
+  Eraser,
+  X
 } from 'lucide-react';
 
 interface BackupRestoreViewProps {
@@ -50,7 +57,98 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
   const [isRestoring, setIsRestoring] = useState(false);
   const [restoreStatusMessage, setRestoreStatusMessage] = useState<{ text: string; isError?: boolean } | null>(null);
 
+  // Database Originality: Kosongkan Data & Hapus Data Dummy
+  const [inventoryRev, setInventoryRev] = useState(0);
+  const [selectedCleanModules, setSelectedCleanModules] = useState<PurgableDatabaseModule[]>([
+    'siswa',
+    'guru',
+    'tendik',
+    'surat_masuk',
+    'surat_keluar',
+    'presensi',
+    'skp',
+    'panitia',
+    'backup',
+    'audit'
+  ]);
+  const [confirmDatabaseAction, setConfirmDatabaseAction] = useState<
+    'purge_dummy' | 'empty_selected' | 'reset_demo' | null
+  >(null);
+  const [cleanStatusMessage, setCleanStatusMessage] = useState<{ text: string; isError?: boolean } | null>(null);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cleanSectionRef = useRef<HTMLDivElement>(null);
+
+  const dummyInventory = React.useMemo(
+    () => getDatabaseDummyInventory(),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [inventoryRev, backupHistory.length]
+  );
+
+  const moduleRows: {
+    key: PurgableDatabaseModule;
+    label: string;
+    total: number;
+    dummy: number;
+    hint: string;
+  }[] = [
+    { key: 'siswa', label: 'Master Data Siswa', total: dummyInventory.siswaTotal, dummy: dummyInventory.siswaDummy, hint: 'Data peserta didik Dapodik' },
+    { key: 'guru', label: 'Master Data Guru', total: dummyInventory.guruTotal, dummy: dummyInventory.guruDummy, hint: 'Data GTK pendidik' },
+    { key: 'tendik', label: 'Master Data Tendik', total: dummyInventory.tendikTotal, dummy: dummyInventory.tendikDummy, hint: 'Data tenaga kependidikan' },
+    { key: 'surat_masuk', label: 'Surat Masuk & Disposisi', total: dummyInventory.suratMasukTotal, dummy: dummyInventory.suratMasukDummy, hint: 'Agenda surat masuk' },
+    { key: 'surat_keluar', label: 'Surat Keluar & Draf', total: dummyInventory.suratKeluarTotal, dummy: dummyInventory.suratKeluarDummy, hint: 'Agenda surat keluar' },
+    { key: 'presensi', label: 'Presensi Guru & Tendik', total: dummyInventory.presensiDatesTotal, dummy: dummyInventory.presensiDatesTotal, hint: `${dummyInventory.presensiEmployeesTotal} GTK aktif (Arsip bulanan tetap aman)` },
+    { key: 'skp', label: 'SKP & Bukti Dukung', total: dummyInventory.skpTotal, dummy: dummyInventory.skpDummy, hint: 'Dokumen SKP pegawai' },
+    { key: 'panitia', label: 'Panitia & Pengawas Ujian', total: dummyInventory.panitiaTotal, dummy: dummyInventory.panitiaDummy, hint: 'Daftar panitia & pengawas' },
+    { key: 'backup', label: 'Riwayat Log Backup', total: dummyInventory.backupTotal, dummy: dummyInventory.backupDummy, hint: 'Daftar riwayat cadangan awal' },
+    { key: 'audit', label: 'Log Audit Aktivitas', total: dummyInventory.auditTotal, dummy: dummyInventory.auditDummy, hint: 'Catatan aktivitas contoh awal' }
+  ];
+
+  const totalDummyDetected =
+    dummyInventory.siswaDummy +
+    dummyInventory.guruDummy +
+    dummyInventory.tendikDummy +
+    dummyInventory.suratMasukDummy +
+    dummyInventory.suratKeluarDummy +
+    dummyInventory.skpDummy +
+    dummyInventory.panitiaDummy +
+    dummyInventory.backupDummy +
+    dummyInventory.auditDummy;
+
+  const toggleCleanModule = (mod: PurgableDatabaseModule) => {
+    setSelectedCleanModules(prev =>
+      prev.includes(mod) ? prev.filter(m => m !== mod) : [...prev, mod]
+    );
+  };
+
+  const executeCleanDatabaseAction = () => {
+    if (!confirmDatabaseAction) return;
+    if (confirmDatabaseAction === 'purge_dummy') {
+      const res = purgeBuiltInDummyDataOnly(selectedCleanModules);
+      setCleanStatusMessage({
+        text:
+          res.totalRemoved > 0
+            ? `Berhasil menghapus ${res.totalRemoved} entri data dummy bawaan pada ${selectedCleanModules.length} modul terpilih. Seluruh data asli/impor sekolah tetap terjaga.`
+            : 'Tidak ada data dummy bawaan tersisa pada modul terpilih. Seluruh database Anda sudah bersih dan original.',
+        isError: false
+      });
+    } else if (confirmDatabaseAction === 'empty_selected') {
+      const res = clearDatabaseModules(selectedCleanModules);
+      setCleanStatusMessage({
+        text: `Berhasil mengosongkan ${selectedCleanModules.length} modul database (${res.totalCleared} entri dihapus). Profil sekolah dan akun login tetap aman untuk memulai database murni.`,
+        isError: false
+      });
+    } else if (confirmDatabaseAction === 'reset_demo') {
+      resetToInitialDemoData();
+      setCleanStatusMessage({
+        text: 'Sistem berhasil dikembalikan ke data bawaan contoh/demo SMAN 9 Surabaya.',
+        isError: false
+      });
+    }
+    setConfirmDatabaseAction(null);
+    setInventoryRev(v => v + 1);
+    onRefreshData();
+  };
 
   // Handle Local Backup Download
   const handleDownloadLocal = () => {
@@ -180,20 +278,203 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
+            type="button"
             onClick={() => {
-              if (confirm('Mereset ke data bawaan demo SMAN 9 Surabaya? Data yang belum dicadangkan akan hilang.')) {
-                resetToInitialDemoData();
-                onRefreshData();
-              }
+              cleanSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
             }}
-            className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-red-700 bg-slate-100 hover:bg-red-50 border border-slate-300 rounded flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            className="px-3 py-1.5 text-xs font-bold text-white bg-rose-700 hover:bg-rose-800 border border-rose-800 rounded flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <Eraser className="w-3.5 h-3.5" />
+            <span>Kosongkan Data &amp; Hapus Dummy</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setConfirmDatabaseAction('reset_demo')}
+            className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-red-700 bg-slate-100 hover:bg-red-50 border border-slate-300 rounded flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Reset Data Demo</span>
           </button>
         </div>
+      </div>
+
+      {/* Section 0: Penjaga Originalitas Database — Kosongkan Data & Hapus Data Dummy */}
+      <div
+        ref={cleanSectionRef}
+        className="bg-white border border-slate-200 rounded-lg p-5 shadow-xs space-y-4"
+      >
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+          <div className="flex items-start gap-2.5">
+            <ShieldCheck className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Menu Kosongkan Data &amp; Hapus Data Dummy (Originalitas Database)
+              </h3>
+              <p className="text-[11px] text-slate-600 mt-0.5">
+                Bersihkan data contoh bawaan agar tidak bercampur dengan data Dapodik/BKD asli sekolah, atau kosongkan modul tertentu sebelum mengimpor data murni. Profil sekolah &amp; akun pengguna tetap aman.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 text-xs tabular-nums shrink-0">
+            <span className="text-slate-500">Dummy bawaan terdeteksi:</span>
+            <span className="font-bold text-slate-900">{totalDummyDetected} entri</span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedCleanModules(moduleRows.map(m => m.key))}
+              className="px-2.5 py-1 border border-slate-300 rounded bg-slate-50 hover:bg-slate-100 font-semibold text-slate-700 cursor-pointer"
+            >
+              Pilih Semua Modul
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setSelectedCleanModules(
+                  moduleRows.filter(m => m.dummy > 0).map(m => m.key)
+                )
+              }
+              className="px-2.5 py-1 border border-amber-300 rounded bg-amber-50 hover:bg-amber-100 font-semibold text-amber-900 cursor-pointer"
+            >
+              Pilih Yang Berisi Dummy Saja
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedCleanModules([])}
+              className="px-2.5 py-1 border border-slate-300 rounded bg-white hover:bg-slate-50 text-slate-600 cursor-pointer"
+            >
+              Lepas Pilihan
+            </button>
+          </div>
+          <span className="text-[11px] text-slate-500 tabular-nums">
+            {selectedCleanModules.length} dari {moduleRows.length} modul dipilih
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
+          {moduleRows.map(mod => {
+            const checked = selectedCleanModules.includes(mod.key);
+            return (
+              <label
+                key={mod.key}
+                className={`flex items-start gap-2 p-2.5 rounded-lg border cursor-pointer transition-colors ${
+                  checked
+                    ? 'border-emerald-400 bg-emerald-50/40'
+                    : 'border-slate-200 bg-white hover:bg-slate-50'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() => toggleCleanModule(mod.key)}
+                  className="mt-0.5"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="font-bold text-slate-900 truncate">{mod.label}</div>
+                  <div className="text-[11px] text-slate-600 tabular-nums mt-0.5">
+                    Total: <strong>{mod.total}</strong> · Dummy:{' '}
+                    <strong className={mod.dummy > 0 ? 'text-amber-700' : 'text-emerald-700'}>
+                      {mod.dummy}
+                    </strong>
+                  </div>
+                  <div className="text-[10px] text-slate-500 truncate mt-0.5">{mod.hint}</div>
+                </div>
+              </label>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 pt-1">
+          <button
+            type="button"
+            disabled={selectedCleanModules.length === 0}
+            onClick={() => setConfirmDatabaseAction('purge_dummy')}
+            className="px-4 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-40 text-white rounded font-bold text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+          >
+            <Eraser className="w-3.5 h-3.5" />
+            <span>Hapus Data Dummy Saja (Pertahankan Data Asli)</span>
+          </button>
+          <button
+            type="button"
+            disabled={selectedCleanModules.length === 0}
+            onClick={() => setConfirmDatabaseAction('empty_selected')}
+            className="px-4 py-2 bg-rose-700 hover:bg-rose-800 disabled:opacity-40 text-white rounded font-bold text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Kosongkan Data Modul Terpilih (0% Dummy)</span>
+          </button>
+        </div>
+
+        {confirmDatabaseAction && (
+          <div className="p-3.5 rounded-lg border border-amber-300 bg-amber-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="flex items-start gap-2 text-amber-950">
+              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold">
+                  {confirmDatabaseAction === 'purge_dummy'
+                    ? `Konfirmasi Hapus Data Dummy pada ${selectedCleanModules.length} modul terpilih?`
+                    : confirmDatabaseAction === 'empty_selected'
+                    ? `Konfirmasi Kosongkan Total ${selectedCleanModules.length} modul database terpilih?`
+                    : 'Konfirmasi Reset Database ke Data Demo Awal?'}
+                </div>
+                <div className="text-[11px] text-amber-900 mt-0.5">
+                  {confirmDatabaseAction === 'purge_dummy'
+                    ? 'Hanya data contoh/demo bawaan yang dihapus. Seluruh data hasil import Dapodik/Excel dan input manual tetap disimpan.'
+                    : confirmDatabaseAction === 'empty_selected'
+                    ? 'Seluruh entri pada modul yang dicentang akan menjadi 0 baris agar Anda dapat mengunggah data asli sekolah. Profil sekolah & akun tetap aman.'
+                    : 'Seluruh data transaksi & master akan dikembalikan ke data contoh demo awal.'}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setConfirmDatabaseAction(null)}
+                className="px-3 py-1.5 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded font-semibold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={executeCleanDatabaseAction}
+                className={`px-3.5 py-1.5 text-white rounded font-bold cursor-pointer ${
+                  confirmDatabaseAction === 'empty_selected' || confirmDatabaseAction === 'reset_demo'
+                    ? 'bg-rose-700 hover:bg-rose-800'
+                    : 'bg-emerald-700 hover:bg-emerald-800'
+                }`}
+              >
+                Ya, Jalankan Sekarang
+              </button>
+            </div>
+          </div>
+        )}
+
+        {cleanStatusMessage && (
+          <div
+            className={`p-3 rounded-lg border text-xs flex items-center justify-between gap-2 ${
+              cleanStatusMessage.isError
+                ? 'bg-rose-50 border-rose-200 text-rose-900'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span className="font-medium">{cleanStatusMessage.text}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCleanStatusMessage(null)}
+              className="text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Grid 2 Columns: Save Lokal vs Save Email */}

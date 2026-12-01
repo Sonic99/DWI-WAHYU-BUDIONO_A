@@ -252,9 +252,11 @@ export default function App() {
 
   const hasEditedStrukturRef = React.useRef(false);
   const hasEditedGtkRef = React.useRef(false);
+  const [dbRevision, setDbRevision] = useState(0);
 
   // Refresh helper
   const reloadAllData = () => {
+    setDbRevision(v => v + 1);
     setSchoolProfile(getStoredSchoolProfile());
     setUsers(getStoredUsers());
     setCurrentUser(getStoredCurrentUser());
@@ -1047,6 +1049,7 @@ export default function App() {
                 }
               >
                 <KehadiranPegawaiView
+                  key={`kehadiran-${dbRevision}`}
                   profile={schoolProfile}
                   currentUser={currentUser}
                   guruList={guruList}
@@ -1060,6 +1063,7 @@ export default function App() {
             {/* View: SKP & Pembaca Bukti Dukung */}
             {currentTab === 'skp-pegawai' && (
               <SkpPegawaiView
+                key={`skp-${dbRevision}`}
                 profile={schoolProfile}
                 currentUser={currentUser}
                 guruList={guruList}

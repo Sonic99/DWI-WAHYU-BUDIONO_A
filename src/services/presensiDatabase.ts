@@ -23,6 +23,7 @@ import {
   getStoredPresensiMap,
   getStoredPresensiUpdatedAtMs,
   getStoredSchoolProfile,
+  markModulesDummyPurged,
   runPresensiStartupHygiene,
   saveStoredPresensiEmployees,
   saveStoredPresensiMap,
@@ -516,6 +517,9 @@ export const clearDatabasePeriodOrAll = async (params: {
     return { employees: nextEmployees, attendanceMap: nextMap };
   }
 
+  if (clearEmployeeOption === 'empty') {
+    markModulesDummyPurged(['presensi']);
+  }
   const nextEmployees = clearEmployeeOption === 'empty' ? [] : employees;
   saveStoredPresensiEmployees(nextEmployees);
   saveStoredPresensiMap({});

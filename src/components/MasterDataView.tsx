@@ -21,7 +21,12 @@ import {
   saveStoredGuru,
   saveStoredTendik,
   getStoredBukuIndukSiswaMeta,
-  saveStoredBukuIndukSiswaMeta
+  saveStoredBukuIndukSiswaMeta,
+  getDatabaseDummyInventory,
+  purgeMasterEntityDummyOrAll,
+  getStoredSiswa,
+  getStoredGuru,
+  getStoredTendik
 } from '../services/storageService';
 import { compressGtkPhotoFileToDataUrl } from '../services/gtkPhotoStorage';
 import { resolveDirectImageUrl } from './ExamCardBarcode';
@@ -143,6 +148,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
 
   // Exit / Mutasi / Delete Modal & Feedback Banner
   const [exitModalState, setExitModalState] = useState<ExitModalState | null>(null);
+  const [clearDummyTarget, setClearDummyTarget] = useState<'siswa' | 'guru' | 'tendik' | null>(null);
   const [masterFeedback, setMasterFeedback] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
   
   // Table View Mode (Ringkas vs Dapodik 51 Kolom)
@@ -1329,13 +1335,23 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
               </button>
 
               {canEdit && (
-                <button
-                  onClick={() => handleOpenSiswaModal()}
-                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Tambah Siswa</span>
-                </button>
+                <>
+                  <button
+                    onClick={() => setClearDummyTarget('siswa')}
+                    className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-300 rounded text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-2xs whitespace-nowrap shrink-0 cursor-pointer"
+                    title="Kosongkan data atau hapus data dummy bawaan Siswa agar originalitas database terjaga"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+                    <span>Kosongkan / Hapus Dummy</span>
+                  </button>
+                  <button
+                    onClick={() => handleOpenSiswaModal()}
+                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Tambah Siswa</span>
+                  </button>
+                </>
               )}
             </>
           )}
@@ -1378,13 +1394,23 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
               </button>
 
               {canEdit && (
-                <button
-                  onClick={() => handleOpenGuruModal(undefined, 'guru')}
-                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Tambah Guru</span>
-                </button>
+                <>
+                  <button
+                    onClick={() => setClearDummyTarget('guru')}
+                    className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-300 rounded text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-2xs whitespace-nowrap shrink-0 cursor-pointer"
+                    title="Kosongkan data atau hapus data dummy bawaan Guru agar originalitas database terjaga"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+                    <span>Kosongkan / Hapus Dummy</span>
+                  </button>
+                  <button
+                    onClick={() => handleOpenGuruModal(undefined, 'guru')}
+                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Tambah Guru</span>
+                  </button>
+                </>
               )}
             </>
           )}
@@ -1427,13 +1453,23 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
               </button>
 
               {canEdit && (
-                <button
-                  onClick={() => handleOpenGuruModal(undefined, 'tendik')}
-                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Tambah Tendik</span>
-                </button>
+                <>
+                  <button
+                    onClick={() => setClearDummyTarget('tendik')}
+                    className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-300 rounded text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-2xs whitespace-nowrap shrink-0 cursor-pointer"
+                    title="Kosongkan data atau hapus data dummy bawaan Tendik agar originalitas database terjaga"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+                    <span>Kosongkan / Hapus Dummy</span>
+                  </button>
+                  <button
+                    onClick={() => handleOpenGuruModal(undefined, 'tendik')}
+                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Tambah Tendik</span>
+                  </button>
+                </>
               )}
             </>
           )}
@@ -4503,6 +4539,120 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Modal: Kosongkan Data & Hapus Data Dummy Master Data */}
+      {clearDummyTarget && (() => {
+        const inv = getDatabaseDummyInventory();
+        const label =
+          clearDummyTarget === 'siswa'
+            ? 'Peserta Didik (Siswa)'
+            : clearDummyTarget === 'guru'
+            ? 'Pendidik (Guru)'
+            : 'Tenaga Kependidikan (Tendik)';
+        const totalCount =
+          clearDummyTarget === 'siswa'
+            ? siswaList.length
+            : clearDummyTarget === 'guru'
+            ? guruList.length
+            : tendikList.length;
+        const dummyCount =
+          clearDummyTarget === 'siswa'
+            ? inv.siswaDummy
+            : clearDummyTarget === 'guru'
+            ? inv.guruDummy
+            : inv.tendikDummy;
+
+        const runMasterClean = (mode: 'dummy_only' | 'empty_all') => {
+          const res = purgeMasterEntityDummyOrAll(clearDummyTarget, mode);
+          if (clearDummyTarget === 'siswa') {
+            onUpdateSiswa(getStoredSiswa());
+          } else if (clearDummyTarget === 'guru') {
+            onUpdateGuru(getStoredGuru());
+          } else {
+            onUpdateTendik(getStoredTendik());
+          }
+          setClearDummyTarget(null);
+          setMasterFeedback({
+            type: 'success',
+            text:
+              mode === 'empty_all'
+                ? `Seluruh ${res.removedCount} data ${label} berhasil dikosongkan (0 data). Database siap diisi data original sekolah.`
+                : res.removedCount > 0
+                ? `${res.removedCount} data dummy bawaan ${label} dihapus. Tersisa ${res.afterCount} data asli sekolah.`
+                : `Tidak ada data dummy bawaan tersisa pada ${label}. Seluruh ${res.afterCount} data Anda sudah murni.`
+          });
+        };
+
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+            <div className="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
+              <div className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Trash2 className="w-4 h-4 text-rose-400" />
+                  <h3 className="text-sm font-bold">
+                    Kosongkan Data &amp; Hapus Dummy · {label}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setClearDummyTarget(null)}
+                  className="p-1 rounded-lg hover:bg-white/10 text-slate-300 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-5 space-y-4 text-xs text-slate-700">
+                <p className="leading-relaxed">
+                  Jaga originalitas database <strong>{label}</strong> dengan menghapus data contoh/dummy bawaan atau mengosongkan tabel sebelum mengimpor berkas Dapodik asli sekolah.
+                </p>
+
+                <div className="flex items-center justify-between px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-lg tabular-nums">
+                  <div>
+                    <div className="text-[11px] text-slate-500">Total Saat Ini</div>
+                    <div className="text-sm font-bold text-slate-900">{totalCount} data</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-[11px] text-slate-500">Terdeteksi Dummy Bawaan</div>
+                    <div className="text-sm font-bold text-amber-700">{dummyCount} data</div>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  <button
+                    type="button"
+                    onClick={() => runMasterClean('dummy_only')}
+                    className="w-full py-2.5 px-3 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 font-bold text-left cursor-pointer"
+                  >
+                    <div>Hapus Data Dummy Bawaan Saja ({dummyCount} data)</div>
+                    <div className="text-[11px] font-normal text-amber-800 mt-0.5">
+                      Data hasil import Excel/Dapodik dan input manual sekolah tetap aman.
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => runMasterClean('empty_all')}
+                    className="w-full py-2.5 px-3 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-bold text-left cursor-pointer"
+                  >
+                    <div>Kosongkan Seluruh Data {label} (0 baris)</div>
+                    <div className="text-[11px] font-normal text-rose-100 mt-0.5">
+                      Menghapus semua baris pada tab ini agar siap unggah data Dapodik murni.
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setClearDummyTarget(null)}
+                    className="w-full py-2 px-3 rounded-lg border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

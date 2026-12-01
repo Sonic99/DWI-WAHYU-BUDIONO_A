@@ -15,6 +15,7 @@ import {
 } from '../types';
 import {
   appendAuditLog,
+  markModulesDummyPurged,
   saveStoredPresensiBukti,
   saveStoredPresensiConfig
 } from '../services/storageService';
@@ -44,6 +45,7 @@ import {
   NAMA_HARI_SINGKAT,
   normalizePresensiAtasanJabatan,
   normalizeTime24Wib,
+  purgeSeededDummyAttendanceRecords,
   recalculateAttendanceMapWithConfig,
   remapAttendanceMapByEmployeeAliases,
   resolvePresensiSignatureDateLabel,
@@ -914,6 +916,22 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
     );
   };
 
+  const handlePurgePresensiDummyOnly = () => {
+    markModulesDummyPurged(['presensi']);
+    const purged = purgeSeededDummyAttendanceRecords(attendanceMap, config, employees);
+    setAttendanceMap(purged.map);
+    appendAuditLog(
+      'HAPUS_DUMMY_PRESENSI',
+      `${currentUser.name} menghapus ${purged.removedCount} entri data dummy presensi dan mempertahankan data impor/manual.`
+    );
+    setIsClearDataOpen(false);
+    notify(
+      purged.removedCount > 0
+        ? `${purged.removedCount} entri data dummy absensi dihapus. Data impor Excel & input manual tetap terjaga.`
+        : 'Tidak ditemukan data dummy bawaan; seluruh data absensi Anda sudah bersih & asli.'
+    );
+  };
+
   const handleRepairAndLightenPresensiCache = async () => {
     setIsCleaningCache(true);
     try {
@@ -1576,10 +1594,10 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
           <button
             onClick={() => setIsClearDataOpen(true)}
             className="px-3 py-1.5 text-xs font-semibold bg-rose-700/90 hover:bg-rose-600 text-white border border-rose-500/70 rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-            title="Hapus data dummy / data timpa absensi guru dan tendik"
+            title="Kosongkan data absensi dan hapus data dummy bawaan agar database tetap murni"
           >
             <Trash2 className="w-3.5 h-3.5 text-rose-100" />
-            <span>Hapus Data Absensi</span>
+            <span>Kosongkan &amp; Hapus Dummy</span>
           </button>
 
           <button
@@ -3320,6 +3338,12 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
 
               <div className="flex flex-col gap-2 pt-1">
                 <button
+                  onClick={handlePurgePresensiDummyOnly}
+                  className="w-full py-2.5 px-3 rounded-lg border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-950 font-bold cursor-pointer"
+                >
+                  Hapus Data Dummy Saja (Pertahankan Data Excel &amp; Manual)
+                </button>
+                <button
                   onClick={() => void handleRepairAndLightenPresensiCache()}
                   disabled={isCleaningCache}
                   className="w-full py-2.5 px-3 rounded-lg border border-emerald-400 bg-emerald-50 hover:bg-emerald-100 text-emerald-950 font-bold cursor-pointer disabled:opacity-60"
@@ -3338,7 +3362,7 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                   onClick={() => void handleClearAttendanceData('all')}
                   className="w-full py-2.5 px-3 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-bold cursor-pointer"
                 >
-                  Hapus Seluruh Data Absensi (Semua Bulan)
+                  Kosongkan Seluruh Data Absensi (Semua Bulan)
                 </button>
                 <button
                   onClick={() => setIsClearDataOpen(false)}

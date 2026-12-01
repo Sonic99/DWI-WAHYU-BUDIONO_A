@@ -136,6 +136,64 @@ const STORAGE_KEYS = {
   SKP_RECORDS: 'sip_tu_skp_records_v1'
 };
 
+export type PurgableDatabaseModule =
+  | 'siswa'
+  | 'guru'
+  | 'tendik'
+  | 'surat_masuk'
+  | 'surat_keluar'
+  | 'presensi'
+  | 'skp'
+  | 'panitia'
+  | 'audit'
+  | 'backup';
+
+const DUMMY_PURGE_FLAGS_KEY = 'sip_tu_dummy_purged_modules_v1';
+
+export const getPurgedDummyModules = (): Set<string> => {
+  try {
+    const raw = localStorage.getItem(DUMMY_PURGE_FLAGS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? new Set(parsed.filter((x): x is string => typeof x === 'string'))
+      : new Set();
+  } catch {
+    return new Set();
+  }
+};
+
+export const isModuleDummyPurged = (mod: PurgableDatabaseModule): boolean =>
+  getPurgedDummyModules().has(mod);
+
+export const markModulesDummyPurged = (mods: PurgableDatabaseModule[]): void => {
+  try {
+    const current = getPurgedDummyModules();
+    mods.forEach(m => current.add(m));
+    localStorage.setItem(DUMMY_PURGE_FLAGS_KEY, JSON.stringify(Array.from(current)));
+  } catch {
+    // ignore storage quota errors
+  }
+};
+
+export const unmarkModuleDummyPurged = (mods: PurgableDatabaseModule[]): void => {
+  try {
+    const current = getPurgedDummyModules();
+    mods.forEach(m => current.delete(m));
+    localStorage.setItem(DUMMY_PURGE_FLAGS_KEY, JSON.stringify(Array.from(current)));
+  } catch {
+    // ignore storage quota errors
+  }
+};
+
+export const clearPurgedDummyModules = (): void => {
+  try {
+    localStorage.removeItem(DUMMY_PURGE_FLAGS_KEY);
+  } catch {
+    // ignore
+  }
+};
+
 // Safe retrieval helpers
 export const getStoredSchoolProfile = (): SchoolProfile => {
   try {
@@ -608,6 +666,7 @@ export const getStoredPanitiaPengawas = (): PanitiaPengawasItem[] => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.PANITIA_PENGAWAS);
     if (!raw) {
+      if (isModuleDummyPurged('panitia')) return [];
       return buildPengawasFromJadwalMatrix(
         getStoredGuru(),
         getStoredTendik(),
@@ -616,7 +675,10 @@ export const getStoredPanitiaPengawas = (): PanitiaPengawasItem[] => {
       ).nextItems;
     }
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return initialPanitiaPengawas;
+    if (!Array.isArray(parsed)) return isModuleDummyPurged('panitia') ? [] : initialPanitiaPengawas;
+    if (parsed.length === 0 && isModuleDummyPurged('panitia')) {
+      return [];
+    }
 
     let currentList: PanitiaPengawasItem[] = parsed;
     let didUpgrade = false;
@@ -1216,22 +1278,28 @@ export const getStoredPresensiEmployees = (
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.PRESENSI_EMPLOYEES);
     if (!raw) {
+      if (isModuleDummyPurged('presensi')) return [];
       return resolveGtkFallback();
     }
     const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      const deduped = deduplicatePresensiEmployees(parsed);
-      if (deduped.removedCount > 0) {
-        safeLocalStorageSet(STORAGE_KEYS.PRESENSI_EMPLOYEES, JSON.stringify(deduped.employees));
+    if (Array.isArray(parsed)) {
+      if (parsed.length === 0 && isModuleDummyPurged('presensi')) {
+        return [];
       }
-      if (deduped.employees.length > 0) {
-        return deduped.employees;
+      if (parsed.length > 0) {
+        const deduped = deduplicatePresensiEmployees(parsed);
+        if (deduped.removedCount > 0) {
+          safeLocalStorageSet(STORAGE_KEYS.PRESENSI_EMPLOYEES, JSON.stringify(deduped.employees));
+        }
+        if (deduped.employees.length > 0) {
+          return deduped.employees;
+        }
       }
     }
-    return resolveGtkFallback();
+    return isModuleDummyPurged('presensi') ? [] : resolveGtkFallback();
   } catch {
     safeLocalStorageSet(STORAGE_KEYS.PRESENSI_EMPLOYEES, '[]');
-    return resolveGtkFallback();
+    return isModuleDummyPurged('presensi') ? [] : resolveGtkFallback();
   }
 };
 
@@ -1657,13 +1725,15 @@ export const saveStoredCurrentUser = (user: User): void => {
 export const getStoredSuratMasuk = (): SuratMasuk[] => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.SURAT_MASUK);
-    if (!raw) return initialSuratMasuk;
+    if (!raw) return isModuleDummyPurged('surat_masuk') ? [] : initialSuratMasuk;
     const parsed: unknown = JSON.parse(raw);
     return Array.isArray(parsed)
       ? parsed.filter((s): s is SuratMasuk => Boolean(s && typeof s === 'object' && s.id))
+      : isModuleDummyPurged('surat_masuk')
+      ? []
       : initialSuratMasuk;
   } catch {
-    return initialSuratMasuk;
+    return isModuleDummyPurged('surat_masuk') ? [] : initialSuratMasuk;
   }
 };
 
@@ -1674,13 +1744,15 @@ export const saveStoredSuratMasuk = (list: SuratMasuk[]): void => {
 export const getStoredSuratKeluar = (): SuratKeluar[] => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.SURAT_KELUAR);
-    if (!raw) return initialSuratKeluar;
+    if (!raw) return isModuleDummyPurged('surat_keluar') ? [] : initialSuratKeluar;
     const parsed: unknown = JSON.parse(raw);
     return Array.isArray(parsed)
       ? parsed.filter((s): s is SuratKeluar => Boolean(s && typeof s === 'object' && s.id))
+      : isModuleDummyPurged('surat_keluar')
+      ? []
       : initialSuratKeluar;
   } catch {
-    return initialSuratKeluar;
+    return isModuleDummyPurged('surat_keluar') ? [] : initialSuratKeluar;
   }
 };
 
@@ -1691,13 +1763,15 @@ export const saveStoredSuratKeluar = (list: SuratKeluar[]): void => {
 export const getStoredAuditLogs = (): AuditLog[] => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.AUDIT_LOGS);
-    if (!raw) return initialAuditLogs;
+    if (!raw) return isModuleDummyPurged('audit') ? [] : initialAuditLogs;
     const parsed: unknown = JSON.parse(raw);
     return Array.isArray(parsed)
       ? parsed.filter((l): l is AuditLog => Boolean(l && typeof l === 'object' && l.id))
+      : isModuleDummyPurged('audit')
+      ? []
       : initialAuditLogs;
   } catch {
-    return initialAuditLogs;
+    return isModuleDummyPurged('audit') ? [] : initialAuditLogs;
   }
 };
 
@@ -1728,13 +1802,15 @@ export const appendAuditLog = (action: string, details: string): void => {
 export const getStoredBackupHistory = (): BackupRecord[] => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.BACKUP_HISTORY);
-    if (!raw) return initialBackupHistory;
+    if (!raw) return isModuleDummyPurged('backup') ? [] : initialBackupHistory;
     const parsed: unknown = JSON.parse(raw);
     return Array.isArray(parsed)
       ? parsed.filter((b): b is BackupRecord => Boolean(b && typeof b === 'object' && b.id))
+      : isModuleDummyPurged('backup')
+      ? []
       : initialBackupHistory;
   } catch {
-    return initialBackupHistory;
+    return isModuleDummyPurged('backup') ? [] : initialBackupHistory;
   }
 };
 
@@ -1746,9 +1822,9 @@ export const saveStoredBackupHistory = (history: BackupRecord[]): void => {
 export const getStoredSiswa = (): Siswa[] => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.SISWA);
-    if (!raw) return initialSiswa;
+    if (!raw) return isModuleDummyPurged('siswa') ? [] : initialSiswa;
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return initialSiswa;
+    if (!Array.isArray(parsed)) return isModuleDummyPurged('siswa') ? [] : initialSiswa;
     return parsed
       .filter((s): s is Siswa => Boolean(s && typeof s === 'object'))
       .map(s =>
@@ -1757,29 +1833,35 @@ export const getStoredSiswa = (): Siswa[] => {
           : s
       );
   } catch {
-    return initialSiswa;
+    return isModuleDummyPurged('siswa') ? [] : initialSiswa;
   }
 };
 
 export const saveStoredSiswa = (siswaList: Siswa[]): void => {
+  if (siswaList.length === 0) {
+    markModulesDummyPurged(['siswa']);
+  }
   localStorage.setItem(STORAGE_KEYS.SISWA, JSON.stringify(siswaList));
 };
 
 export const getStoredGuru = (): Guru[] => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.GURU);
-    if (!raw) return initialGuru;
+    if (!raw) return isModuleDummyPurged('guru') ? [] : initialGuru;
     const rawParsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(rawParsed)) return initialGuru;
+    if (!Array.isArray(rawParsed)) return isModuleDummyPurged('guru') ? [] : initialGuru;
     const parsed = rawParsed.filter(
       (p): p is Guru => Boolean(p && typeof p === 'object' && typeof p.nama === 'string')
     );
-    if (parsed.length === 0) return initialGuru;
+    if (isModuleDummyPurged('guru')) {
+      return parsed;
+    }
+    if (parsed.length === 0) return [];
     const existingNormNames = new Set(
       parsed.map(p => normalizeIndonesianBaseName(p.nama)).filter(Boolean)
     );
     const existingIds = new Set(parsed.map(p => p.id));
-    // Ensure core sample teachers & committee teachers exist (checking normalized base name to avoid duplicating imported Dapodik data)
+    // Ensure core sample teachers exist only when dummy purge hasn't been executed
     const missing = initialGuru.filter(initG => {
       if (existingIds.has(initG.id)) return false;
       const norm = normalizeIndonesianBaseName(initG.nama);
@@ -1792,11 +1874,14 @@ export const getStoredGuru = (): Guru[] => {
     }
     return parsed;
   } catch {
-    return initialGuru;
+    return isModuleDummyPurged('guru') ? [] : initialGuru;
   }
 };
 
 export const saveStoredGuru = (guruList: Guru[]): void => {
+  if (guruList.length === 0) {
+    markModulesDummyPurged(['guru']);
+  }
   void upsertGtkPhotosToIdb(guruList.map(g => ({ id: g.id, fotoUrl: g.fotoUrl })));
   try {
     localStorage.setItem(STORAGE_KEYS.GURU, JSON.stringify(guruList));
@@ -1812,13 +1897,16 @@ export const saveStoredGuru = (guruList: Guru[]): void => {
 export const getStoredTendik = (): Tendik[] => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.TENDIK);
-    if (!raw) return initialTendik;
+    if (!raw) return isModuleDummyPurged('tendik') ? [] : initialTendik;
     const rawParsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(rawParsed)) return initialTendik;
+    if (!Array.isArray(rawParsed)) return isModuleDummyPurged('tendik') ? [] : initialTendik;
     const parsed = rawParsed.filter(
       (p): p is Tendik => Boolean(p && typeof p === 'object' && typeof p.nama === 'string')
     );
-    if (parsed.length === 0) return initialTendik;
+    if (isModuleDummyPurged('tendik')) {
+      return parsed;
+    }
+    if (parsed.length === 0) return [];
     const existingNormNames = new Set(
       parsed.map(p => normalizeIndonesianBaseName(p.nama)).filter(Boolean)
     );
@@ -1835,11 +1923,14 @@ export const getStoredTendik = (): Tendik[] => {
     }
     return parsed;
   } catch {
-    return initialTendik;
+    return isModuleDummyPurged('tendik') ? [] : initialTendik;
   }
 };
 
 export const saveStoredTendik = (tendikList: Tendik[]): void => {
+  if (tendikList.length === 0) {
+    markModulesDummyPurged(['tendik']);
+  }
   void upsertGtkPhotosToIdb(tendikList.map(t => ({ id: t.id, fotoUrl: t.fotoUrl })));
   try {
     localStorage.setItem(STORAGE_KEYS.TENDIK, JSON.stringify(tendikList));
@@ -4971,6 +5062,7 @@ export const restoreDatabaseFromJson = (
 
 // Reset to Default Demo Data
 export const resetToInitialDemoData = (): void => {
+  clearPurgedDummyModules();
   saveStoredSchoolProfile(initialSchoolProfile);
   saveStoredUsers(initialUsers);
   saveStoredCurrentUser(initialUsers[0]);
@@ -4984,6 +5076,289 @@ export const resetToInitialDemoData = (): void => {
   saveStoredAuditLogs(initialAuditLogs);
   saveStoredBackupHistory(initialBackupHistory);
   appendAuditLog('RESET_DEMO_DATA', 'Mereset sistem kembali ke konfigurasi awal data demo SMAN 9 Surabaya termasuk Siswa, Guru, Tendik, Kartu Ujian, dan Template.');
+};
+
+export interface DatabaseDummyInventory {
+  siswaTotal: number;
+  siswaDummy: number;
+  guruTotal: number;
+  guruDummy: number;
+  tendikTotal: number;
+  tendikDummy: number;
+  suratMasukTotal: number;
+  suratMasukDummy: number;
+  suratKeluarTotal: number;
+  suratKeluarDummy: number;
+  presensiEmployeesTotal: number;
+  presensiDatesTotal: number;
+  skpTotal: number;
+  skpDummy: number;
+  panitiaTotal: number;
+  panitiaDummy: number;
+  auditTotal: number;
+  auditDummy: number;
+  backupTotal: number;
+  backupDummy: number;
+}
+
+const INITIAL_SISWA_IDS = new Set(initialSiswa.map(s => s.id));
+const INITIAL_GURU_IDS = new Set(initialGuru.map(g => g.id));
+const INITIAL_TENDIK_IDS = new Set(initialTendik.map(t => t.id));
+const INITIAL_SURAT_MASUK_IDS = new Set(initialSuratMasuk.map(s => s.id));
+const INITIAL_SURAT_KELUAR_IDS = new Set(initialSuratKeluar.map(s => s.id));
+const INITIAL_PANITIA_IDS = new Set(initialPanitiaPengawas.map(p => p.id));
+const INITIAL_AUDIT_IDS = new Set(initialAuditLogs.map(a => a.id));
+const INITIAL_BACKUP_IDS = new Set(initialBackupHistory.map(b => b.id));
+
+const isSeededSkpRecord = (rec: SkpDocumentRecord): boolean =>
+  typeof rec?.id === 'string' && (rec.id.startsWith('skp-seed-') || rec.id.startsWith('skp-2026-00'));
+
+export const getDatabaseDummyInventory = (): DatabaseDummyInventory => {
+  const siswa = getStoredSiswa();
+  const guru = getStoredGuru();
+  const tendik = getStoredTendik();
+  const suratMasuk = getStoredSuratMasuk();
+  const suratKeluar = getStoredSuratKeluar();
+  const skp = getStoredSkpRecords();
+  const panitia = getStoredPanitiaPengawas();
+  const audit = getStoredAuditLogs();
+  const backup = getStoredBackupHistory();
+  const presEmps = getStoredPresensiEmployees(guru, tendik);
+  let presDatesTotal = 0;
+  try {
+    const rawMap = localStorage.getItem(STORAGE_KEYS.PRESENSI_MAP);
+    const parsedMap = rawMap ? (JSON.parse(rawMap) as Record<string, Record<string, unknown>>) : {};
+    if (parsedMap && typeof parsedMap === 'object') {
+      Object.values(parsedMap).forEach(recs => {
+        if (recs && typeof recs === 'object' && !Array.isArray(recs)) {
+          presDatesTotal += Object.keys(recs).length;
+        }
+      });
+    }
+  } catch {
+    presDatesTotal = 0;
+  }
+
+  return {
+    siswaTotal: siswa.length,
+    siswaDummy: siswa.filter(s => INITIAL_SISWA_IDS.has(s.id)).length,
+    guruTotal: guru.length,
+    guruDummy: guru.filter(g => INITIAL_GURU_IDS.has(g.id)).length,
+    tendikTotal: tendik.length,
+    tendikDummy: tendik.filter(t => INITIAL_TENDIK_IDS.has(t.id)).length,
+    suratMasukTotal: suratMasuk.length,
+    suratMasukDummy: suratMasuk.filter(s => INITIAL_SURAT_MASUK_IDS.has(s.id)).length,
+    suratKeluarTotal: suratKeluar.length,
+    suratKeluarDummy: suratKeluar.filter(s => INITIAL_SURAT_KELUAR_IDS.has(s.id)).length,
+    presensiEmployeesTotal: presEmps.length,
+    presensiDatesTotal: presDatesTotal,
+    skpTotal: skp.length,
+    skpDummy: skp.filter(isSeededSkpRecord).length,
+    panitiaTotal: panitia.length,
+    panitiaDummy: panitia.filter(p => INITIAL_PANITIA_IDS.has(p.id)).length,
+    auditTotal: audit.length,
+    auditDummy: audit.filter(a => INITIAL_AUDIT_IDS.has(a.id)).length,
+    backupTotal: backup.length,
+    backupDummy: backup.filter(b => INITIAL_BACKUP_IDS.has(b.id)).length
+  };
+};
+
+export const purgeMasterEntityDummyOrAll = (
+  entity: 'siswa' | 'guru' | 'tendik',
+  mode: 'dummy_only' | 'empty_all'
+): { beforeCount: number; afterCount: number; removedCount: number } => {
+  markModulesDummyPurged([entity]);
+  if (entity === 'siswa') {
+    const current = getStoredSiswa();
+    const next = mode === 'empty_all' ? [] : current.filter(s => !INITIAL_SISWA_IDS.has(s.id));
+    saveStoredSiswa(next);
+    appendAuditLog(
+      mode === 'empty_all' ? 'KOSONGKAN_DATA_SISWA' : 'HAPUS_DUMMY_SISWA',
+      mode === 'empty_all'
+        ? `Mengosongkan seluruh ${current.length} data siswa agar siap unggah data Dapodik asli.`
+        : `Menghapus ${current.length - next.length} data dummy siswa dan mempertahankan ${next.length} data asli.`
+    );
+    return { beforeCount: current.length, afterCount: next.length, removedCount: current.length - next.length };
+  }
+
+  if (entity === 'guru') {
+    const current = getStoredGuru();
+    const next = mode === 'empty_all' ? [] : current.filter(g => !INITIAL_GURU_IDS.has(g.id));
+    saveStoredGuru(next);
+    appendAuditLog(
+      mode === 'empty_all' ? 'KOSONGKAN_DATA_GURU' : 'HAPUS_DUMMY_GURU',
+      mode === 'empty_all'
+        ? `Mengosongkan seluruh ${current.length} data guru agar siap unggah data GTK asli.`
+        : `Menghapus ${current.length - next.length} data dummy guru dan mempertahankan ${next.length} data asli.`
+    );
+    return { beforeCount: current.length, afterCount: next.length, removedCount: current.length - next.length };
+  }
+
+  const current = getStoredTendik();
+  const next = mode === 'empty_all' ? [] : current.filter(t => !INITIAL_TENDIK_IDS.has(t.id));
+  saveStoredTendik(next);
+  appendAuditLog(
+    mode === 'empty_all' ? 'KOSONGKAN_DATA_TENDIK' : 'HAPUS_DUMMY_TENDIK',
+    mode === 'empty_all'
+      ? `Mengosongkan seluruh ${current.length} data tendik agar siap unggah data GTK asli.`
+      : `Menghapus ${current.length - next.length} data dummy tendik dan mempertahankan ${next.length} data asli.`
+  );
+  return { beforeCount: current.length, afterCount: next.length, removedCount: current.length - next.length };
+};
+
+export const purgeBuiltInDummyDataOnly = (
+  modules: PurgableDatabaseModule[] = [
+    'siswa',
+    'guru',
+    'tendik',
+    'surat_masuk',
+    'surat_keluar',
+    'presensi',
+    'skp',
+    'panitia',
+    'audit',
+    'backup'
+  ]
+): { removedCounts: Record<string, number>; totalRemoved: number } => {
+  const removedCounts: Record<string, number> = {};
+  markModulesDummyPurged(modules);
+
+  if (modules.includes('siswa')) {
+    const cur = getStoredSiswa();
+    const next = cur.filter(s => !INITIAL_SISWA_IDS.has(s.id));
+    saveStoredSiswa(next);
+    removedCounts.siswa = cur.length - next.length;
+  }
+  if (modules.includes('guru')) {
+    const cur = getStoredGuru();
+    const next = cur.filter(g => !INITIAL_GURU_IDS.has(g.id));
+    saveStoredGuru(next);
+    removedCounts.guru = cur.length - next.length;
+  }
+  if (modules.includes('tendik')) {
+    const cur = getStoredTendik();
+    const next = cur.filter(t => !INITIAL_TENDIK_IDS.has(t.id));
+    saveStoredTendik(next);
+    removedCounts.tendik = cur.length - next.length;
+  }
+  if (modules.includes('surat_masuk')) {
+    const cur = getStoredSuratMasuk();
+    const next = cur.filter(s => !INITIAL_SURAT_MASUK_IDS.has(s.id));
+    saveStoredSuratMasuk(next);
+    removedCounts.surat_masuk = cur.length - next.length;
+  }
+  if (modules.includes('surat_keluar')) {
+    const cur = getStoredSuratKeluar();
+    const next = cur.filter(s => !INITIAL_SURAT_KELUAR_IDS.has(s.id));
+    saveStoredSuratKeluar(next);
+    removedCounts.surat_keluar = cur.length - next.length;
+  }
+  if (modules.includes('skp')) {
+    const cur = getStoredSkpRecords();
+    const next = cur.filter(r => !isSeededSkpRecord(r));
+    saveStoredSkpRecords(next);
+    removedCounts.skp = cur.length - next.length;
+  }
+  if (modules.includes('panitia')) {
+    const cur = getStoredPanitiaPengawas();
+    const next = cur.filter(p => !INITIAL_PANITIA_IDS.has(p.id));
+    saveStoredPanitiaPengawas(next);
+    removedCounts.panitia = cur.length - next.length;
+  }
+  if (modules.includes('presensi')) {
+    try {
+      const rawMap = localStorage.getItem(STORAGE_KEYS.PRESENSI_MAP);
+      const parsedMap = rawMap ? JSON.parse(rawMap) : {};
+      const purgedRes = purgeSeededDummyAttendanceRecords(
+        parsedMap && typeof parsedMap === 'object' ? parsedMap : {},
+        getStoredPresensiConfig(),
+        getStoredPresensiEmployees()
+      );
+      saveStoredPresensiMap(purgedRes.map);
+      removedCounts.presensi = purgedRes.removedCount;
+    } catch {
+      removedCounts.presensi = 0;
+    }
+  }
+  if (modules.includes('audit')) {
+    const cur = getStoredAuditLogs();
+    const next = cur.filter(a => !INITIAL_AUDIT_IDS.has(a.id));
+    saveStoredAuditLogs(next);
+    removedCounts.audit = cur.length - next.length;
+  }
+  if (modules.includes('backup')) {
+    const cur = getStoredBackupHistory();
+    const next = cur.filter(b => !INITIAL_BACKUP_IDS.has(b.id));
+    saveStoredBackupHistory(next);
+    removedCounts.backup = cur.length - next.length;
+  }
+
+  const totalRemoved = Object.values(removedCounts).reduce((acc, n) => acc + (n || 0), 0);
+  appendAuditLog(
+    'HAPUS_DATA_DUMMY',
+    `Menghapus ${totalRemoved} entri data dummy bawaan dan menjaga originalitas seluruh data asli/impor pengguna.`
+  );
+  return { removedCounts, totalRemoved };
+};
+
+export const clearDatabaseModules = (
+  modules: PurgableDatabaseModule[]
+): { clearedCounts: Record<string, number>; totalCleared: number } => {
+  const clearedCounts: Record<string, number> = {};
+  markModulesDummyPurged(modules);
+
+  if (modules.includes('siswa')) {
+    clearedCounts.siswa = getStoredSiswa().length;
+    saveStoredSiswa([]);
+  }
+  if (modules.includes('guru')) {
+    clearedCounts.guru = getStoredGuru().length;
+    saveStoredGuru([]);
+  }
+  if (modules.includes('tendik')) {
+    clearedCounts.tendik = getStoredTendik().length;
+    saveStoredTendik([]);
+  }
+  if (modules.includes('surat_masuk')) {
+    clearedCounts.surat_masuk = getStoredSuratMasuk().length;
+    saveStoredSuratMasuk([]);
+  }
+  if (modules.includes('surat_keluar')) {
+    clearedCounts.surat_keluar = getStoredSuratKeluar().length;
+    saveStoredSuratKeluar([]);
+  }
+  if (modules.includes('skp')) {
+    clearedCounts.skp = getStoredSkpRecords().length;
+    saveStoredSkpRecords([]);
+  }
+  if (modules.includes('panitia')) {
+    clearedCounts.panitia = getStoredPanitiaPengawas().length;
+    saveStoredPanitiaPengawas([]);
+  }
+  if (modules.includes('presensi')) {
+    clearedCounts.presensi = getStoredPresensiEmployees().length;
+    saveStoredPresensiEmployees([]);
+    saveStoredPresensiMap({});
+    saveStoredPresensiBukti([]);
+    touchPresensiUpdatedAt();
+  }
+  if (modules.includes('backup')) {
+    clearedCounts.backup = getStoredBackupHistory().length;
+    saveStoredBackupHistory([]);
+  }
+  if (modules.includes('audit')) {
+    clearedCounts.audit = getStoredAuditLogs().length;
+    saveStoredAuditLogs([]);
+  }
+
+  const totalCleared = Object.values(clearedCounts).reduce((acc, n) => acc + (n || 0), 0);
+  if (!modules.includes('audit')) {
+    appendAuditLog(
+      'KOSONGKAN_DATABASE',
+      `Mengosongkan ${modules.length} modul database (${totalCleared} entri) agar database murni dari data asli sekolah.`
+    );
+  }
+  return { clearedCounts, totalCleared };
 };
 
 // ================= SINKRONISASI WAKTU JADWAL & SET SESI KARTU UJIAN =================
@@ -5851,6 +6226,7 @@ export const getStoredSkpRecords = (): SkpDocumentRecord[] => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.SKP_RECORDS);
     if (!raw) {
+      if (isModuleDummyPurged('skp')) return [];
       const seeded = createInitialSkpRecords(
         getStoredSchoolProfile(),
         getStoredGuru(),
