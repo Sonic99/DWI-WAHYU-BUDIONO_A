@@ -231,14 +231,30 @@ export const buildDefaultPresensiConfig = (profile: SchoolProfile): PresensiConf
   holidays: DEFAULT_HOLIDAYS_2026.map(h => ({ ...h }))
 });
 
-export const formatDateIso = (year: number, month1To12: number, day: number): string =>
-  `${year}-${String(month1To12).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+export const formatDateIso = (year: number, month1To12: number, day: number): string => {
+  const y = Number.isFinite(Number(year)) ? Math.trunc(Number(year)) : 2026;
+  const m = Number.isFinite(Number(month1To12)) ? Math.min(12, Math.max(1, Math.trunc(Number(month1To12)))) : 1;
+  const d = Number.isFinite(Number(day)) ? Math.min(31, Math.max(1, Math.trunc(Number(day)))) : 1;
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+};
 
-export const getDaysInMonth = (year: number, month1To12: number): number =>
-  new Date(year, month1To12, 0).getDate();
+export const getDaysInMonth = (year: number, month1To12: number): number => {
+  const y = Number.isFinite(Number(year)) && Number(year) >= 1970 && Number(year) <= 2100 ? Math.trunc(Number(year)) : 2026;
+  const m = Number.isFinite(Number(month1To12)) ? Math.min(12, Math.max(1, Math.trunc(Number(month1To12)))) : 11;
+  const d = new Date(y, m, 0).getDate();
+  return Number.isFinite(d) && d >= 28 && d <= 31 ? d : 30;
+};
 
-export const parseTimeToMinutes = (timeStr?: string): number | null => {
-  if (!timeStr) return null;
+export const isValidIsoDateKey = (dateStr: unknown): dateStr is string => {
+  if (typeof dateStr !== 'string') return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
+  const m = Number(dateStr.slice(5, 7));
+  const d = Number(dateStr.slice(8, 10));
+  return m >= 1 && m <= 12 && d >= 1 && d <= 31;
+};
+
+export const parseTimeToMinutes = (timeStr?: unknown): number | null => {
+  if (typeof timeStr !== 'string' || !timeStr) return null;
   const clean = timeStr.trim();
   const match = clean.match(/^(\d{1,2})[:.](\d{2})$/);
   if (!match) return null;
@@ -249,15 +265,16 @@ export const parseTimeToMinutes = (timeStr?: string): number | null => {
 };
 
 export const evaluateLatenessStatus = (
-  jamDatang: string | undefined,
+  jamDatang: unknown,
   defaultJamMasuk = '06:45',
   toleransiMenit = 0
 ): { isLate: boolean; rawMinutesLate: number; netMinutesLate: number } => {
   const actual = parseTimeToMinutes(jamDatang);
   const target = parseTimeToMinutes(defaultJamMasuk) ?? 6 * 60 + 45;
   if (actual === null) return { isLate: false, rawMinutesLate: 0, netMinutesLate: 0 };
+  const tol = Number.isFinite(Number(toleransiMenit)) ? Math.max(0, Number(toleransiMenit)) : 0;
   const rawMinutesLate = Math.max(0, actual - target);
-  const netMinutesLate = Math.max(0, rawMinutesLate - Math.max(0, toleransiMenit));
+  const netMinutesLate = Math.max(0, rawMinutesLate - tol);
   return {
     isLate: netMinutesLate > 0,
     rawMinutesLate,
@@ -268,6 +285,7 @@ export const evaluateLatenessStatus = (
 const DAY_OF_WEEK_CACHE = new Map<string, number>();
 
 export const getDayOfWeekFromIso = (dateStr: string): number => {
+  if (!isValidIsoDateKey(dateStr)) return 1;
   const cached = DAY_OF_WEEK_CACHE.get(dateStr);
   if (cached !== undefined) return cached;
   const d = new Date(`${dateStr}T00:00:00`);
@@ -280,14 +298,14 @@ export const getDayOfWeekFromIso = (dateStr: string): number => {
 };
 
 export const evaluateEarlyLeaveMinutes = (
-  jamPulang: string | undefined,
+  jamPulang: unknown,
   dateStr: string,
-  config: PresensiConfig
+  config?: PresensiConfig
 ): number => {
   const actual = parseTimeToMinutes(jamPulang);
   if (actual === null) return 0;
   const isFriday = getDayOfWeekFromIso(dateStr) === 5;
-  const targetStr = isFriday ? config.defaultJamPulangJumat : config.defaultJamPulang;
+  const targetStr = isFriday ? config?.defaultJamPulangJumat : config?.defaultJamPulang;
   const target = parseTimeToMinutes(targetStr) ?? (isFriday ? 11 * 60 + 30 : 15 * 60 + 15);
   return Math.max(0, target - actual);
 };
@@ -451,15 +469,15 @@ export const buildEmployeesFromGtkMaster = (
 ): PresensiEmployeeItem[] => {
   const items: PresensiEmployeeItem[] = [];
 
-  guruList
-    .filter(g => !g.statusAktif || g.statusAktif === 'Aktif')
+  (Array.isArray(guruList) ? guruList : [])
+    .filter(g => Boolean(g && typeof g === 'object' && g.nama && (!g.statusAktif || g.statusAktif === 'Aktif')))
     .forEach(g => {
       const status = normalizeStatusKepegawaian(g.statusKepegawaian || g.status);
       const jab = g.jabatan || (g.mapel ? `Guru ${g.mapel}` : 'Guru Mata Pelajaran');
       items.push({
         id: `pres-g-${g.id}`,
-        nip: g.nip && g.nip !== '-' ? g.nip : '-',
-        nama: formatDisplayGtkName(g.nama, g.gelar),
+        nip: g.nip && g.nip !== '-' ? String(g.nip) : '-',
+        nama: formatDisplayGtkName(String(g.nama), g.gelar ? String(g.gelar) : undefined),
         jabatan: jab,
         kategori: 'Guru',
         statusKepegawaian: status,
@@ -471,15 +489,15 @@ export const buildEmployeesFromGtkMaster = (
       });
     });
 
-  tendikList
-    .filter(t => !t.statusAktif || t.statusAktif === 'Aktif')
+  (Array.isArray(tendikList) ? tendikList : [])
+    .filter(t => Boolean(t && typeof t === 'object' && t.nama && (!t.statusAktif || t.statusAktif === 'Aktif')))
     .forEach(t => {
       const status = normalizeStatusKepegawaian(t.statusKepegawaian || t.status);
       const jab = t.jabatan || t.tugasUtama || 'Staf Tata Usaha';
       items.push({
         id: `pres-t-${t.id}`,
-        nip: t.nip && t.nip !== '-' ? t.nip : '-',
-        nama: formatDisplayGtkName(t.nama, t.gelar),
+        nip: t.nip && t.nip !== '-' ? String(t.nip) : '-',
+        nama: formatDisplayGtkName(String(t.nama), t.gelar ? String(t.gelar) : undefined),
         jabatan: jab,
         kategori: 'Karyawan / Tendik',
         statusKepegawaian: status,
@@ -550,26 +568,35 @@ export const sanitizeHolidaysInAttendanceMap = (
   config?: PresensiConfig,
   overwriteExisting = false
 ): Record<string, Record<string, DailyPresensiRecord>> => {
-  const newMap: Record<string, Record<string, DailyPresensiRecord>> = { ...currentMap };
+  const newMap: Record<string, Record<string, DailyPresensiRecord>> = { ...(currentMap || {}) };
   const holidayDateMap = new Map<string, PresensiHolidayItem>();
-  (holidays || []).forEach(h => holidayDateMap.set(h.date, h));
+  (Array.isArray(holidays) ? holidays : []).forEach(h => {
+    if (h && typeof h === 'object' && isValidIsoDateKey(h.date)) {
+      holidayDateMap.set(h.date, h);
+    }
+  });
 
-  const defJamMasuk = config?.defaultJamMasuk || '06:45';
-  const toleransi = config?.toleransiKeterlambatanMenit || 0;
+  const defJamMasuk = typeof config?.defaultJamMasuk === 'string' && config.defaultJamMasuk ? config.defaultJamMasuk : '06:45';
+  const toleransi = Number.isFinite(Number(config?.toleransiKeterlambatanMenit))
+    ? Number(config?.toleransiKeterlambatanMenit)
+    : 0;
 
-  for (const emp of employeeList) {
+  for (const emp of Array.isArray(employeeList) ? employeeList : []) {
+    if (!emp || !emp.id) continue;
     const existingEntries = newMap[emp.id];
-    if (!existingEntries || Object.keys(existingEntries).length === 0) {
+    if (!existingEntries || typeof existingEntries !== 'object' || Object.keys(existingEntries).length === 0) {
       continue;
     }
     const empRecords: Record<string, DailyPresensiRecord> = { ...existingEntries };
 
     holidayDateMap.forEach((hol, dStr) => {
       const existing = empRecords[dStr];
-      if (!existing) return;
+      if (!existing || typeof existing !== 'object') return;
+      const existingStatus = normalizePresensiStatus(existing.status);
+      const existingKet = typeof existing.keterangan === 'string' ? existing.keterangan : undefined;
       if (
-        (overwriteExisting || existing.status === 'LIBUR') &&
-        existing.status !== 'DL_PENUH' &&
+        (overwriteExisting || existingStatus === 'LIBUR') &&
+        existingStatus !== 'DL_PENUH' &&
         !existing.hasBukti
       ) {
         empRecords[dStr] = {
@@ -581,28 +608,41 @@ export const sanitizeHolidaysInAttendanceMap = (
           menitTerlambat: 0,
           menitPulangAwal: 0,
           keterangan:
-            existing.keterangan && existing.keterangan.startsWith('Libur')
-              ? existing.keterangan
-              : `${hol.type === 'NASIONAL' ? 'Libur Nasional' : 'Libur Institusional'}: ${hol.name}`
+            existingKet && existingKet.startsWith('Libur')
+              ? existingKet
+              : `${hol.type === 'NASIONAL' ? 'Libur Nasional' : 'Libur Institusional'}: ${hol.name || 'Hari Libur'}`
         };
       }
     });
 
     Object.keys(empRecords).forEach(dStr => {
+      if (!isValidIsoDateKey(dStr)) {
+        delete empRecords[dStr];
+        return;
+      }
       const rec = empRecords[dStr];
-      if (!rec) return;
+      if (!rec || typeof rec !== 'object') {
+        delete empRecords[dStr];
+        return;
+      }
+
+      const normStatus = normalizePresensiStatus(rec.status);
+      const safeKet = typeof rec.keterangan === 'string' ? rec.keterangan : undefined;
+      const safeJamDatang = typeof rec.jamDatang === 'string' && rec.jamDatang.trim() ? rec.jamDatang.trim() : undefined;
+      const safeJamPulang = typeof rec.jamPulang === 'string' && rec.jamPulang.trim() ? rec.jamPulang.trim() : undefined;
 
       const dayOfWeek = getDayOfWeekFromIso(dStr);
       const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
 
       if (
         isWeekend &&
-        (overwriteExisting || rec.status === 'LIBUR') &&
+        (overwriteExisting || normStatus === 'LIBUR') &&
         !rec.hasBukti &&
-        rec.status !== 'DL_PENUH'
+        normStatus !== 'DL_PENUH'
       ) {
         empRecords[dStr] = {
           ...rec,
+          date: dStr,
           status: 'LIBUR',
           jamDatang: undefined,
           jamPulang: undefined,
@@ -614,27 +654,47 @@ export const sanitizeHolidaysInAttendanceMap = (
       }
 
       if (
-        rec.keterangan &&
-        rec.keterangan.includes('Lupa absen datang dan/atau pulang (V)') &&
+        safeKet &&
+        safeKet.includes('Lupa absen datang dan/atau pulang (V)') &&
         !rec.hasBukti
       ) {
         empRecords[dStr] = {
           ...rec,
+          status: normStatus,
+          jamDatang: safeJamDatang,
+          jamPulang: safeJamPulang,
           keterangan: ''
         };
       }
 
-      if ((rec.status === 'HADIR' || rec.status === 'TERLAMBAT') && rec.jamDatang) {
-        const evalRes = evaluateLatenessStatus(rec.jamDatang, defJamMasuk, toleransi);
+      if ((normStatus === 'HADIR' || normStatus === 'TERLAMBAT') && safeJamDatang) {
+        const evalRes = evaluateLatenessStatus(safeJamDatang, defJamMasuk, toleransi);
         empRecords[dStr] = {
           ...empRecords[dStr],
+          date: dStr,
+          jamDatang: safeJamDatang,
+          jamPulang: safeJamPulang,
+          keterangan: safeKet,
           status: evalRes.isLate ? 'TERLAMBAT' : 'HADIR',
           menitTerlambat: evalRes.isLate ? evalRes.netMinutesLate : 0
         };
-      } else if (rec.status === 'HADIR' && rec.menitTerlambat && rec.menitTerlambat > 0) {
+      } else {
         empRecords[dStr] = {
           ...empRecords[dStr],
-          menitTerlambat: 0
+          date: dStr,
+          jamDatang: safeJamDatang,
+          jamPulang: safeJamPulang,
+          keterangan: safeKet,
+          status: normStatus,
+          menitTerlambat:
+            normStatus === 'HADIR'
+              ? 0
+              : Number.isFinite(Number(rec.menitTerlambat))
+              ? Math.max(0, Number(rec.menitTerlambat))
+              : 0,
+          menitPulangAwal: Number.isFinite(Number(rec.menitPulangAwal))
+            ? Math.max(0, Number(rec.menitPulangAwal))
+            : 0
         };
       }
     });
@@ -748,6 +808,91 @@ export const purgeSeededDummyAttendanceRecords = (
 };
 
 /**
+ * Membersihkan peta presensi dari record error, tanggal invalid, tipe kolom non-string,
+ * data dummy sisa, dan ID pegawai yatim (orphan) agar halaman ringan & bebas galat.
+ */
+export const sanitizeAndCleanAttendanceMap = (
+  rawMap: unknown,
+  validEmployees?: PresensiEmployeeItem[],
+  removeSeededDummy = true
+): {
+  map: Record<string, Record<string, DailyPresensiRecord>>;
+  removedEntries: number;
+} => {
+  if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) {
+    return { map: {}, removedEntries: 0 };
+  }
+  const allowedIds =
+    Array.isArray(validEmployees) && validEmployees.length > 0
+      ? new Set(validEmployees.filter(e => e && e.id).map(e => e.id))
+      : null;
+
+  const clean: Record<string, Record<string, DailyPresensiRecord>> = {};
+  let removedEntries = 0;
+
+  Object.entries(rawMap as Record<string, unknown>).forEach(([empId, empRecs]) => {
+    if (!empId || !empRecs || typeof empRecs !== 'object' || Array.isArray(empRecs)) {
+      removedEntries++;
+      return;
+    }
+    if (allowedIds && !allowedIds.has(empId)) {
+      removedEntries += Object.keys(empRecs as Record<string, unknown>).length || 1;
+      return;
+    }
+
+    const cleanRecs: Record<string, DailyPresensiRecord> = {};
+    Object.entries(empRecs as Record<string, unknown>).forEach(([dStr, rawRec]) => {
+      if (!isValidIsoDateKey(dStr) || !rawRec || typeof rawRec !== 'object' || Array.isArray(rawRec)) {
+        removedEntries++;
+        return;
+      }
+      const r = rawRec as Record<string, unknown>;
+      const status = normalizePresensiStatus(r.status);
+      const jamDatang =
+        typeof r.jamDatang === 'string' && r.jamDatang.trim()
+          ? r.jamDatang.trim().slice(0, 10)
+          : undefined;
+      const jamPulang =
+        typeof r.jamPulang === 'string' && r.jamPulang.trim()
+          ? r.jamPulang.trim().slice(0, 10)
+          : undefined;
+      const keterangan =
+        typeof r.keterangan === 'string' && r.keterangan.trim()
+          ? r.keterangan.trim().slice(0, 200)
+          : undefined;
+
+      cleanRecs[dStr] = {
+        date: dStr,
+        status,
+        jamDatang,
+        jamPulang,
+        polaKerja: typeof r.polaKerja === 'string' ? r.polaKerja : undefined,
+        menitTerlambat: Number.isFinite(Number(r.menitTerlambat))
+          ? Math.max(0, Number(r.menitTerlambat))
+          : 0,
+        menitPulangAwal: Number.isFinite(Number(r.menitPulangAwal))
+          ? Math.max(0, Number(r.menitPulangAwal))
+          : 0,
+        hasBukti: Boolean(r.hasBukti),
+        kategoriBukti: typeof r.kategoriBukti === 'string' ? r.kategoriBukti : undefined,
+        keterangan
+      };
+    });
+
+    if (Object.keys(cleanRecs).length > 0) {
+      clean[empId] = cleanRecs;
+    }
+  });
+
+  if (removeSeededDummy) {
+    const purged = purgeSeededDummyAttendanceRecords(clean, validEmployees || []);
+    return { map: purged, removedEntries };
+  }
+
+  return { map: clean, removedEntries };
+};
+
+/**
  * Dummy auto-seeding telah dinonaktifkan: data kehadiran hanya berasal dari impor Excel BKD,
  * repositori arsip, atau input manual pengguna agar tidak ada data dummy/timpa.
  */
@@ -798,7 +943,9 @@ export const calculateEmployeeMonthlySummary = (
   year: number,
   month1To12: number
 ): EmployeeMonthlyPresensiSummary => {
-  const days = getDaysInMonth(year, month1To12);
+  const safeYear = Number.isFinite(Number(year)) && Number(year) >= 1970 && Number(year) <= 2100 ? Math.trunc(Number(year)) : 2026;
+  const safeMonth = Number.isFinite(Number(month1To12)) ? Math.min(12, Math.max(1, Math.trunc(Number(month1To12)))) : 11;
+  const days = getDaysInMonth(safeYear, safeMonth);
   const holidaySet = new Set(
     (Array.isArray(config?.holidays) ? config.holidays : [])
       .filter(h => h && typeof h.date === 'string')
@@ -821,7 +968,7 @@ export const calculateEmployeeMonthlySummary = (
   let libur = 0;
 
   for (let day = 1; day <= days; day++) {
-    const dateStr = formatDateIso(year, month1To12, day);
+    const dateStr = formatDateIso(safeYear, safeMonth, day);
     const dow = getDayOfWeekFromIso(dateStr);
     const isWeekend = dow === 0 || dow === 6;
     const isHol = holidaySet.has(dateStr);
@@ -842,7 +989,7 @@ export const calculateEmployeeMonthlySummary = (
     if (st === 'HADIR') hadirTepat++;
     else if (st === 'TERLAMBAT') {
       terlambatHari++;
-      totalMenitTerlambat += Number(rec.menitTerlambat) || 0;
+      totalMenitTerlambat += Number.isFinite(Number(rec.menitTerlambat)) ? Math.max(0, Number(rec.menitTerlambat)) : 0;
     } else if (st === 'SAKIT') sakit++;
     else if (st === 'IZIN') izin++;
     else if (st === 'CUTI') cuti++;
@@ -850,7 +997,7 @@ export const calculateEmployeeMonthlySummary = (
     else if (st === 'DL_PENUH' || st === 'DL_MASUK' || st === 'DL_PULANG') dinasLuar++;
     else if (st === 'LUPA_ABSEN') lupaAbsen++;
 
-    if (rec.menitPulangAwal && Number(rec.menitPulangAwal) > 0) {
+    if (rec.menitPulangAwal && Number.isFinite(Number(rec.menitPulangAwal)) && Number(rec.menitPulangAwal) > 0) {
       pulangAwalHari++;
       totalMenitPulangAwal += Number(rec.menitPulangAwal);
     }
@@ -922,12 +1069,12 @@ export const PRESENSI_PREDICATE_SCALE: {
 export const evaluateAttendancePredicate = (
   summary: EmployeeMonthlyPresensiSummary
 ): PresensiPredicateInfo => {
-  const isGuru = summary.employee.kategori === 'Guru';
+  const isGuru = summary?.employee?.kategori === 'Guru';
   const roleLabel = isGuru ? 'Guru' : 'Tenaga Kependidikan';
-  const pct = summary.persentaseHadir;
-  const alpa = summary.alpa;
-  const lateMins = summary.totalMenitTerlambat;
-  const lateDays = summary.terlambatHari;
+  const pct = Number.isFinite(summary?.persentaseHadir) ? summary.persentaseHadir : 0;
+  const alpa = Number.isFinite(summary?.alpa) ? summary.alpa : 0;
+  const lateMins = Number.isFinite(summary?.totalMenitTerlambat) ? summary.totalMenitTerlambat : 0;
+  const lateDays = Number.isFinite(summary?.terlambatHari) ? summary.terlambatHari : 0;
 
   if (alpa >= 3 || pct < 75) {
     return {

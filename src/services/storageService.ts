@@ -87,6 +87,7 @@ import {
   normalizePresensiStatus,
   purgeSeededDummyAttendanceRecords,
   remapAttendanceMapByEmployeeAliases,
+  sanitizeAndCleanAttendanceMap,
   sanitizeHolidaysInAttendanceMap
 } from '../utils/presensiBkd';
 import {
@@ -1173,13 +1174,19 @@ export const saveStoredPresensiConfig = (cfg: PresensiConfig): void => {
   safeLocalStorageSet(STORAGE_KEYS.PRESENSI_CONFIG, JSON.stringify(normalizedCfg));
 };
 
-export const getStoredPresensiEmployees = (): PresensiEmployeeItem[] => {
-  const guruList = getStoredGuru();
-  const tendikList = getStoredTendik();
+export const getStoredPresensiEmployees = (
+  guruOverride?: Guru[],
+  tendikOverride?: Tendik[]
+): PresensiEmployeeItem[] => {
+  const resolveGtkFallback = () =>
+    buildEmployeesFromGtkMaster(
+      Array.isArray(guruOverride) ? guruOverride : getStoredGuru(),
+      Array.isArray(tendikOverride) ? tendikOverride : getStoredTendik()
+    );
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.PRESENSI_EMPLOYEES);
     if (!raw) {
-      return buildEmployeesFromGtkMaster(guruList, tendikList);
+      return resolveGtkFallback();
     }
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
@@ -1191,9 +1198,10 @@ export const getStoredPresensiEmployees = (): PresensiEmployeeItem[] => {
         return deduped.employees;
       }
     }
-    return buildEmployeesFromGtkMaster(guruList, tendikList);
+    return resolveGtkFallback();
   } catch {
-    return buildEmployeesFromGtkMaster(guruList, tendikList);
+    safeLocalStorageSet(STORAGE_KEYS.PRESENSI_EMPLOYEES, '[]');
+    return resolveGtkFallback();
   }
 };
 
@@ -1203,43 +1211,224 @@ export const saveStoredPresensiEmployees = (list: PresensiEmployeeItem[]): void 
 };
 
 const PRESENSI_DUMMY_PURGE_FLAG = 'sip_tu_presensi_purged_dummy_v1';
+const PRESENSI_HYGIENE_VERSION_KEY = 'sip_tu_presensi_hygiene_v3';
+const PRESENSI_UPDATED_AT_KEY = 'sip_tu_presensi_updated_v1';
+
+export const getStoredPresensiUpdatedAtMs = (): number => {
+  try {
+    const raw = localStorage.getItem(PRESENSI_UPDATED_AT_KEY);
+    if (!raw) return 0;
+    const ms = Date.parse(raw);
+    return Number.isFinite(ms) ? ms : 0;
+  } catch {
+    return 0;
+  }
+};
+
+export const touchPresensiUpdatedAt = (iso?: string): void => {
+  safeLocalStorageSet(PRESENSI_UPDATED_AT_KEY, iso || new Date().toISOString());
+};
+
+/**
+ * Membersihkan otomatis data localStorage presensi yang korup, yatim (orphan),
+ * non-standar, atau membengkak agar halaman Kehadiran Guru selalu ringan & bebas galat.
+ */
+export const runPresensiStartupHygiene = (
+  force = false,
+  guruOverride?: Guru[],
+  tendikOverride?: Tendik[]
+): { repaired: boolean; removedRecords: number } => {
+  if (typeof window === 'undefined') return { repaired: false, removedRecords: 0 };
+  try {
+    if (!force && localStorage.getItem(PRESENSI_HYGIENE_VERSION_KEY) === '1') {
+      return { repaired: false, removedRecords: 0 };
+    }
+
+    let removedRecords = 0;
+
+    // 1. Validate & clean PRESENSI_CONFIG
+    try {
+      const rawCfg = localStorage.getItem(STORAGE_KEYS.PRESENSI_CONFIG);
+      if (rawCfg) {
+        const parsedCfg = JSON.parse(rawCfg);
+        if (!parsedCfg || typeof parsedCfg !== 'object' || Array.isArray(parsedCfg)) {
+          localStorage.removeItem(STORAGE_KEYS.PRESENSI_CONFIG);
+          removedRecords++;
+        }
+      }
+    } catch {
+      localStorage.removeItem(STORAGE_KEYS.PRESENSI_CONFIG);
+      removedRecords++;
+    }
+
+    // 2. Validate & deduplicate PRESENSI_EMPLOYEES
+    let activeEmployees: PresensiEmployeeItem[] = [];
+    try {
+      const rawEmp = localStorage.getItem(STORAGE_KEYS.PRESENSI_EMPLOYEES);
+      if (rawEmp) {
+        const parsedEmp = JSON.parse(rawEmp);
+        if (!Array.isArray(parsedEmp)) {
+          localStorage.removeItem(STORAGE_KEYS.PRESENSI_EMPLOYEES);
+          removedRecords++;
+        } else {
+          const deduped = deduplicatePresensiEmployees(parsedEmp);
+          activeEmployees = deduped.employees;
+          if (deduped.removedCount > 0 || deduped.employees.length !== parsedEmp.length) {
+            safeLocalStorageSet(STORAGE_KEYS.PRESENSI_EMPLOYEES, JSON.stringify(deduped.employees));
+            removedRecords += deduped.removedCount + Math.max(0, parsedEmp.length - deduped.employees.length);
+          }
+        }
+      }
+    } catch {
+      localStorage.removeItem(STORAGE_KEYS.PRESENSI_EMPLOYEES);
+      removedRecords++;
+    }
+    if (activeEmployees.length === 0) {
+      activeEmployees = getStoredPresensiEmployees(guruOverride, tendikOverride);
+    }
+
+    // 3. Validate, sanitize & purge PRESENSI_MAP (drop corrupt dates, bad fields, dummy blocks, orphan IDs)
+    try {
+      const rawMapStr = localStorage.getItem(STORAGE_KEYS.PRESENSI_MAP);
+      if (rawMapStr) {
+        const parsedMap = JSON.parse(rawMapStr);
+        const cleaned = sanitizeAndCleanAttendanceMap(parsedMap, activeEmployees, true);
+        removedRecords += cleaned.removedEntries;
+        const json = JSON.stringify(cleaned.map);
+        if (json.length > 900000) {
+          const recent = trimPresensiMapToRecentMonths(cleaned.map, 2);
+          safeLocalStorageSet(STORAGE_KEYS.PRESENSI_MAP, JSON.stringify(recent));
+        } else {
+          safeLocalStorageSet(STORAGE_KEYS.PRESENSI_MAP, json);
+        }
+        safeLocalStorageSet(PRESENSI_DUMMY_PURGE_FLAG, '1');
+      }
+    } catch {
+      localStorage.removeItem(STORAGE_KEYS.PRESENSI_MAP);
+      removedRecords++;
+    }
+
+    // 4. Validate PRESENSI_BUKTI
+    try {
+      const rawBukti = localStorage.getItem(STORAGE_KEYS.PRESENSI_BUKTI);
+      if (rawBukti) {
+        const parsedBukti = JSON.parse(rawBukti);
+        if (!Array.isArray(parsedBukti)) {
+          localStorage.removeItem(STORAGE_KEYS.PRESENSI_BUKTI);
+          removedRecords++;
+        } else {
+          const validBukti = parsedBukti.filter(
+            (x): x is PresensiBuktiIzinItem => Boolean(x && typeof x === 'object' && x.id && x.nama)
+          );
+          if (validBukti.length !== parsedBukti.length) {
+            safeLocalStorageSet(STORAGE_KEYS.PRESENSI_BUKTI, JSON.stringify(validBukti));
+            removedRecords += parsedBukti.length - validBukti.length;
+          }
+        }
+      }
+    } catch {
+      localStorage.removeItem(STORAGE_KEYS.PRESENSI_BUKTI);
+      removedRecords++;
+    }
+
+    // 5. Compact bloated PRESENSI_MONTHLY_REPO metadata in localStorage
+    try {
+      const rawRepo = localStorage.getItem(STORAGE_KEYS.PRESENSI_MONTHLY_REPO);
+      if (rawRepo) {
+        const parsedRepo = JSON.parse(rawRepo);
+        if (!Array.isArray(parsedRepo)) {
+          localStorage.removeItem(STORAGE_KEYS.PRESENSI_MONTHLY_REPO);
+          removedRecords++;
+        } else {
+          const validRepo = parsedRepo
+            .filter(
+              (x): x is PresensiMonthlyRepoItem =>
+                Boolean(
+                  x &&
+                    typeof x === 'object' &&
+                    x.id &&
+                    Number.isFinite(Number(x.year)) &&
+                    Number.isFinite(Number(x.month)) &&
+                    Number(x.month) >= 1 &&
+                    Number(x.month) <= 12
+                )
+            )
+            .map(item => ({
+              ...item,
+              employees: [],
+              monthAttendanceMap: {}
+            }));
+          safeLocalStorageSet(STORAGE_KEYS.PRESENSI_MONTHLY_REPO, JSON.stringify(validRepo));
+        }
+      }
+    } catch {
+      localStorage.removeItem(STORAGE_KEYS.PRESENSI_MONTHLY_REPO);
+      removedRecords++;
+    }
+
+    // 6. Validate typography cache
+    try {
+      const rawTypo = localStorage.getItem('sman9_presensi_typo_v1');
+      if (rawTypo) {
+        const p = JSON.parse(rawTypo);
+        if (!p || typeof p !== 'object' || Array.isArray(p)) {
+          localStorage.removeItem('sman9_presensi_typo_v1');
+          removedRecords++;
+        }
+      }
+    } catch {
+      localStorage.removeItem('sman9_presensi_typo_v1');
+      removedRecords++;
+    }
+
+    safeLocalStorageSet(PRESENSI_HYGIENE_VERSION_KEY, '1');
+    return { repaired: true, removedRecords };
+  } catch {
+    return { repaired: false, removedRecords: 0 };
+  }
+};
+
+export const clearAllCorruptOrCachedPresensiData = (): void => {
+  try {
+    localStorage.removeItem(STORAGE_KEYS.PRESENSI_MAP);
+    localStorage.removeItem(STORAGE_KEYS.PRESENSI_CONFIG);
+    localStorage.removeItem(STORAGE_KEYS.PRESENSI_EMPLOYEES);
+    localStorage.removeItem(STORAGE_KEYS.PRESENSI_BUKTI);
+    localStorage.removeItem(STORAGE_KEYS.PRESENSI_MONTHLY_REPO);
+    localStorage.removeItem('sman9_presensi_typo_v1');
+    localStorage.removeItem(PRESENSI_HYGIENE_VERSION_KEY);
+    touchPresensiUpdatedAt();
+  } catch {
+    // ignore
+  }
+};
 
 const sanitizeAttendanceMapStructure = (
   rawMap: Record<string, Record<string, DailyPresensiRecord>>
 ): Record<string, Record<string, DailyPresensiRecord>> => {
-  const clean: Record<string, Record<string, DailyPresensiRecord>> = {};
-  Object.entries(rawMap || {}).forEach(([empId, empRecs]) => {
-    if (!empId || !empRecs || typeof empRecs !== 'object' || Array.isArray(empRecs)) return;
-    const cleanRecs: Record<string, DailyPresensiRecord> = {};
-    Object.entries(empRecs).forEach(([dStr, rec]) => {
-      if (!dStr || !rec || typeof rec !== 'object' || Array.isArray(rec)) return;
-      cleanRecs[dStr] = {
-        ...rec,
-        date: typeof rec.date === 'string' && rec.date ? rec.date : dStr,
-        status: normalizePresensiStatus(rec.status)
-      };
-    });
-    if (Object.keys(cleanRecs).length > 0) {
-      clean[empId] = cleanRecs;
-    }
-  });
-  return clean;
+  return sanitizeAndCleanAttendanceMap(rawMap, undefined, false).map;
 };
 
 export const getStoredPresensiMap = (
   _year = 2026,
-  _month = 11
+  _month = 11,
+  configOverride?: PresensiConfig,
+  employeesOverride?: PresensiEmployeeItem[]
 ): Record<string, Record<string, DailyPresensiRecord>> => {
-  const cfg = getStoredPresensiConfig();
-  let rawEmployees: PresensiEmployeeItem[] = [];
-  try {
-    const rawEmpStr = localStorage.getItem(STORAGE_KEYS.PRESENSI_EMPLOYEES);
-    if (rawEmpStr) {
-      const parsedEmp = JSON.parse(rawEmpStr);
-      if (Array.isArray(parsedEmp)) rawEmployees = parsedEmp;
+  const cfg = configOverride || getStoredPresensiConfig();
+  let rawEmployees: PresensiEmployeeItem[] = Array.isArray(employeesOverride)
+    ? employeesOverride
+    : [];
+  if (rawEmployees.length === 0) {
+    try {
+      const rawEmpStr = localStorage.getItem(STORAGE_KEYS.PRESENSI_EMPLOYEES);
+      if (rawEmpStr) {
+        const parsedEmp = JSON.parse(rawEmpStr);
+        if (Array.isArray(parsedEmp)) rawEmployees = parsedEmp;
+      }
+    } catch {
+      rawEmployees = [];
     }
-  } catch {
-    rawEmployees = [];
   }
   const dedupedInfo = deduplicatePresensiEmployees(
     rawEmployees.length > 0 ? rawEmployees : getStoredPresensiEmployees()
@@ -1273,6 +1462,7 @@ export const getStoredPresensiMap = (
 
     return sanitizeHolidaysInAttendanceMap(parsed, cfg.holidays || [], employees, cfg, false);
   } catch {
+    localStorage.removeItem(STORAGE_KEYS.PRESENSI_MAP);
     return {};
   }
 };
@@ -1303,9 +1493,10 @@ const trimPresensiMapToRecentMonths = (
 export const saveStoredPresensiMap = (
   map: Record<string, Record<string, DailyPresensiRecord>>
 ): void => {
+  touchPresensiUpdatedAt();
   try {
     const json = JSON.stringify(map);
-    if (json.length <= 1500000) {
+    if (json.length <= 900000) {
       localStorage.setItem(STORAGE_KEYS.PRESENSI_MAP, json);
       return;
     }
@@ -1330,6 +1521,7 @@ export const getStoredPresensiBukti = (): PresensiBuktiIzinItem[] => {
       ? parsed.filter((x): x is PresensiBuktiIzinItem => Boolean(x && typeof x === 'object' && x.id))
       : [];
   } catch {
+    localStorage.removeItem(STORAGE_KEYS.PRESENSI_BUKTI);
     return [];
   }
 };
@@ -1345,7 +1537,18 @@ export const getStoredPresensiMonthlyRepo = (): PresensiMonthlyRepoItem[] => {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     return parsed
-      .filter((x): x is PresensiMonthlyRepoItem => Boolean(x && typeof x === 'object' && x.id))
+      .filter(
+        (x): x is PresensiMonthlyRepoItem =>
+          Boolean(
+            x &&
+              typeof x === 'object' &&
+              x.id &&
+              Number.isFinite(Number(x.year)) &&
+              Number.isFinite(Number(x.month)) &&
+              Number(x.month) >= 1 &&
+              Number(x.month) <= 12
+          )
+      )
       .map(item => ({
         ...item,
         employees: Array.isArray(item.employees) ? item.employees : [],
@@ -1357,29 +1560,22 @@ export const getStoredPresensiMonthlyRepo = (): PresensiMonthlyRepoItem[] => {
             : {}
       }));
   } catch {
+    localStorage.removeItem(STORAGE_KEYS.PRESENSI_MONTHLY_REPO);
     return [];
   }
 };
 
 export const saveStoredPresensiMonthlyRepo = (list: PresensiMonthlyRepoItem[]): void => {
   try {
-    const compactMetaOnly = list.map(item => ({
+    const compactMetaOnly = list.slice(0, 48).map(item => ({
       ...item,
       employees: [],
       monthAttendanceMap: {}
     }));
-    // Keep full payload in localStorage only when tiny; IndexedDB holds full snapshots for all months
-    if (list.length <= 1) {
-      const json = JSON.stringify(list);
-      if (json.length <= 450000) {
-        localStorage.setItem(STORAGE_KEYS.PRESENSI_MONTHLY_REPO, json);
-        return;
-      }
-    }
     localStorage.setItem(STORAGE_KEYS.PRESENSI_MONTHLY_REPO, JSON.stringify(compactMetaOnly));
   } catch {
     try {
-      const minimal = list.slice(0, 24).map(item => ({
+      const minimal = list.slice(0, 12).map(item => ({
         ...item,
         employees: [],
         monthAttendanceMap: {}

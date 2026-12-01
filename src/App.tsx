@@ -57,8 +57,13 @@ import {
   getStoredStrukturOrganisasi,
   saveStoredStrukturOrganisasi,
   hydrateStoredStrukturOrganisasiAsync,
-  hydrateStoredGtkAsync
+  hydrateStoredGtkAsync,
+  clearAllCorruptOrCachedPresensiData
 } from './services/storageService';
+import {
+  clearPresensiActiveIdbState,
+  cleanupLegacyAndCorruptPresensiIdb
+} from './services/presensiRepoStorage';
 
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
@@ -797,11 +802,9 @@ export default function App() {
               key={currentTab}
               onBackToDashboard={() => setCurrentTab('dashboard')}
               onResetPresensiCache={() => {
-                try {
-                  localStorage.removeItem('sip_tu_presensi_config_v1');
-                  localStorage.removeItem('sip_tu_presensi_map_v1');
-                  localStorage.removeItem('sip_tu_presensi_employees_v1');
-                } catch {}
+                clearAllCorruptOrCachedPresensiData();
+                void clearPresensiActiveIdbState();
+                void cleanupLegacyAndCorruptPresensiIdb();
               }}
             >
             {/* View 1: Dashboard Overview */}

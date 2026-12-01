@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DailyPresensiRecord,
   EmployeeMonthlyPresensiSummary,
@@ -19,10 +19,13 @@ import {
   getStoredPresensiConfig,
   getStoredPresensiEmployees,
   getStoredPresensiMap,
+  getStoredPresensiUpdatedAtMs,
+  runPresensiStartupHygiene,
   saveStoredPresensiBukti,
   saveStoredPresensiConfig,
   saveStoredPresensiEmployees,
-  saveStoredPresensiMap
+  saveStoredPresensiMap,
+  touchPresensiUpdatedAt
 } from '../services/storageService';
 import {
   calculateEmployeeMonthlySummary,
@@ -36,6 +39,7 @@ import {
   formatDateIso,
   getDayOfWeekFromIso,
   getDaysInMonth,
+  isValidIsoDateKey,
   NAMA_BULAN_ID,
   NAMA_HARI_SINGKAT,
   normalizePresensiAtasanJabatan,
@@ -43,6 +47,7 @@ import {
   recalculateAttendanceMapWithConfig,
   remapAttendanceMapByEmployeeAliases,
   resolvePresensiStatusMeta,
+  sanitizeAndCleanAttendanceMap,
   sanitizeHolidaysInAttendanceMap,
   STATUS_PRESENSI_META,
   syncEmployeesFromGtkDatabase
@@ -64,6 +69,8 @@ import {
 } from '../utils/printTypography';
 import {
   buildPresensiMonthlyRepoItem,
+  cleanupLegacyAndCorruptPresensiIdb,
+  clearPresensiActiveIdbState,
   deletePresensiMonthlyRepoItem,
   downloadPresensiMonthlyRepoRawExcel,
   loadPresensiActiveStateFromIdb,
@@ -146,6 +153,153 @@ const formatRupiah = (n: number): string =>
     maximumFractionDigits: 0
   }).format(Math.round(n || 0));
 
+interface DayColumnMeta {
+  day: number;
+  dateStr: string;
+  dow: number;
+  dayName: string;
+  isWeekend: boolean;
+  holiday?: PresensiHolidayItem;
+}
+
+interface PresensiMatrixRowProps {
+  idx: number;
+  sum: EmployeeMonthlyPresensiSummary;
+  empRecs: Record<string, DailyPresensiRecord>;
+  dayColumns: DayColumnMeta[];
+  onOpenCellEdit: (emp: PresensiEmployeeItem, dateStr: string) => void;
+  onOpenIndividual: (empId: string) => void;
+  onEditEmp: (emp: PresensiEmployeeItem) => void;
+}
+
+const PresensiMatrixRow = React.memo<PresensiMatrixRowProps>(
+  ({ idx, sum, empRecs, dayColumns, onOpenCellEdit, onOpenIndividual, onEditEmp }) => {
+    const emp = sum.employee;
+    const pred = evaluateAttendancePredicate(sum);
+    return (
+      <tr className="hover:bg-slate-50/90 group">
+        <td className="sticky left-0 z-10 bg-white group-hover:bg-slate-50 border border-slate-200 px-2 py-1.5 text-center font-mono font-bold text-slate-600 tabular-nums">
+          {idx + 1}
+        </td>
+        <td className="sticky left-9 z-10 bg-white group-hover:bg-slate-50 border border-slate-200 px-2.5 py-1.5">
+          <div className="font-bold text-slate-900 leading-tight truncate max-w-[215px]">
+            {emp.nama}
+          </div>
+          <div className="text-[10px] font-mono text-slate-500 tabular-nums truncate max-w-[215px]">
+            NIP. {emp.nip}
+          </div>
+          <div className="text-[10px] text-slate-600 truncate max-w-[215px]">
+            {emp.jabatan}
+          </div>
+        </td>
+        <td className="border border-slate-200 px-2 py-1.5 text-center">
+          <div className="font-semibold text-[10px] text-slate-800">
+            {emp.kategori === 'Guru' ? 'Guru' : 'Karyawan/TU'}
+          </div>
+          <div className="text-[9.5px] font-bold text-emerald-700">
+            {emp.statusKepegawaian}
+          </div>
+        </td>
+
+        {dayColumns.map(col => {
+          const rec = empRecs[col.dateStr];
+          const isUnrecordedWeekday = !rec && !col.isWeekend && !col.holiday;
+          const status: PresensiStatusType =
+            rec?.status || (col.isWeekend || col.holiday ? 'LIBUR' : 'HADIR');
+          const meta = resolvePresensiStatusMeta(status);
+          return (
+            <td
+              key={`${emp.id}-${col.dateStr}`}
+              onClick={() => onOpenCellEdit(emp, col.dateStr)}
+              title={
+                isUnrecordedWeekday
+                  ? 'Belum ada data absensi (Klik untuk isi atau impor Excel)'
+                  : rec?.keterangan
+                  ? `${meta.label} — ${rec.keterangan}`
+                  : `${meta.label}${rec?.jamDatang ? ` (${rec.jamDatang}–${rec.jamPulang || '-'})` : ''}`
+              }
+              className={`border border-slate-200 px-0.5 py-1 text-center cursor-pointer hover:ring-2 hover:ring-emerald-500 hover:z-10 ${
+                isUnrecordedWeekday
+                  ? 'bg-slate-50/70 text-slate-400'
+                  : `${meta.cellBg} ${meta.cellText}`
+              }`}
+            >
+              <div className="font-extrabold text-[10.5px] leading-none">
+                {isUnrecordedWeekday ? '—' : meta.code}
+              </div>
+              {rec?.jamDatang && status !== 'LIBUR' && (
+                <div className="text-[8.5px] font-mono tabular-nums opacity-85 mt-0.5 leading-none">
+                  {rec.jamDatang}
+                </div>
+              )}
+              {rec?.menitTerlambat && rec.menitTerlambat > 0 ? (
+                <div className="text-[8px] font-bold text-amber-700 leading-none mt-0.5">
+                  +{rec.menitTerlambat}m
+                </div>
+              ) : null}
+            </td>
+          );
+        })}
+
+        <td className="border border-slate-200 px-1.5 py-1 text-center font-bold text-emerald-700 tabular-nums">
+          {sum.hadirTepat}
+        </td>
+        <td className="border border-slate-200 px-1.5 py-1 text-center font-bold text-amber-700 tabular-nums">
+          {sum.terlambatHari}
+        </td>
+        <td className="border border-slate-200 px-1.5 py-1 text-center font-mono font-semibold text-amber-800 tabular-nums">
+          {sum.totalMenitTerlambat}
+        </td>
+        <td className="border border-slate-200 px-1.5 py-1 text-center font-semibold text-sky-700 tabular-nums">
+          {sum.sakit + sum.izin + sum.cuti}
+        </td>
+        <td className="border border-slate-200 px-1.5 py-1 text-center font-bold text-rose-700 tabular-nums">
+          {sum.alpa}
+        </td>
+        <td className="border border-slate-200 px-1.5 py-1 text-center font-semibold text-teal-700 tabular-nums">
+          {sum.dinasLuar}
+        </td>
+        <td className="border border-slate-200 px-1.5 py-1 text-center font-extrabold text-slate-900 tabular-nums">
+          {sum.persentaseHadir}%
+        </td>
+        <td
+          className="border border-slate-200 px-1.5 py-1 text-center cursor-pointer"
+          title={pred.title}
+          onClick={() => onOpenIndividual(emp.id)}
+        >
+          <div
+            className="text-[10px] font-bold leading-tight whitespace-nowrap"
+            style={{ color: pred.colorHex }}
+          >
+            {pred.label}
+          </div>
+          <div className="text-[9px] font-mono text-slate-500 tabular-nums">
+            Nilai {pred.grade}
+          </div>
+        </td>
+        <td className="sticky right-0 z-10 bg-white group-hover:bg-slate-50 border border-slate-200 px-1.5 py-1 text-center">
+          <div className="flex items-center justify-center gap-1">
+            <button
+              onClick={() => onOpenIndividual(emp.id)}
+              className="p-1 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 cursor-pointer"
+              title="Buka Studio Laporan Kehadiran Per Guru"
+            >
+              <IdCard className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => onEditEmp(emp)}
+              className="p-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+              title="Edit Data Pegawai & TPP"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </td>
+      </tr>
+    );
+  }
+);
+
 export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
   profile,
   currentUser,
@@ -157,16 +311,21 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
   const [selectedMonth, setSelectedMonth] = useState<number>(11);
   const [selectedYear, setSelectedYear] = useState<number>(2026);
 
-  const [config, setConfig] = useState<PresensiConfig>(() => getStoredPresensiConfig());
-  const [employees, setEmployees] = useState<PresensiEmployeeItem[]>(() =>
-    getStoredPresensiEmployees()
-  );
+  const [initialBoot] = useState(() => {
+    runPresensiStartupHygiene(false, guruList, tendikList);
+    const cfg = getStoredPresensiConfig();
+    const emps = getStoredPresensiEmployees(guruList, tendikList);
+    const map = getStoredPresensiMap(2026, 11, cfg, emps);
+    const bukti = getStoredPresensiBukti();
+    return { cfg, emps, map, bukti };
+  });
+
+  const [config, setConfig] = useState<PresensiConfig>(initialBoot.cfg);
+  const [employees, setEmployees] = useState<PresensiEmployeeItem[]>(initialBoot.emps);
   const [attendanceMap, setAttendanceMap] = useState<
     Record<string, Record<string, DailyPresensiRecord>>
-  >(() => getStoredPresensiMap(2026, 11));
-  const [buktiList, setBuktiList] = useState<PresensiBuktiIzinItem[]>(() =>
-    getStoredPresensiBukti()
-  );
+  >(initialBoot.map);
+  const [buktiList, setBuktiList] = useState<PresensiBuktiIzinItem[]>(initialBoot.bukti);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [filterKategori, setFilterKategori] = useState<'ALL' | 'Guru' | 'Karyawan / Tendik'>(
@@ -274,11 +433,16 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
 
   const [isRepoModalOpen, setIsRepoModalOpen] = useState(false);
   const [monthlyRepo, setMonthlyRepo] = useState<PresensiMonthlyRepoItem[]>([]);
+  const [isChartReady, setIsChartReady] = useState(false);
+  const [visibleRowCount, setVisibleRowCount] = useState(25);
+  const [isCleaningCache, setIsCleaningCache] = useState(false);
   const isInitialMountRef = useRef(true);
 
   const [isPrintReportOpen, setIsPrintReportOpen] = useState(false);
   const [isIndividualModalOpen, setIsIndividualModalOpen] = useState(false);
-  const [individualEmpId, setIndividualEmpId] = useState<string>(employees[0]?.id || '');
+  const [individualEmpId, setIndividualEmpId] = useState<string>(
+    initialBoot.emps[0]?.id || ''
+  );
 
   const [printMode, setPrintMode] = useState<PrintTargetMode>('matrix');
   const [paperSize, setPaperSize] = useState<PrintPaperSize>('F4');
@@ -298,12 +462,26 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
     }, 4200);
   };
 
+  // Defer Recharts SVG mounting by 1 frame so initial menu click feels instant
+  useEffect(() => {
+    if (!isDashboardOpen) {
+      setIsChartReady(false);
+      return;
+    }
+    const rafId = window.requestAnimationFrame(() => {
+      setIsChartReady(true);
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [isDashboardOpen]);
+
   // Persist changes (debounced for heavy employee/attendance maps + mirrored to IndexedDB)
   useEffect(() => {
+    if (isInitialMountRef.current) return;
     saveStoredPresensiConfig(config);
   }, [config]);
 
   useEffect(() => {
+    if (isInitialMountRef.current) return;
     saveStoredPresensiBukti(buktiList);
   }, [buktiList]);
 
@@ -322,39 +500,51 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
 
   useEffect(() => {
     let active = true;
-    Promise.all([loadPresensiMonthlyRepo(), loadPresensiActiveStateFromIdb()])
+    const countMapDates = (
+      map: Record<string, Record<string, DailyPresensiRecord>>
+    ): number => {
+      let total = 0;
+      Object.values(map || {}).forEach(recs => {
+        if (recs && typeof recs === 'object') {
+          total += Object.keys(recs).length;
+        }
+      });
+      return total;
+    };
+
+    const localDateCount = countMapDates(initialBoot.map);
+    const localEmpCount = initialBoot.emps.length;
+    const localUpdatedMs = getStoredPresensiUpdatedAtMs();
+
+    void cleanupLegacyAndCorruptPresensiIdb()
+      .then(() => Promise.all([loadPresensiMonthlyRepo(), loadPresensiActiveStateFromIdb()]))
       .then(([repoList, idbActive]) => {
         if (!active) return;
         setMonthlyRepo(Array.isArray(repoList) ? repoList : []);
 
         if (idbActive && Array.isArray(idbActive.employees)) {
-          const countMapDates = (
-            map: Record<string, Record<string, DailyPresensiRecord>>
-          ): number => {
-            let total = 0;
-            Object.values(map || {}).forEach(recs => {
-              if (recs && typeof recs === 'object') {
-                total += Object.keys(recs).length;
-              }
-            });
-            return total;
-          };
-
           const idbDateCount = countMapDates(idbActive.attendanceMap);
-          const localDateCount = countMapDates(attendanceMap);
+          const idbUpdatedMs = idbActive.updatedAt ? Date.parse(idbActive.updatedAt) : 0;
+          const validIdbUpdatedMs = Number.isFinite(idbUpdatedMs) ? idbUpdatedMs : 0;
 
-          if (
-            idbDateCount > localDateCount ||
-            (idbActive.employees.length > 0 && employees.length === 0)
-          ) {
+          const shouldRestoreFromIdb =
+            (localDateCount === 0 && idbDateCount > 0 && localUpdatedMs === 0) ||
+            (idbActive.employees.length > 0 && localEmpCount === 0 && localUpdatedMs === 0) ||
+            (validIdbUpdatedMs > localUpdatedMs && idbDateCount > 0);
+
+          if (shouldRestoreFromIdb) {
             const dedupedIdb = deduplicatePresensiEmployees(idbActive.employees, true);
             const remappedIdb = remapAttendanceMapByEmployeeAliases(
               idbActive.attendanceMap || {},
               dedupedIdb.idAliasMap
             );
+            const cleanedIdb = sanitizeAndCleanAttendanceMap(
+              remappedIdb,
+              dedupedIdb.employees,
+              true
+            );
             setEmployees(dedupedIdb.employees);
-            setAttendanceMap(remappedIdb);
-            return;
+            setAttendanceMap(cleanedIdb.map);
           }
         }
       })
@@ -364,22 +554,6 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
     return () => {
       active = false;
     };
-  }, []);
-
-  // Pastikan daftar pegawai bebas duplikat saat mount tanpa menghasilkan data absensi dummy
-  useEffect(() => {
-    setEmployees(prev => {
-      const deduped = deduplicatePresensiEmployees(prev);
-      if (deduped.removedCount > 0) {
-        if (Object.keys(deduped.idAliasMap).length > 0) {
-          setAttendanceMap(curr =>
-            remapAttendanceMapByEmployeeAliases(curr, deduped.idAliasMap)
-          );
-        }
-        return deduped.employees;
-      }
-      return prev;
-    });
   }, []);
 
   const handleSyncFromGtkMaster = () => {
@@ -491,6 +665,24 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
     [filteredEmployees, attendanceMap, config, selectedYear, selectedMonth]
   );
 
+  // Progressive chunked row rendering keeps initial paint < 16ms even with 100+ GTK
+  useEffect(() => {
+    setVisibleRowCount(25);
+  }, [selectedMonth, selectedYear, searchQuery, filterKategori, filterStatusPegawai]);
+
+  useEffect(() => {
+    if (visibleRowCount >= summaries.length) return;
+    const rafId = window.requestAnimationFrame(() => {
+      setVisibleRowCount(prev => Math.min(summaries.length, prev + 40));
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [visibleRowCount, summaries.length]);
+
+  const visibleSummaries = useMemo(
+    () => summaries.slice(0, visibleRowCount),
+    [summaries, visibleRowCount]
+  );
+
   const aggregateStats = useMemo(() => {
     const total = summaries.length;
     if (total === 0) {
@@ -530,8 +722,11 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
   }, [summaries]);
 
   // Cell click handler
-  const handleOpenCellEdit = (emp: PresensiEmployeeItem, dateStr: string) => {
-    const rec = attendanceMap[emp.id]?.[dateStr];
+  const attendanceMapRef = useRef(attendanceMap);
+  attendanceMapRef.current = attendanceMap;
+
+  const handleOpenCellEdit = useCallback((emp: PresensiEmployeeItem, dateStr: string) => {
+    const rec = attendanceMapRef.current[emp.id]?.[dateStr];
     setCellEditModal({
       isOpen: true,
       employee: emp,
@@ -542,7 +737,17 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
       keterangan: rec?.keterangan || '',
       applyToAll: false
     });
-  };
+  }, []);
+
+  const handleOpenIndividualForEmp = useCallback((empId: string) => {
+    setIndividualEmpId(empId);
+    setIsIndividualModalOpen(true);
+  }, []);
+
+  const handleOpenEditEmp = useCallback((emp: PresensiEmployeeItem) => {
+    setEditingEmp({ ...emp });
+    setIsEmployeeModalOpen(true);
+  }, []);
 
   const handleSaveCellEdit = () => {
     if (!cellEditModal.employee || !cellEditModal.dateStr) return;
@@ -743,7 +948,7 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
       Object.entries(attendanceMap).forEach(([empId, recs]) => {
         const kept: Record<string, DailyPresensiRecord> = {};
         Object.entries(recs || {}).forEach(([dStr, rec]) => {
-          if (!dStr.startsWith(prefix)) kept[dStr] = rec;
+          if (isValidIsoDateKey(dStr) && !dStr.startsWith(prefix)) kept[dStr] = rec;
         });
         if (Object.keys(kept).length > 0) nextMap[empId] = kept;
       });
@@ -754,6 +959,7 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
       }
       saveStoredPresensiEmployees(nextEmployees);
       saveStoredPresensiMap(nextMap);
+      touchPresensiUpdatedAt();
       void savePresensiActiveStateToIdb(nextEmployees, nextMap);
 
       appendAuditLog(
@@ -773,7 +979,12 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
     }
     saveStoredPresensiEmployees(nextEmployees);
     saveStoredPresensiMap({});
-    void savePresensiActiveStateToIdb(nextEmployees, {});
+    touchPresensiUpdatedAt();
+    if (clearEmployeeOption === 'empty') {
+      void clearPresensiActiveIdbState();
+    } else {
+      void savePresensiActiveStateToIdb(nextEmployees, {});
+    }
 
     appendAuditLog(
       'HAPUS_SEMUA_ABSENSI',
@@ -785,6 +996,36 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
         ? 'Seluruh data absensi dan daftar pegawai berhasil dikosongkan. Siap impor Excel BKD.'
         : 'Seluruh data absensi guru & tendik berhasil dihapus bersih.'
     );
+  };
+
+  const handleRepairAndLightenPresensiCache = async () => {
+    setIsCleaningCache(true);
+    try {
+      const lsRes = runPresensiStartupHygiene(true, guruList, tendikList);
+      const idbRemoved = await cleanupLegacyAndCorruptPresensiIdb();
+      const freshConfig = getStoredPresensiConfig();
+      const freshEmployees = getStoredPresensiEmployees(guruList, tendikList);
+      const freshMap = getStoredPresensiMap(selectedYear, selectedMonth, freshConfig, freshEmployees);
+      const freshBukti = getStoredPresensiBukti();
+      const freshRepo = await loadPresensiMonthlyRepo();
+
+      setConfig(freshConfig);
+      setEmployees(freshEmployees);
+      setAttendanceMap(freshMap);
+      setBuktiList(freshBukti);
+      setMonthlyRepo(freshRepo);
+      touchPresensiUpdatedAt();
+      setIsClearDataOpen(false);
+
+      const totalPurged = (lsRes.removedRecords || 0) + (idbRemoved || 0);
+      notify(
+        totalPurged > 0
+          ? `Pembersihan selesai: ${totalPurged} entri galat/dummy/cache berat dihapus. Halaman kini ringan & bersih.`
+          : 'Pemeriksaan selesai: data presensi sudah bersih, bebas galat, dan ringan.'
+      );
+    } finally {
+      setIsCleaningCache(false);
+    }
   };
 
   const handleSaveConfig = () => {
@@ -1321,17 +1562,19 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
 
   const resolvedTtdUrl = resolveDirectImageUrl(fallbackTtdKsUrl);
   const resolvedStempelUrl = resolveDirectImageUrl(fallbackStempelUrl);
-  const selectedIndividualEmp =
-    employees.find(e => e.id === individualEmpId) || filteredEmployees[0] || employees[0];
-  const selectedIndividualSummary = selectedIndividualEmp
-    ? calculateEmployeeMonthlySummary(
-        selectedIndividualEmp,
-        attendanceMap[selectedIndividualEmp.id],
-        config,
-        selectedYear,
-        selectedMonth
-      )
-    : null;
+  const selectedIndividualEmp = isIndividualModalOpen
+    ? employees.find(e => e.id === individualEmpId) || filteredEmployees[0] || employees[0]
+    : undefined;
+  const selectedIndividualSummary =
+    isIndividualModalOpen && selectedIndividualEmp
+      ? calculateEmployeeMonthlySummary(
+          selectedIndividualEmp,
+          attendanceMap[selectedIndividualEmp.id],
+          config,
+          selectedYear,
+          selectedMonth
+        )
+      : null;
 
   const bulanLabel = NAMA_BULAN_ID[selectedMonth - 1] || String(selectedMonth);
   const printPageCss =
@@ -1550,6 +1793,16 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
           >
             <Trash2 className="w-3.5 h-3.5 text-rose-100" />
             <span>Hapus Data Absensi</span>
+          </button>
+
+          <button
+            onClick={() => void handleRepairAndLightenPresensiCache()}
+            disabled={isCleaningCache}
+            className="px-3 py-1.5 text-xs font-semibold bg-amber-600/90 hover:bg-amber-500 text-white border border-amber-400/70 rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+            title="Bersihkan data korup penyebab error dan ringankan cache halaman Kehadiran Guru"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-100" />
+            <span>{isCleaningCache ? 'Membersihkan...' : 'Bersihkan Galat & Cache'}</span>
           </button>
 
           <button
@@ -1820,17 +2073,23 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
         </div>
       )}
 
-      {/* Visualisasi Tren Kehadiran Guru & Karyawan Per Bulan (Recharts) */}
+      {/* Visualisasi Tren Kehadiran Guru & Karyawan Per Bulan (Recharts - deferred 1 frame) */}
       {isDashboardOpen && (
         <ChartSafeBoundary>
-          <PresensiMonthlyTrendChart
-            employees={employees}
-            attendanceMap={attendanceMap}
-            config={config}
-            selectedYear={selectedYear}
-            selectedMonth={selectedMonth}
-            onSelectMonth={m => void handleSelectPeriod(selectedYear, m)}
-          />
+          {isChartReady ? (
+            <PresensiMonthlyTrendChart
+              employees={employees}
+              attendanceMap={attendanceMap}
+              config={config}
+              selectedYear={selectedYear}
+              selectedMonth={selectedMonth}
+              onSelectMonth={m => void handleSelectPeriod(selectedYear, m)}
+            />
+          ) : (
+            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs h-[360px] flex items-center justify-center text-xs text-slate-400 print:hidden">
+              Memuat grafik tren kehadiran bulanan...
+            </div>
+          )}
         </ChartSafeBoundary>
       )}
 
@@ -1965,138 +2224,30 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                   </td>
                 </tr>
               ) : (
-                summaries.map((sum, idx) => {
-                  const emp = sum.employee;
-                  const empRecs = attendanceMap[emp.id] || {};
-                  const pred = evaluateAttendancePredicate(sum);
-                  return (
-                    <tr key={emp.id} className="hover:bg-slate-50/90 group">
-                      <td className="sticky left-0 z-10 bg-white group-hover:bg-slate-50 border border-slate-200 px-2 py-1.5 text-center font-mono font-bold text-slate-600 tabular-nums">
-                        {idx + 1}
-                      </td>
-                      <td className="sticky left-9 z-10 bg-white group-hover:bg-slate-50 border border-slate-200 px-2.5 py-1.5">
-                        <div className="font-bold text-slate-900 leading-tight truncate max-w-[215px]">
-                          {emp.nama}
-                        </div>
-                        <div className="text-[10px] font-mono text-slate-500 tabular-nums truncate max-w-[215px]">
-                          NIP. {emp.nip}
-                        </div>
-                        <div className="text-[10px] text-slate-600 truncate max-w-[215px]">
-                          {emp.jabatan}
-                        </div>
-                      </td>
-                      <td className="border border-slate-200 px-2 py-1.5 text-center">
-                        <div className="font-semibold text-[10px] text-slate-800">
-                          {emp.kategori === 'Guru' ? 'Guru' : 'Karyawan/TU'}
-                        </div>
-                        <div className="text-[9.5px] font-bold text-emerald-700">
-                          {emp.statusKepegawaian}
-                        </div>
-                      </td>
-
-                      {dayColumns.map(col => {
-                        const rec = empRecs[col.dateStr];
-                        const isUnrecordedWeekday = !rec && !col.isWeekend && !col.holiday;
-                        const status: PresensiStatusType =
-                          rec?.status || (col.isWeekend || col.holiday ? 'LIBUR' : 'HADIR');
-                        const meta = resolvePresensiStatusMeta(status);
-                        return (
-                          <td
-                            key={`${emp.id}-${col.dateStr}`}
-                            onClick={() => handleOpenCellEdit(emp, col.dateStr)}
-                            title={
-                              isUnrecordedWeekday
-                                ? 'Belum ada data absensi (Klik untuk isi atau impor Excel)'
-                                : rec?.keterangan
-                                ? `${meta.label} — ${rec.keterangan}`
-                                : `${meta.label}${rec?.jamDatang ? ` (${rec.jamDatang}–${rec.jamPulang || '-'})` : ''}`
-                            }
-                            className={`border border-slate-200 px-0.5 py-1 text-center cursor-pointer transition-all hover:ring-2 hover:ring-emerald-500 hover:z-10 ${
-                              isUnrecordedWeekday
-                                ? 'bg-slate-50/70 text-slate-400'
-                                : `${meta.cellBg} ${meta.cellText}`
-                            }`}
-                          >
-                            <div className="font-extrabold text-[10.5px] leading-none">
-                              {isUnrecordedWeekday ? '—' : meta.code}
-                            </div>
-                            {rec?.jamDatang && status !== 'LIBUR' && (
-                              <div className="text-[8.5px] font-mono tabular-nums opacity-85 mt-0.5 leading-none">
-                                {rec.jamDatang}
-                              </div>
-                            )}
-                            {rec?.menitTerlambat && rec.menitTerlambat > 0 ? (
-                              <div className="text-[8px] font-bold text-amber-700 leading-none mt-0.5">
-                                +{rec.menitTerlambat}m
-                              </div>
-                            ) : null}
-                          </td>
-                        );
-                      })}
-
-                      <td className="border border-slate-200 px-1.5 py-1 text-center font-bold text-emerald-700 tabular-nums">
-                        {sum.hadirTepat}
-                      </td>
-                      <td className="border border-slate-200 px-1.5 py-1 text-center font-bold text-amber-700 tabular-nums">
-                        {sum.terlambatHari}
-                      </td>
-                      <td className="border border-slate-200 px-1.5 py-1 text-center font-mono font-semibold text-amber-800 tabular-nums">
-                        {sum.totalMenitTerlambat}
-                      </td>
-                      <td className="border border-slate-200 px-1.5 py-1 text-center font-semibold text-sky-700 tabular-nums">
-                        {sum.sakit + sum.izin + sum.cuti}
-                      </td>
-                      <td className="border border-slate-200 px-1.5 py-1 text-center font-bold text-rose-700 tabular-nums">
-                        {sum.alpa}
-                      </td>
-                      <td className="border border-slate-200 px-1.5 py-1 text-center font-semibold text-teal-700 tabular-nums">
-                        {sum.dinasLuar}
-                      </td>
-                      <td className="border border-slate-200 px-1.5 py-1 text-center font-extrabold text-slate-900 tabular-nums">
-                        {sum.persentaseHadir}%
-                      </td>
+                <>
+                  {visibleSummaries.map((sum, idx) => (
+                    <PresensiMatrixRow
+                      key={sum.employee.id}
+                      idx={idx}
+                      sum={sum}
+                      empRecs={attendanceMap[sum.employee.id] || {}}
+                      dayColumns={dayColumns}
+                      onOpenCellEdit={handleOpenCellEdit}
+                      onOpenIndividual={handleOpenIndividualForEmp}
+                      onEditEmp={handleOpenEditEmp}
+                    />
+                  ))}
+                  {visibleSummaries.length < summaries.length && (
+                    <tr>
                       <td
-                        className="border border-slate-200 px-1.5 py-1 text-center cursor-pointer"
-                        title={pred.title}
-                        onClick={() => {
-                          setIndividualEmpId(emp.id);
-                          setIsIndividualModalOpen(true);
-                        }}
+                        colSpan={dayColumns.length + 12}
+                        className="py-2.5 text-center text-[11px] text-slate-500 bg-slate-50"
                       >
-                        <div className="text-[10px] font-bold leading-tight whitespace-nowrap" style={{ color: pred.colorHex }}>
-                          {pred.label}
-                        </div>
-                        <div className="text-[9px] font-mono text-slate-500 tabular-nums">
-                          Nilai {pred.grade}
-                        </div>
-                      </td>
-                      <td className="sticky right-0 z-10 bg-white group-hover:bg-slate-50 border border-slate-200 px-1.5 py-1 text-center">
-                        <div className="flex items-center justify-center gap-1">
-                          <button
-                            onClick={() => {
-                              setIndividualEmpId(emp.id);
-                              setIsIndividualModalOpen(true);
-                            }}
-                            className="p-1 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 cursor-pointer"
-                            title="Buka Studio Laporan Kehadiran Per Guru"
-                          >
-                            <IdCard className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => {
-                              setEditingEmp({ ...emp });
-                              setIsEmployeeModalOpen(true);
-                            }}
-                            className="p-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
-                            title="Edit Data Pegawai & TPP"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
+                        Menampilkan {visibleSummaries.length} dari {summaries.length} GTK...
                       </td>
                     </tr>
-                  );
-                })
+                  )}
+                </>
               )}
             </tbody>
           </table>
@@ -3288,6 +3439,15 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
 
               <div className="flex flex-col gap-2 pt-1">
                 <button
+                  onClick={() => void handleRepairAndLightenPresensiCache()}
+                  disabled={isCleaningCache}
+                  className="w-full py-2.5 px-3 rounded-lg border border-emerald-400 bg-emerald-50 hover:bg-emerald-100 text-emerald-950 font-bold cursor-pointer disabled:opacity-60"
+                >
+                  {isCleaningCache
+                    ? 'Membersihkan Cache & Data Error...'
+                    : 'Bersihkan Cache Error & Ringankan Halaman (Tanpa Hapus Data Valid)'}
+                </button>
+                <button
                   onClick={() => handleClearAttendanceData('month')}
                   className="w-full py-2.5 px-3 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 font-bold cursor-pointer"
                 >
@@ -3311,26 +3471,28 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
         </div>
       )}
 
-      {/* Modal 8B: Repositori Arsip Data Excel Kehadiran Per Bulan */}
-      <PresensiMonthlyRepoModal
-        isOpen={isRepoModalOpen}
-        onClose={() => setIsRepoModalOpen(false)}
-        repoList={monthlyRepo}
-        selectedYear={selectedYear}
-        selectedMonth={selectedMonth}
-        config={config}
-        buktiList={buktiList}
-        onArchiveCurrentMonth={handleArchiveCurrentMonthToRepo}
-        onLoadArchive={handleLoadArchiveFromRepo}
-        onMergeYearArchivesToChart={handleMergeYearArchivesToChart}
-        onDownloadRawExcel={handleDownloadRepoRawExcel}
-        onRenameArchive={handleRenameArchive}
-        onDeleteArchive={handleDeleteArchive}
-        onOpenImportModal={() => setIsImportOpen(true)}
-      />
+      {/* Modal 8B: Repositori Arsip Data Excel Kehadiran Per Bulan (mounted lazily when open) */}
+      {isRepoModalOpen && (
+        <PresensiMonthlyRepoModal
+          isOpen={isRepoModalOpen}
+          onClose={() => setIsRepoModalOpen(false)}
+          repoList={monthlyRepo}
+          selectedYear={selectedYear}
+          selectedMonth={selectedMonth}
+          config={config}
+          buktiList={buktiList}
+          onArchiveCurrentMonth={handleArchiveCurrentMonthToRepo}
+          onLoadArchive={handleLoadArchiveFromRepo}
+          onMergeYearArchivesToChart={handleMergeYearArchivesToChart}
+          onDownloadRawExcel={handleDownloadRepoRawExcel}
+          onRenameArchive={handleRenameArchive}
+          onDeleteArchive={handleDeleteArchive}
+          onOpenImportModal={() => setIsImportOpen(true)}
+        />
+      )}
 
-      {/* Modal 9: Studio Laporan Kehadiran Per Guru (Ragam UI, Font & TTD+Stempel Menyatu) */}
-      {selectedIndividualEmp && selectedIndividualSummary && (
+      {/* Modal 9: Studio Laporan Kehadiran Per Guru (mounted lazily when open) */}
+      {isIndividualModalOpen && selectedIndividualEmp && selectedIndividualSummary && (
         <PresensiIndividualReportModal
           isOpen={isIndividualModalOpen}
           onClose={() => setIsIndividualModalOpen(false)}

@@ -20,6 +20,7 @@ import {
 } from '../types';
 import {
   calculateEmployeeMonthlySummary,
+  isValidIsoDateKey,
   NAMA_BULAN_ID
 } from '../utils/presensiBkd';
 import { BarChart3, TrendingUp } from 'lucide-react';
@@ -177,10 +178,13 @@ export const PresensiMonthlyTrendChart: React.FC<PresensiMonthlyTrendChartProps>
     [employees]
   );
 
-  const safeAttendanceMap =
-    attendanceMap && typeof attendanceMap === 'object' && !Array.isArray(attendanceMap)
-      ? attendanceMap
-      : {};
+  const safeAttendanceMap = useMemo(
+    () =>
+      attendanceMap && typeof attendanceMap === 'object' && !Array.isArray(attendanceMap)
+        ? attendanceMap
+        : {},
+    [attendanceMap]
+  );
 
   const monthlySeries: MonthlyTrendDatum[] = useMemo(() => {
     if (safeEmployees.length === 0) {
@@ -201,24 +205,28 @@ export const PresensiMonthlyTrendChart: React.FC<PresensiMonthlyTrendChartProps>
       }));
     }
 
+    // Single pass to identify which months in selectedYear have recorded attendance
+    const recordedMonths = new Set<number>();
+    const yearPrefix = `${selectedYear}-`;
+    for (const emp of safeEmployees) {
+      const recs = safeAttendanceMap[emp.id];
+      if (!recs || typeof recs !== 'object' || Array.isArray(recs)) continue;
+      for (const dateKey of Object.keys(recs)) {
+        if (dateKey.startsWith(yearPrefix) && isValidIsoDateKey(dateKey)) {
+          const mNum = Number(dateKey.slice(5, 7));
+          if (mNum >= 1 && mNum <= 12) {
+            recordedMonths.add(mNum);
+          }
+        }
+      }
+    }
+
     const guruEmps = safeEmployees.filter(e => e.kategori === 'Guru');
     const tendikEmps = safeEmployees.filter(e => e.kategori !== 'Guru');
 
     return BULAN_SINGKAT.map((bShort, idx) => {
       const m = idx + 1;
-      const prefix = `${selectedYear}-${String(m).padStart(2, '0')}-`;
-
-      // Check if attendanceMap already contains entries for this month
-      let hasRecorded = false;
-      for (const emp of safeEmployees) {
-        const recs = safeAttendanceMap[emp.id];
-        if (recs && typeof recs === 'object' && Object.keys(recs).some(k => k.startsWith(prefix))) {
-          hasRecorded = true;
-          break;
-        }
-      }
-
-      if (!hasRecorded) {
+      if (!recordedMonths.has(m)) {
         return {
           month: m,
           bulanSingkat: bShort,
@@ -277,10 +285,10 @@ export const PresensiMonthlyTrendChart: React.FC<PresensiMonthlyTrendChartProps>
         isRecorded: true
       };
     });
-  }, [employees, attendanceMap, config, selectedYear]);
+  }, [safeEmployees, safeAttendanceMap, config, selectedYear]);
 
   const yearlyInsights = useMemo(() => {
-    if (monthlySeries.length === 0 || employees.length === 0) {
+    if (monthlySeries.length === 0 || safeEmployees.length === 0) {
       return {
         avgGuru: 0,
         avgTendik: 0,
@@ -309,7 +317,7 @@ export const PresensiMonthlyTrendChart: React.FC<PresensiMonthlyTrendChartProps>
       bestMonthPct: recorded.length > 0 ? best.hadirSemuaPct : 0,
       activeDatum: monthlySeries[selectedMonth - 1]
     };
-  }, [monthlySeries, employees.length, selectedMonth]);
+  }, [monthlySeries, safeEmployees.length, selectedMonth]);
 
   const handleChartClick = (chartState: unknown) => {
     if (!chartState || typeof chartState !== 'object') return;
@@ -375,7 +383,7 @@ export const PresensiMonthlyTrendChart: React.FC<PresensiMonthlyTrendChartProps>
       </div>
 
       {/* Main Chart Body */}
-      {employees.length === 0 ? (
+      {safeEmployees.length === 0 ? (
         <div className="h-[240px] flex flex-col items-center justify-center text-center text-xs text-slate-500">
           <p className="font-semibold text-slate-700">Belum ada data pegawai untuk divisualisasikan.</p>
           <p className="mt-1">Sinkronkan data Guru &amp; Tendik untuk melihat grafik tren bulanan.</p>
@@ -444,6 +452,7 @@ export const PresensiMonthlyTrendChart: React.FC<PresensiMonthlyTrendChartProps>
                   stroke="#059669"
                   strokeWidth={2.5}
                   fill="url(#presensiGuruGrad)"
+                  isAnimationActive={false}
                   activeDot={{ r: 5, fill: '#059669', stroke: '#ffffff', strokeWidth: 2 }}
                   dot={{ r: 3, fill: '#059669', strokeWidth: 0 }}
                 />
@@ -454,6 +463,7 @@ export const PresensiMonthlyTrendChart: React.FC<PresensiMonthlyTrendChartProps>
                   stroke="#0284c7"
                   strokeWidth={2.2}
                   fill="url(#presensiTendikGrad)"
+                  isAnimationActive={false}
                   activeDot={{ r: 5, fill: '#0284c7', stroke: '#ffffff', strokeWidth: 2 }}
                   dot={{ r: 3, fill: '#0284c7', strokeWidth: 0 }}
                 />
@@ -465,6 +475,7 @@ export const PresensiMonthlyTrendChart: React.FC<PresensiMonthlyTrendChartProps>
                   strokeWidth={1.75}
                   strokeDasharray="5 3"
                   dot={false}
+                  isAnimationActive={false}
                   activeDot={{ r: 4, fill: '#0f172a' }}
                 />
               </ComposedChart>
@@ -504,24 +515,28 @@ export const PresensiMonthlyTrendChart: React.FC<PresensiMonthlyTrendChartProps>
                   stackId="a"
                   fill="#059669"
                   radius={[0, 0, 0, 0]}
+                  isAnimationActive={false}
                 />
                 <Bar
                   dataKey="dinasLuarHari"
                   name="Dinas Luar (hr)"
                   stackId="a"
                   fill="#0d9488"
+                  isAnimationActive={false}
                 />
                 <Bar
                   dataKey="terlambatHari"
                   name="Terlambat (hr)"
                   stackId="a"
                   fill="#f59e0b"
+                  isAnimationActive={false}
                 />
                 <Bar
                   dataKey="izinSakitCutiHari"
                   name="Sakit/Izin/Cuti (hr)"
                   stackId="a"
                   fill="#6366f1"
+                  isAnimationActive={false}
                 />
                 <Bar
                   dataKey="alpaHari"
@@ -529,6 +544,7 @@ export const PresensiMonthlyTrendChart: React.FC<PresensiMonthlyTrendChartProps>
                   stackId="a"
                   fill="#e11d48"
                   radius={[3, 3, 0, 0]}
+                  isAnimationActive={false}
                 />
               </BarChart>
             )}

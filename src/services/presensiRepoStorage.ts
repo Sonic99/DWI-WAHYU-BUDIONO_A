@@ -8,7 +8,8 @@ import {
   calculateEmployeeMonthlySummary,
   deduplicatePresensiEmployees,
   NAMA_BULAN_ID,
-  remapAttendanceMapByEmployeeAliases
+  remapAttendanceMapByEmployeeAliases,
+  sanitizeAndCleanAttendanceMap
 } from '../utils/presensiBkd';
 import {
   getStoredPresensiMonthlyRepo,
@@ -96,14 +97,18 @@ export const loadPresensiActiveStateFromIdb = async (): Promise<{
           resolve(null);
           return;
         }
-        const safeMap =
+        const dedupedEmps = deduplicatePresensiEmployees(rec.employees, true);
+        const remapped = remapAttendanceMapByEmployeeAliases(
           rec.attendanceMap && typeof rec.attendanceMap === 'object' && !Array.isArray(rec.attendanceMap)
             ? rec.attendanceMap
-            : {};
+            : {},
+          dedupedEmps.idAliasMap
+        );
+        const cleanedMap = sanitizeAndCleanAttendanceMap(remapped, dedupedEmps.employees, true).map;
         resolve({
-          employees: deduplicatePresensiEmployees(rec.employees, true).employees,
-          attendanceMap: safeMap,
-          updatedAt: rec.updatedAt || ''
+          employees: dedupedEmps.employees,
+          attendanceMap: cleanedMap,
+          updatedAt: typeof rec.updatedAt === 'string' ? rec.updatedAt : ''
         });
       };
       req.onerror = () => {
@@ -149,6 +154,114 @@ export const savePresensiActiveStateToIdb = async (
     } catch {
       db.close();
       resolve();
+    }
+  });
+};
+
+export const clearPresensiActiveIdbState = async (): Promise<void> => {
+  const db = await openRepoDatabase();
+  if (!db) return;
+  return new Promise(resolve => {
+    try {
+      if (!db.objectStoreNames.contains(STORE_ACTIVE_STATE)) {
+        db.close();
+        resolve();
+        return;
+      }
+      const tx = db.transaction([STORE_ACTIVE_STATE], 'readwrite');
+      tx.objectStore(STORE_ACTIVE_STATE).delete('current');
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+};
+
+export const cleanupLegacyAndCorruptPresensiIdb = async (): Promise<number> => {
+  let deletedCount = 0;
+  try {
+    if (typeof window !== 'undefined' && 'indexedDB' in window) {
+      window.indexedDB.deleteDatabase('sip_tu_presensi_repo_db');
+    }
+  } catch {
+    // ignore
+  }
+  const db = await openRepoDatabase();
+  if (!db) return 0;
+
+  return new Promise(resolve => {
+    try {
+      const tx = db.transaction([STORE_SNAPSHOTS, STORE_ACTIVE_STATE], 'readwrite');
+      const snapStore = tx.objectStore(STORE_SNAPSHOTS);
+      const getAllReq = snapStore.getAll();
+      getAllReq.onsuccess = () => {
+        const items = Array.isArray(getAllReq.result) ? getAllReq.result : [];
+        items.forEach((raw: unknown) => {
+          const item = raw as Partial<PresensiMonthlyRepoItem> | null;
+          const invalid =
+            !item ||
+            typeof item !== 'object' ||
+            !item.id ||
+            !Number.isFinite(Number(item.year)) ||
+            !Number.isFinite(Number(item.month)) ||
+            Number(item.month) < 1 ||
+            Number(item.month) > 12;
+          if (invalid) {
+            if (item && typeof item === 'object' && item.id) {
+              snapStore.delete(item.id);
+              deletedCount++;
+            }
+          }
+        });
+      };
+
+      const activeStore = tx.objectStore(STORE_ACTIVE_STATE);
+      const activeReq = activeStore.get('current');
+      activeReq.onsuccess = () => {
+        const rec = activeReq.result as ActivePresensiIdbState | undefined;
+        if (!rec || typeof rec !== 'object' || !Array.isArray(rec.employees)) {
+          if (rec !== undefined) {
+            activeStore.delete('current');
+            deletedCount++;
+          }
+          return;
+        }
+        const dedupedEmps = deduplicatePresensiEmployees(rec.employees, true);
+        const remapped = remapAttendanceMapByEmployeeAliases(
+          rec.attendanceMap && typeof rec.attendanceMap === 'object' ? rec.attendanceMap : {},
+          dedupedEmps.idAliasMap
+        );
+        const cleaned = sanitizeAndCleanAttendanceMap(remapped, dedupedEmps.employees, true);
+        if (cleaned.removedEntries > 0 || dedupedEmps.removedCount > 0) {
+          activeStore.put({
+            key: 'current',
+            employees: dedupedEmps.employees,
+            attendanceMap: cleaned.map,
+            updatedAt: rec.updatedAt || new Date().toISOString()
+          });
+          deletedCount += cleaned.removedEntries + dedupedEmps.removedCount;
+        }
+      };
+
+      tx.oncomplete = () => {
+        db.close();
+        resolve(deletedCount);
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve(deletedCount);
+      };
+    } catch {
+      db.close();
+      resolve(deletedCount);
     }
   });
 };
@@ -295,6 +408,18 @@ export const buildPresensiMonthlyRepoItem = (params: {
   };
 };
 
+const isValidRepoItem = (x: unknown): x is PresensiMonthlyRepoItem => {
+  if (!x || typeof x !== 'object') return false;
+  const r = x as Partial<PresensiMonthlyRepoItem>;
+  return Boolean(
+    r.id &&
+      Number.isFinite(Number(r.year)) &&
+      Number.isFinite(Number(r.month)) &&
+      Number(r.month) >= 1 &&
+      Number(r.month) <= 12
+  );
+};
+
 const sanitizeRepoItemDuplicates = (
   item: PresensiMonthlyRepoItem
 ): PresensiMonthlyRepoItem => {
@@ -310,19 +435,27 @@ const sanitizeRepoItemDuplicates = (
     safeAttendanceMap,
     deduped.idAliasMap
   );
+  const cleanedMap = sanitizeAndCleanAttendanceMap(
+    remappedMap,
+    deduped.employees.length > 0 ? deduped.employees : undefined,
+    false
+  ).map;
   return {
     ...item,
+    year: Math.trunc(Number(item.year)) || 2026,
+    month: Math.min(12, Math.max(1, Math.trunc(Number(item.month)) || 11)),
+    label: typeof item.label === 'string' && item.label.trim() ? item.label : `Arsip ${item.month}/${item.year}`,
     employeeCount: deduped.employees.length,
     guruCount: deduped.employees.filter(e => e.kategori === 'Guru').length,
     tendikCount: deduped.employees.filter(e => e.kategori !== 'Guru').length,
     employees: deduped.employees,
-    monthAttendanceMap: remappedMap
+    monthAttendanceMap: cleanedMap
   };
 };
 
 export const loadPresensiMonthlyRepo = async (): Promise<PresensiMonthlyRepoItem[]> => {
   const lsList = getStoredPresensiMonthlyRepo()
-    .filter((x): x is PresensiMonthlyRepoItem => Boolean(x && typeof x === 'object' && x.id))
+    .filter(isValidRepoItem)
     .map(sanitizeRepoItemDuplicates);
   const db = await openRepoDatabase();
   if (!db) {
@@ -336,9 +469,7 @@ export const loadPresensiMonthlyRepo = async (): Promise<PresensiMonthlyRepoItem
       const req = store.getAll();
       req.onsuccess = () => {
         const idbList: PresensiMonthlyRepoItem[] = Array.isArray(req.result)
-          ? req.result
-              .filter((x): x is PresensiMonthlyRepoItem => Boolean(x && typeof x === 'object' && x.id))
-              .map(sanitizeRepoItemDuplicates)
+          ? req.result.filter(isValidRepoItem).map(sanitizeRepoItemDuplicates)
           : [];
         const byId = new Map<string, PresensiMonthlyRepoItem>();
         lsList.forEach(item => {
