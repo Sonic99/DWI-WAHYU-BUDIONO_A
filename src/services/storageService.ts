@@ -139,14 +139,20 @@ export const getStoredSchoolProfile = (): SchoolProfile => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.SCHOOL_PROFILE);
     if (!raw) return initialSchoolProfile;
-    const parsed: SchoolProfile = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      localStorage.removeItem(STORAGE_KEYS.SCHOOL_PROFILE);
+      return initialSchoolProfile;
+    }
+    const obj = parsed as Partial<SchoolProfile>;
     const hasLegacyKop =
-      !parsed.faksimili ||
-      parsed.telepon === '(031) 5342112' ||
-      parsed.alamat === 'Jl. Wijaya Kusuma No. 48, Kel. Ketabang, Kec. Genteng';
+      !obj.faksimili ||
+      obj.telepon === '(031) 5342112' ||
+      obj.alamat === 'Jl. Wijaya Kusuma No. 48, Kel. Ketabang, Kec. Genteng';
     if (hasLegacyKop) {
       const upgraded: SchoolProfile = {
-        ...parsed,
+        ...initialSchoolProfile,
+        ...obj,
         alamat: initialSchoolProfile.alamat,
         kota: initialSchoolProfile.kota,
         provinsi: initialSchoolProfile.provinsi,
@@ -155,15 +161,15 @@ export const getStoredSchoolProfile = (): SchoolProfile => {
         faksimili: initialSchoolProfile.faksimili,
         website: initialSchoolProfile.website,
         email: initialSchoolProfile.email,
-        logoType: parsed.logoType === 'custom' && parsed.logoUrl ? 'custom' : 'pemprov',
+        logoType: obj.logoType === 'custom' && obj.logoUrl ? 'custom' : 'pemprov',
       };
       localStorage.setItem(STORAGE_KEYS.SCHOOL_PROFILE, JSON.stringify(upgraded));
       return upgraded;
     }
     return {
       ...initialSchoolProfile,
-      ...parsed,
-      logoType: parsed.logoType || 'pemprov'
+      ...obj,
+      logoType: obj.logoType || 'pemprov'
     };
   } catch {
     return initialSchoolProfile;
@@ -231,8 +237,12 @@ export const getStoredKartuUjianSettings = (): KartuUjianSettings => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.KARTU_UJIAN);
     if (!raw) return initialKartuUjianSettings;
-    const parsed = JSON.parse(raw);
-    const merged: KartuUjianSettings = { ...initialKartuUjianSettings, ...parsed };
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return initialKartuUjianSettings;
+    }
+    const obj = parsed as Partial<KartuUjianSettings>;
+    const merged: KartuUjianSettings = { ...initialKartuUjianSettings, ...obj };
     const resolvedAwal = resolveAwalNopes10Digit(
       merged.nomorPesertaAwal || merged.prefixNomorUjian || initialKartuUjianSettings.nomorPesertaAwal
     );
@@ -240,8 +250,8 @@ export const getStoredKartuUjianSettings = (): KartuUjianSettings => {
       ...merged,
       prefixNomorUjian: resolvedAwal,
       nomorPesertaAwal: resolvedAwal,
-      sesiTersedia: Array.isArray(parsed.sesiTersedia)
-        ? parsed.sesiTersedia
+      sesiTersedia: Array.isArray(obj.sesiTersedia)
+        ? obj.sesiTersedia
         : initialKartuUjianSettings.sesiTersedia,
       sinkronWaktuJadwalDenganSesi: merged.sinkronWaktuJadwalDenganSesi !== false
     };
@@ -1590,7 +1600,11 @@ export const saveStoredPresensiMonthlyRepo = (list: PresensiMonthlyRepoItem[]): 
 export const getStoredUsers = (): User[] => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.USERS);
-    return raw ? JSON.parse(raw) : initialUsers;
+    if (!raw) return initialUsers;
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return initialUsers;
+    const valid = parsed.filter((u): u is User => Boolean(u && typeof u === 'object' && u.id && u.role));
+    return valid.length > 0 ? valid : initialUsers;
   } catch {
     return initialUsers;
   }
@@ -1603,7 +1617,12 @@ export const saveStoredUsers = (users: User[]): void => {
 export const getStoredCurrentUser = (): User => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.CURRENT_USER);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (parsed as User).id && (parsed as User).role) {
+        return parsed as User;
+      }
+    }
     const users = getStoredUsers();
     return users[0] || initialUsers[0];
   } catch {
@@ -1618,7 +1637,11 @@ export const saveStoredCurrentUser = (user: User): void => {
 export const getStoredSuratMasuk = (): SuratMasuk[] => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.SURAT_MASUK);
-    return raw ? JSON.parse(raw) : initialSuratMasuk;
+    if (!raw) return initialSuratMasuk;
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((s): s is SuratMasuk => Boolean(s && typeof s === 'object' && s.id))
+      : initialSuratMasuk;
   } catch {
     return initialSuratMasuk;
   }
@@ -1631,7 +1654,11 @@ export const saveStoredSuratMasuk = (list: SuratMasuk[]): void => {
 export const getStoredSuratKeluar = (): SuratKeluar[] => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.SURAT_KELUAR);
-    return raw ? JSON.parse(raw) : initialSuratKeluar;
+    if (!raw) return initialSuratKeluar;
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((s): s is SuratKeluar => Boolean(s && typeof s === 'object' && s.id))
+      : initialSuratKeluar;
   } catch {
     return initialSuratKeluar;
   }
@@ -1644,7 +1671,11 @@ export const saveStoredSuratKeluar = (list: SuratKeluar[]): void => {
 export const getStoredAuditLogs = (): AuditLog[] => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.AUDIT_LOGS);
-    return raw ? JSON.parse(raw) : initialAuditLogs;
+    if (!raw) return initialAuditLogs;
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((l): l is AuditLog => Boolean(l && typeof l === 'object' && l.id))
+      : initialAuditLogs;
   } catch {
     return initialAuditLogs;
   }
@@ -1677,7 +1708,11 @@ export const appendAuditLog = (action: string, details: string): void => {
 export const getStoredBackupHistory = (): BackupRecord[] => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.BACKUP_HISTORY);
-    return raw ? JSON.parse(raw) : initialBackupHistory;
+    if (!raw) return initialBackupHistory;
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((b): b is BackupRecord => Boolean(b && typeof b === 'object' && b.id))
+      : initialBackupHistory;
   } catch {
     return initialBackupHistory;
   }
@@ -1691,12 +1726,16 @@ export const saveStoredBackupHistory = (history: BackupRecord[]): void => {
 export const getStoredSiswa = (): Siswa[] => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.SISWA);
-    const list: Siswa[] = raw ? JSON.parse(raw) : initialSiswa;
-    return list.map(s =>
-      s.nomorUjian
-        ? { ...s, nomorUjian: sanitizeNomorUjian10Digit(s.nomorUjian, true) }
-        : s
-    );
+    if (!raw) return initialSiswa;
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return initialSiswa;
+    return parsed
+      .filter((s): s is Siswa => Boolean(s && typeof s === 'object'))
+      .map(s =>
+        s.nomorUjian
+          ? { ...s, nomorUjian: sanitizeNomorUjian10Digit(s.nomorUjian, true) }
+          : s
+      );
   } catch {
     return initialSiswa;
   }
@@ -1710,7 +1749,12 @@ export const getStoredGuru = (): Guru[] => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.GURU);
     if (!raw) return initialGuru;
-    const parsed: Guru[] = JSON.parse(raw);
+    const rawParsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(rawParsed)) return initialGuru;
+    const parsed = rawParsed.filter(
+      (p): p is Guru => Boolean(p && typeof p === 'object' && typeof p.nama === 'string')
+    );
+    if (parsed.length === 0) return initialGuru;
     const existingNormNames = new Set(
       parsed.map(p => normalizeIndonesianBaseName(p.nama)).filter(Boolean)
     );
@@ -1749,7 +1793,12 @@ export const getStoredTendik = (): Tendik[] => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.TENDIK);
     if (!raw) return initialTendik;
-    const parsed: Tendik[] = JSON.parse(raw);
+    const rawParsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(rawParsed)) return initialTendik;
+    const parsed = rawParsed.filter(
+      (p): p is Tendik => Boolean(p && typeof p === 'object' && typeof p.nama === 'string')
+    );
+    if (parsed.length === 0) return initialTendik;
     const existingNormNames = new Set(
       parsed.map(p => normalizeIndonesianBaseName(p.nama)).filter(Boolean)
     );
@@ -1811,7 +1860,11 @@ export const hydrateStoredGtkAsync = async (): Promise<{
 export const getStoredTemplates = (): TemplateSurat[] => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.TEMPLATES);
-    return raw ? JSON.parse(raw) : initialTemplates;
+    if (!raw) return initialTemplates;
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((t): t is TemplateSurat => Boolean(t && typeof t === 'object' && t.id))
+      : initialTemplates;
   } catch {
     return initialTemplates;
   }

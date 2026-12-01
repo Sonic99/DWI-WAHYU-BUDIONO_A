@@ -88,7 +88,11 @@ import { TempelNomorRuangView } from './components/TempelNomorRuangView';
 import { DaftarHadirUjianView } from './components/DaftarHadirUjianView';
 import { BeritaAcaraUjianView } from './components/BeritaAcaraUjianView';
 import { StrukturOrganisasiView } from './components/StrukturOrganisasiView';
-import { KehadiranPegawaiView } from './components/KehadiranPegawaiView';
+const KehadiranPegawaiView = React.lazy(() =>
+  import('./components/KehadiranPegawaiView').then(m => ({
+    default: m.KehadiranPegawaiView
+  }))
+);
 import { KartuMasterGtkView } from './components/KartuMasterGtkView';
 import { DenahRuangView } from './components/DenahRuangView';
 import { SkpPegawaiView } from './components/SkpPegawaiView';
@@ -1033,16 +1037,24 @@ export default function App() {
               />
             )}
 
-            {/* View: Kehadiran Guru & Karyawan (E-Presensi BKD) */}
+            {/* View: Kehadiran Guru & Karyawan (E-Presensi BKD - Lazy Isolated Chunk) */}
             {currentTab === 'kehadiran-pegawai' && (
-              <KehadiranPegawaiView
-                profile={schoolProfile}
-                currentUser={currentUser}
-                guruList={guruList}
-                tendikList={tendikList}
-                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
-                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
-              />
+              <React.Suspense
+                fallback={
+                  <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-600 shadow-xs">
+                    Memuat database Kehadiran Guru &amp; Karyawan...
+                  </div>
+                }
+              >
+                <KehadiranPegawaiView
+                  profile={schoolProfile}
+                  currentUser={currentUser}
+                  guruList={guruList}
+                  tendikList={tendikList}
+                  fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
+                  fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                />
+              </React.Suspense>
             )}
 
             {/* View: SKP & Pembaca Bukti Dukung */}

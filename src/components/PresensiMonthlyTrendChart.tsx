@@ -1,19 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Area,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ComposedChart,
-  Legend,
-  Line,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis
-} from 'recharts';
-import {
   DailyPresensiRecord,
   PresensiConfig,
   PresensiEmployeeItem
@@ -67,98 +53,14 @@ const BULAN_SINGKAT = [
   'Des'
 ];
 
-interface CustomTooltipPayloadItem {
-  name?: string;
-  value?: number | string;
-  color?: string;
-  dataKey?: string;
-  payload?: MonthlyTrendDatum;
-}
-
-const CustomMonthlyTooltip: React.FC<{
-  active?: boolean;
-  payload?: CustomTooltipPayloadItem[];
-  mode: ChartViewMode;
-}> = ({ active, payload, mode }) => {
-  if (!active || !payload || payload.length === 0) return null;
-  const datum = payload[0]?.payload;
-  if (!datum) return null;
-
-  return (
-    <div className="bg-slate-950 text-white rounded-lg border border-slate-700 shadow-xl px-3.5 py-2.5 text-xs min-w-[230px]">
-      <div className="flex items-center justify-between gap-3 border-b border-slate-800 pb-1.5 mb-2">
-        <span className="font-bold text-slate-100">{datum.bulanPenuh}</span>
-        <span className="text-[10px] text-slate-400">
-          {datum.isRecorded ? 'Data Tersimpan' : 'Basis Kalender Kerja'}
-        </span>
-      </div>
-
-      {mode === 'trend' ? (
-        <div className="space-y-1.5 tabular-nums">
-          <div className="flex items-center justify-between gap-4">
-            <span className="flex items-center gap-1.5 text-emerald-300">
-              <span className="w-2 h-2 rounded-xs bg-emerald-400 inline-block" />
-              Kehadiran Guru
-            </span>
-            <span className="font-bold font-mono text-white">{datum.hadirGuruPct}%</span>
-          </div>
-          <div className="flex items-center justify-between gap-4">
-            <span className="flex items-center gap-1.5 text-sky-300">
-              <span className="w-2 h-2 rounded-xs bg-sky-400 inline-block" />
-              Karyawan / Tendik
-            </span>
-            <span className="font-bold font-mono text-white">{datum.hadirTendikPct}%</span>
-          </div>
-          <div className="flex items-center justify-between gap-4">
-            <span className="flex items-center gap-1.5 text-slate-300">
-              <span className="w-2 h-0.5 bg-amber-300 inline-block" />
-              Rata-rata GTK
-            </span>
-            <span className="font-bold font-mono text-amber-300">{datum.hadirSemuaPct}%</span>
-          </div>
-          <div className="pt-1.5 mt-1 border-t border-slate-800 grid grid-cols-3 gap-1.5 text-[10.5px] text-slate-300">
-            <div>
-              Telat: <strong className="text-amber-300 font-mono">{datum.terlambatHari}</strong>
-            </div>
-            <div>
-              DL: <strong className="text-teal-300 font-mono">{datum.dinasLuarHari}</strong>
-            </div>
-            <div>
-              Alpa: <strong className="text-rose-300 font-mono">{datum.alpaHari}</strong>
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-1 tabular-nums">
-          <div className="flex items-center justify-between gap-4">
-            <span className="text-emerald-300">Hadir Tepat Waktu</span>
-            <span className="font-bold font-mono">{datum.hadirTepatHari} hr</span>
-          </div>
-          <div className="flex items-center justify-between gap-4">
-            <span className="text-amber-300">Terlambat</span>
-            <span className="font-bold font-mono">{datum.terlambatHari} hr</span>
-          </div>
-          <div className="flex items-center justify-between gap-4">
-            <span className="text-cyan-300">Dinas Luar</span>
-            <span className="font-bold font-mono">{datum.dinasLuarHari} hr</span>
-          </div>
-          <div className="flex items-center justify-between gap-4">
-            <span className="text-indigo-300">Sakit / Izin / Cuti</span>
-            <span className="font-bold font-mono">{datum.izinSakitCutiHari} hr</span>
-          </div>
-          <div className="flex items-center justify-between gap-4">
-            <span className="text-rose-300">Tanpa Keterangan (Alpa)</span>
-            <span className="font-bold font-mono">{datum.alpaHari} hr</span>
-          </div>
-        </div>
-      )}
-
-      <div className="mt-2 pt-1 border-t border-slate-800 text-[10px] text-slate-400">
-        Klik grafik untuk membuka matriks {datum.bulanPenuh}
-      </div>
-    </div>
-  );
-};
+const SVG_W = 840;
+const SVG_H = 228;
+const PAD_L = 44;
+const PAD_R = 16;
+const PAD_T = 18;
+const PAD_B = 30;
+const PLOT_W = SVG_W - PAD_L - PAD_R;
+const PLOT_H = SVG_H - PAD_T - PAD_B;
 
 export const PresensiMonthlyTrendChart: React.FC<PresensiMonthlyTrendChartProps> = ({
   employees,
@@ -169,6 +71,7 @@ export const PresensiMonthlyTrendChart: React.FC<PresensiMonthlyTrendChartProps>
   onSelectMonth
 }) => {
   const [viewMode, setViewMode] = useState<ChartViewMode>('trend');
+  const [hoveredMonth, setHoveredMonth] = useState<number | null>(null);
 
   const safeEmployees = useMemo(
     () =>
@@ -205,14 +108,13 @@ export const PresensiMonthlyTrendChart: React.FC<PresensiMonthlyTrendChartProps>
       }));
     }
 
-    // Single pass to identify which months in selectedYear have recorded attendance
     const recordedMonths = new Set<number>();
     const yearPrefix = `${selectedYear}-`;
     for (const emp of safeEmployees) {
       const recs = safeAttendanceMap[emp.id];
       if (!recs || typeof recs !== 'object' || Array.isArray(recs)) continue;
       for (const dateKey of Object.keys(recs)) {
-        if (dateKey.startsWith(yearPrefix) && isValidIsoDateKey(dateKey)) {
+        if (typeof dateKey === 'string' && dateKey.startsWith(yearPrefix) && isValidIsoDateKey(dateKey)) {
           const mNum = Number(dateKey.slice(5, 7));
           if (mNum >= 1 && mNum <= 12) {
             recordedMonths.add(mNum);
@@ -319,25 +221,40 @@ export const PresensiMonthlyTrendChart: React.FC<PresensiMonthlyTrendChartProps>
     };
   }, [monthlySeries, safeEmployees.length, selectedMonth]);
 
-  const handleChartClick = (chartState: unknown) => {
-    if (!chartState || typeof chartState !== 'object') return;
-    const st = chartState as { activeLabel?: string; activeTooltipIndex?: number };
-    if (typeof st.activeLabel === 'string') {
-      const idx = BULAN_SINGKAT.indexOf(st.activeLabel);
-      if (idx >= 0) {
-        onSelectMonth(idx + 1);
-        return;
-      }
-    }
-    if (typeof st.activeTooltipIndex === 'number' && st.activeTooltipIndex >= 0 && st.activeTooltipIndex < 12) {
-      onSelectMonth(st.activeTooltipIndex + 1);
-    }
+  const bandW = PLOT_W / 12;
+  const xCenter = (idx: number) => PAD_L + bandW * idx + bandW / 2;
+  const yFromPct = (pct: number) => {
+    const clamped = Math.max(0, Math.min(100, pct));
+    return PAD_T + PLOT_H * (1 - clamped / 100);
   };
 
-  const activeMonthShort = BULAN_SINGKAT[selectedMonth - 1] || 'Nov';
+  const maxStackedTotal = useMemo(() => {
+    const maxVal = monthlySeries.reduce((m, d) => {
+      const sum =
+        d.hadirTepatHari +
+        d.dinasLuarHari +
+        d.terlambatHari +
+        d.izinSakitCutiHari +
+        d.alpaHari;
+      return Math.max(m, sum);
+    }, 0);
+    return Math.max(10, Math.ceil(maxVal / 10) * 10);
+  }, [monthlySeries]);
+
+  const guruPoints = monthlySeries.map((d, i) => `${xCenter(i)},${yFromPct(d.hadirGuruPct)}`).join(' ');
+  const tendikPoints = monthlySeries.map((d, i) => `${xCenter(i)},${yFromPct(d.hadirTendikPct)}`).join(' ');
+  const semuaPoints = monthlySeries.map((d, i) => `${xCenter(i)},${yFromPct(d.hadirSemuaPct)}`).join(' ');
+
+  const guruAreaPath =
+    `M ${xCenter(0)},${yFromPct(0)} ` +
+    monthlySeries.map((d, i) => `L ${xCenter(i)},${yFromPct(d.hadirGuruPct)}`).join(' ') +
+    ` L ${xCenter(11)},${yFromPct(0)} Z`;
+
+  const hoveredDatum = hoveredMonth !== null ? monthlySeries[hoveredMonth - 1] : null;
+  const tooltipAlignRight = hoveredMonth !== null && hoveredMonth >= 8;
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs print:hidden">
+    <div className="bg-white rounded-xl border border-slate-200 p-4 print:hidden">
       {/* Header Row */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-100">
         <div>
@@ -382,173 +299,368 @@ export const PresensiMonthlyTrendChart: React.FC<PresensiMonthlyTrendChartProps>
         </div>
       </div>
 
+      {/* Legend Bar */}
+      {safeEmployees.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 pb-1 text-[11px] font-semibold text-slate-600">
+          {viewMode === 'trend' ? (
+            <div className="flex flex-wrap items-center gap-4">
+              <span className="inline-flex items-center gap-1.5 text-emerald-800">
+                <span className="w-3 h-0.5 bg-emerald-600 inline-block" />
+                Kehadiran Guru (%)
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-sky-800">
+                <span className="w-3 h-0.5 bg-sky-600 inline-block" />
+                Karyawan / Tendik (%)
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-slate-800">
+                <span className="w-3 h-0.5 border-t-2 border-dashed border-slate-800 inline-block" />
+                Rata-rata Semua GTK (%)
+              </span>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-3.5">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-emerald-600 inline-block" />
+                Hadir Tepat
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-teal-600 inline-block" />
+                Dinas Luar
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-amber-500 inline-block" />
+                Terlambat
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-indigo-500 inline-block" />
+                Sakit/Izin/Cuti
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-rose-600 inline-block" />
+                Alpa
+              </span>
+            </div>
+          )}
+          <span className="text-[10.5px] font-medium text-amber-700">
+            Target Disiplin BKD: 95%
+          </span>
+        </div>
+      )}
+
       {/* Main Chart Body */}
       {safeEmployees.length === 0 ? (
-        <div className="h-[240px] flex flex-col items-center justify-center text-center text-xs text-slate-500">
+        <div className="h-[220px] flex flex-col items-center justify-center text-center text-xs text-slate-500">
           <p className="font-semibold text-slate-700">Belum ada data pegawai untuk divisualisasikan.</p>
-          <p className="mt-1">Sinkronkan data Guru &amp; Tendik untuk melihat grafik tren bulanan.</p>
+          <p className="mt-1">Sinkronkan data Guru &amp; Tendik atau impor Excel BKD untuk melihat grafik tren bulanan.</p>
         </div>
       ) : (
-        <div className="h-[270px] w-full pt-3">
-          <ResponsiveContainer width="100%" height="100%">
+        <div
+          className="relative w-full select-none pt-1"
+          onMouseLeave={() => setHoveredMonth(null)}
+        >
+          <svg
+            viewBox={`0 0 ${SVG_W} ${SVG_H}`}
+            className="w-full h-[228px] overflow-visible"
+            role="img"
+            aria-label={`Grafik presensi pegawai tahun ${selectedYear}`}
+          >
+            <defs>
+              <linearGradient id="svgPresensiGuruFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#059669" stopOpacity="0.18" />
+                <stop offset="100%" stopColor="#059669" stopOpacity="0.01" />
+              </linearGradient>
+            </defs>
+
+            {/* Horizontal Grid Lines */}
+            {viewMode === 'trend'
+              ? [0, 25, 50, 75, 100].map(tick => {
+                  const y = yFromPct(tick);
+                  return (
+                    <g key={tick}>
+                      <line
+                        x1={PAD_L}
+                        y1={y}
+                        x2={SVG_W - PAD_R}
+                        y2={y}
+                        stroke="#e2e8f0"
+                        strokeDasharray={tick === 0 ? undefined : '3 3'}
+                      />
+                      <text
+                        x={PAD_L - 8}
+                        y={y + 3.5}
+                        textAnchor="end"
+                        className="fill-slate-500 text-[10px] font-mono"
+                      >
+                        {tick}%
+                      </text>
+                    </g>
+                  );
+                })
+              : [0, 0.25, 0.5, 0.75, 1].map(ratio => {
+                  const val = Math.round(maxStackedTotal * ratio);
+                  const y = PAD_T + PLOT_H * (1 - ratio);
+                  return (
+                    <g key={ratio}>
+                      <line
+                        x1={PAD_L}
+                        y1={y}
+                        x2={SVG_W - PAD_R}
+                        y2={y}
+                        stroke="#e2e8f0"
+                        strokeDasharray={ratio === 0 ? undefined : '3 3'}
+                      />
+                      <text
+                        x={PAD_L - 8}
+                        y={y + 3.5}
+                        textAnchor="end"
+                        className="fill-slate-500 text-[10px] font-mono"
+                      >
+                        {val}
+                      </text>
+                    </g>
+                  );
+                })}
+
+            {/* Active Selected Month Highlight Column */}
+            <rect
+              x={PAD_L + bandW * (selectedMonth - 1)}
+              y={PAD_T}
+              width={bandW}
+              height={PLOT_H}
+              fill="#059669"
+              fillOpacity={0.07}
+              rx={4}
+            />
+
+            {/* Hovered Month Highlight Column */}
+            {hoveredMonth !== null && (
+              <rect
+                x={PAD_L + bandW * (hoveredMonth - 1)}
+                y={PAD_T}
+                width={bandW}
+                height={PLOT_H}
+                fill="#0f172a"
+                fillOpacity={0.05}
+                rx={4}
+              />
+            )}
+
             {viewMode === 'trend' ? (
-              <ComposedChart
-                data={monthlySeries}
-                onClick={handleChartClick}
-                margin={{ top: 10, right: 16, left: -12, bottom: 2 }}
-              >
-                <defs>
-                  <linearGradient id="presensiGuruGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#059669" stopOpacity={0.22} />
-                    <stop offset="95%" stopColor="#059669" stopOpacity={0.01} />
-                  </linearGradient>
-                  <linearGradient id="presensiTendikGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#0284c7" stopOpacity={0.14} />
-                    <stop offset="95%" stopColor="#0284c7" stopOpacity={0.01} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                <XAxis
-                  dataKey="bulanSingkat"
-                  tick={{ fill: '#475569', fontSize: 11, fontWeight: 600 }}
-                  axisLine={{ stroke: '#cbd5e1' }}
-                  tickLine={false}
-                />
-                <YAxis
-                  domain={[75, 100]}
-                  tickFormatter={val => `${val}%`}
-                  tick={{ fill: '#64748b', fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <Tooltip content={<CustomMonthlyTooltip mode="trend" />} />
-                <Legend
-                  verticalAlign="top"
-                  height={28}
-                  wrapperStyle={{ fontSize: '11px', fontWeight: 600 }}
-                />
-                <ReferenceLine
-                  y={95}
+              <>
+                {/* Target 95% Reference Line */}
+                <line
+                  x1={PAD_L}
+                  y1={yFromPct(95)}
+                  x2={SVG_W - PAD_R}
+                  y2={yFromPct(95)}
                   stroke="#d97706"
+                  strokeWidth={1.25}
                   strokeDasharray="4 4"
-                  label={{
-                    value: 'Target BKD 95%',
-                    position: 'insideBottomRight',
-                    fill: '#b45309',
-                    fontSize: 10,
-                    fontWeight: 700
-                  }}
                 />
-                <ReferenceLine
-                  x={activeMonthShort}
-                  stroke="#0f172a"
-                  strokeOpacity={0.35}
-                  strokeWidth={2}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="hadirGuruPct"
-                  name="Kehadiran Guru (%)"
+
+                {/* Guru Area & Line */}
+                <path d={guruAreaPath} fill="url(#svgPresensiGuruFill)" />
+                <polyline
+                  fill="none"
                   stroke="#059669"
                   strokeWidth={2.5}
-                  fill="url(#presensiGuruGrad)"
-                  isAnimationActive={false}
-                  activeDot={{ r: 5, fill: '#059669', stroke: '#ffffff', strokeWidth: 2 }}
-                  dot={{ r: 3, fill: '#059669', strokeWidth: 0 }}
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                  points={guruPoints}
                 />
-                <Area
-                  type="monotone"
-                  dataKey="hadirTendikPct"
-                  name="Karyawan / Tendik (%)"
+
+                {/* Tendik Line */}
+                <polyline
+                  fill="none"
                   stroke="#0284c7"
                   strokeWidth={2.2}
-                  fill="url(#presensiTendikGrad)"
-                  isAnimationActive={false}
-                  activeDot={{ r: 5, fill: '#0284c7', stroke: '#ffffff', strokeWidth: 2 }}
-                  dot={{ r: 3, fill: '#0284c7', strokeWidth: 0 }}
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                  points={tendikPoints}
                 />
-                <Line
-                  type="monotone"
-                  dataKey="hadirSemuaPct"
-                  name="Rata-rata Semua GTK (%)"
+
+                {/* Average Line */}
+                <polyline
+                  fill="none"
                   stroke="#0f172a"
-                  strokeWidth={1.75}
+                  strokeWidth={1.5}
                   strokeDasharray="5 3"
-                  dot={false}
-                  isAnimationActive={false}
-                  activeDot={{ r: 4, fill: '#0f172a' }}
+                  points={semuaPoints}
                 />
-              </ComposedChart>
+
+                {/* Month Data Dots */}
+                {monthlySeries.map((d, i) => {
+                  const cx = xCenter(i);
+                  const isActive = d.month === selectedMonth || d.month === hoveredMonth;
+                  return (
+                    <g key={d.month}>
+                      <circle
+                        cx={cx}
+                        cy={yFromPct(d.hadirGuruPct)}
+                        r={isActive ? 4.5 : d.isRecorded ? 3.2 : 2.2}
+                        fill={d.isRecorded ? '#059669' : '#cbd5e1'}
+                        stroke="#ffffff"
+                        strokeWidth={1.5}
+                      />
+                      <circle
+                        cx={cx}
+                        cy={yFromPct(d.hadirTendikPct)}
+                        r={isActive ? 4 : d.isRecorded ? 2.8 : 2}
+                        fill={d.isRecorded ? '#0284c7' : '#cbd5e1'}
+                        stroke="#ffffff"
+                        strokeWidth={1.5}
+                      />
+                    </g>
+                  );
+                })}
+              </>
             ) : (
-              <BarChart
-                data={monthlySeries}
-                onClick={handleChartClick}
-                margin={{ top: 10, right: 16, left: -12, bottom: 2 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                <XAxis
-                  dataKey="bulanSingkat"
-                  tick={{ fill: '#475569', fontSize: 11, fontWeight: 600 }}
-                  axisLine={{ stroke: '#cbd5e1' }}
-                  tickLine={false}
-                />
-                <YAxis
-                  tick={{ fill: '#64748b', fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <Tooltip content={<CustomMonthlyTooltip mode="composition" />} />
-                <Legend
-                  verticalAlign="top"
-                  height={28}
-                  wrapperStyle={{ fontSize: '11px', fontWeight: 600 }}
-                />
-                <ReferenceLine
-                  x={activeMonthShort}
-                  stroke="#0f172a"
-                  strokeOpacity={0.35}
-                  strokeWidth={2}
-                />
-                <Bar
-                  dataKey="hadirTepatHari"
-                  name="Hadir Tepat (hr)"
-                  stackId="a"
-                  fill="#059669"
-                  radius={[0, 0, 0, 0]}
-                  isAnimationActive={false}
-                />
-                <Bar
-                  dataKey="dinasLuarHari"
-                  name="Dinas Luar (hr)"
-                  stackId="a"
-                  fill="#0d9488"
-                  isAnimationActive={false}
-                />
-                <Bar
-                  dataKey="terlambatHari"
-                  name="Terlambat (hr)"
-                  stackId="a"
-                  fill="#f59e0b"
-                  isAnimationActive={false}
-                />
-                <Bar
-                  dataKey="izinSakitCutiHari"
-                  name="Sakit/Izin/Cuti (hr)"
-                  stackId="a"
-                  fill="#6366f1"
-                  isAnimationActive={false}
-                />
-                <Bar
-                  dataKey="alpaHari"
-                  name="Alpa (hr)"
-                  stackId="a"
-                  fill="#e11d48"
-                  radius={[3, 3, 0, 0]}
-                  isAnimationActive={false}
-                />
-              </BarChart>
+              /* Composition Stacked Bars */
+              monthlySeries.map((d, i) => {
+                const barW = Math.min(34, bandW * 0.56);
+                const x = xCenter(i) - barW / 2;
+                const segments = [
+                  { val: d.hadirTepatHari, color: '#059669' },
+                  { val: d.dinasLuarHari, color: '#0d9488' },
+                  { val: d.terlambatHari, color: '#f59e0b' },
+                  { val: d.izinSakitCutiHari, color: '#6366f1' },
+                  { val: d.alpaHari, color: '#e11d48' }
+                ];
+                let currentY = PAD_T + PLOT_H;
+                return (
+                  <g key={d.month}>
+                    {segments.map((seg, sIdx) => {
+                      if (seg.val <= 0) return null;
+                      const segH = (seg.val / maxStackedTotal) * PLOT_H;
+                      currentY -= segH;
+                      return (
+                        <rect
+                          key={sIdx}
+                          x={x}
+                          y={currentY}
+                          width={barW}
+                          height={Math.max(1.5, segH)}
+                          fill={seg.color}
+                        />
+                      );
+                    })}
+                  </g>
+                );
+              })
             )}
-          </ResponsiveContainer>
+
+            {/* X-Axis Labels + Interactive Hit Zones */}
+            {monthlySeries.map((d, i) => {
+              const cx = xCenter(i);
+              const isSelected = d.month === selectedMonth;
+              return (
+                <g
+                  key={`hit-${d.month}`}
+                  className="cursor-pointer"
+                  onMouseEnter={() => setHoveredMonth(d.month)}
+                  onClick={() => onSelectMonth(d.month)}
+                >
+                  <text
+                    x={cx}
+                    y={SVG_H - 8}
+                    textAnchor="middle"
+                    className={`text-[11px] font-semibold ${
+                      isSelected ? 'fill-emerald-800 font-bold' : 'fill-slate-600'
+                    }`}
+                  >
+                    {d.bulanSingkat}
+                  </text>
+                  <rect
+                    x={PAD_L + bandW * i}
+                    y={PAD_T}
+                    width={bandW}
+                    height={PLOT_H + PAD_B}
+                    fill="transparent"
+                  />
+                </g>
+              );
+            })}
+          </svg>
+
+          {/* Interactive Hover Tooltip */}
+          {hoveredDatum && (
+            <div
+              className={`pointer-events-none absolute top-2 z-20 bg-slate-950 text-white rounded-lg border border-slate-700 shadow-xl px-3.5 py-2.5 text-xs min-w-[230px] ${
+                tooltipAlignRight ? 'left-4' : 'right-4'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-3 border-b border-slate-800 pb-1.5 mb-2">
+                <span className="font-bold text-slate-100">{hoveredDatum.bulanPenuh}</span>
+                <span className="text-[10px] text-slate-400">
+                  {hoveredDatum.isRecorded ? 'Data Tersimpan' : 'Belum Ada Data'}
+                </span>
+              </div>
+
+              {viewMode === 'trend' ? (
+                <div className="space-y-1.5 tabular-nums">
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="flex items-center gap-1.5 text-emerald-300">
+                      <span className="w-2 h-2 rounded-xs bg-emerald-400 inline-block" />
+                      Kehadiran Guru
+                    </span>
+                    <span className="font-bold font-mono text-white">{hoveredDatum.hadirGuruPct}%</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="flex items-center gap-1.5 text-sky-300">
+                      <span className="w-2 h-2 rounded-xs bg-sky-400 inline-block" />
+                      Karyawan / Tendik
+                    </span>
+                    <span className="font-bold font-mono text-white">{hoveredDatum.hadirTendikPct}%</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="flex items-center gap-1.5 text-slate-300">
+                      <span className="w-2 h-0.5 bg-amber-300 inline-block" />
+                      Rata-rata GTK
+                    </span>
+                    <span className="font-bold font-mono text-amber-300">{hoveredDatum.hadirSemuaPct}%</span>
+                  </div>
+                  <div className="pt-1.5 mt-1 border-t border-slate-800 grid grid-cols-3 gap-1.5 text-[10.5px] text-slate-300">
+                    <div>
+                      Telat: <strong className="text-amber-300 font-mono">{hoveredDatum.terlambatHari}</strong>
+                    </div>
+                    <div>
+                      DL: <strong className="text-teal-300 font-mono">{hoveredDatum.dinasLuarHari}</strong>
+                    </div>
+                    <div>
+                      Alpa: <strong className="text-rose-300 font-mono">{hoveredDatum.alpaHari}</strong>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-1 tabular-nums">
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-emerald-300">Hadir Tepat Waktu</span>
+                    <span className="font-bold font-mono">{hoveredDatum.hadirTepatHari} hr</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-amber-300">Terlambat</span>
+                    <span className="font-bold font-mono">{hoveredDatum.terlambatHari} hr</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-cyan-300">Dinas Luar</span>
+                    <span className="font-bold font-mono">{hoveredDatum.dinasLuarHari} hr</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-indigo-300">Sakit / Izin / Cuti</span>
+                    <span className="font-bold font-mono">{hoveredDatum.izinSakitCutiHari} hr</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-rose-300">Tanpa Keterangan (Alpa)</span>
+                    <span className="font-bold font-mono">{hoveredDatum.alpaHari} hr</span>
+                  </div>
+                </div>
+              )}
+
+              <div className="mt-2 pt-1 border-t border-slate-800 text-[10px] text-slate-400">
+                Klik kolom bulan untuk membuka {hoveredDatum.bulanPenuh}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
