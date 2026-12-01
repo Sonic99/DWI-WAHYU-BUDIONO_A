@@ -223,6 +223,7 @@ export const buildDefaultPresensiConfig = (profile: SchoolProfile): PresensiConf
   potonganAlpaPersen: 3,
   tarifMakanHarian: 37000,
   kotaTandaTangan: profile.kota || 'Surabaya',
+  tanggalPengesahanIso: '',
   ttdAtasanNama: profile.kepalaSekolah || 'Dr. Kasminah, M.Pd.',
   ttdAtasanNip: profile.nipKepalaSekolah || '196803151992032004',
   ttdAtasanJabatan: normalizePresensiAtasanJabatan(undefined, profile.namaSekolah),
@@ -253,14 +254,64 @@ export const isValidIsoDateKey = (dateStr: unknown): dateStr is string => {
   return m >= 1 && m <= 12 && d >= 1 && d <= 31;
 };
 
+export const formatTanggalIndonesiaFromIso = (isoDate?: string): string => {
+  if (typeof isoDate !== 'string') return '';
+  const trimmed = isoDate.trim();
+  if (!isValidIsoDateKey(trimmed)) return '';
+  const year = Number(trimmed.slice(0, 4));
+  const month1To12 = Number(trimmed.slice(5, 7));
+  const day = Number(trimmed.slice(8, 10));
+  const monthName = NAMA_BULAN_ID[month1To12 - 1];
+  if (!monthName) return '';
+  return `${day} ${monthName} ${year}`;
+};
+
+export const resolvePresensiSignatureDateLabel = (
+  config: Pick<PresensiConfig, 'kotaTandaTangan' | 'tanggalPengesahanIso'>,
+  daysCount: number,
+  bulanLabel: string,
+  selectedYear: number
+): string => {
+  const kota = (config.kotaTandaTangan || 'Surabaya').trim() || 'Surabaya';
+  const customDateLabel = formatTanggalIndonesiaFromIso(config.tanggalPengesahanIso);
+  const datePart = customDateLabel || `${daysCount} ${bulanLabel} ${selectedYear}`;
+  return `${kota}, ${datePart}`;
+};
+
+export const normalizeTime24Wib = (raw: unknown, fallback = '06:45'): string => {
+  if (typeof raw !== 'string') return fallback;
+  const clean = raw.trim().toUpperCase();
+  if (!clean) return fallback;
+
+  const amPmMatch = clean.match(/^(\d{1,2})[:.](\d{2})(?::\d{2})?\s*(AM|PM)$/);
+  if (amPmMatch) {
+    let h = Number(amPmMatch[1]);
+    const m = Number(amPmMatch[2]);
+    const meridiem = amPmMatch[3];
+    if (h >= 1 && h <= 12 && m >= 0 && m <= 59) {
+      if (meridiem === 'AM') {
+        h = h === 12 ? 0 : h;
+      } else {
+        h = h === 12 ? 12 : h + 12;
+      }
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    }
+  }
+
+  const match24 = clean.match(/^(\d{1,2})[:.](\d{2})(?::\d{2})?$/);
+  if (!match24) return fallback;
+  const h = Number(match24[1]);
+  const m = Number(match24[2]);
+  if (h < 0 || h > 23 || m < 0 || m > 59) return fallback;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+};
+
 export const parseTimeToMinutes = (timeStr?: unknown): number | null => {
   if (typeof timeStr !== 'string' || !timeStr) return null;
-  const clean = timeStr.trim();
-  const match = clean.match(/^(\d{1,2})[:.](\d{2})$/);
-  if (!match) return null;
-  const h = Number(match[1]);
-  const m = Number(match[2]);
-  if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+  const normalized = normalizeTime24Wib(timeStr, '');
+  if (!normalized) return null;
+  const h = Number(normalized.slice(0, 2));
+  const m = Number(normalized.slice(3, 5));
   return h * 60 + m;
 };
 

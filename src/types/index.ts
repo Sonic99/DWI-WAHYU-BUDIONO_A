@@ -1091,6 +1091,7 @@ export interface PresensiConfig {
   potonganAlpaPersen: number;
   tarifMakanHarian: number;
   kotaTandaTangan: string;
+  tanggalPengesahanIso?: string;
   ttdAtasanNama: string;
   ttdAtasanNip: string;
   ttdAtasanJabatan: string;

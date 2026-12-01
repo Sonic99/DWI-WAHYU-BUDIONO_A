@@ -83,8 +83,10 @@ import {
   buildDefaultPresensiConfig,
   buildEmployeesFromGtkMaster,
   deduplicatePresensiEmployees,
+  isValidIsoDateKey,
   normalizePresensiAtasanJabatan,
   normalizePresensiStatus,
+  normalizeTime24Wib,
   purgeSeededDummyAttendanceRecords,
   remapAttendanceMapByEmployeeAliases,
   sanitizeAndCleanAttendanceMap,
@@ -1133,16 +1135,22 @@ export const getStoredPresensiConfig = (): PresensiConfig => {
           h => Boolean(h && typeof h === 'object' && typeof h.date === 'string' && h.date.trim())
         )
       : [];
+    const safeZona =
+      parsed.zonaWaktu === 'WIB' || parsed.zonaWaktu === 'WITA' || parsed.zonaWaktu === 'WIT'
+        ? parsed.zonaWaktu
+        : 'WIB';
+    const rawPengesahan =
+      typeof parsed.tanggalPengesahanIso === 'string' ? parsed.tanggalPengesahanIso.trim() : '';
     return {
       ...base,
       ...parsed,
       namaInstansi: typeof parsed.namaInstansi === 'string' && parsed.namaInstansi ? parsed.namaInstansi : base.namaInstansi,
       namaSubUnit: typeof parsed.namaSubUnit === 'string' && parsed.namaSubUnit ? parsed.namaSubUnit : base.namaSubUnit,
       kodeUnitKerja: typeof parsed.kodeUnitKerja === 'string' && parsed.kodeUnitKerja ? parsed.kodeUnitKerja : base.kodeUnitKerja,
-      zonaWaktu: typeof parsed.zonaWaktu === 'string' && parsed.zonaWaktu ? parsed.zonaWaktu : base.zonaWaktu,
-      defaultJamMasuk: typeof parsed.defaultJamMasuk === 'string' && parsed.defaultJamMasuk ? parsed.defaultJamMasuk : base.defaultJamMasuk,
-      defaultJamPulang: typeof parsed.defaultJamPulang === 'string' && parsed.defaultJamPulang ? parsed.defaultJamPulang : base.defaultJamPulang,
-      defaultJamPulangJumat: typeof parsed.defaultJamPulangJumat === 'string' && parsed.defaultJamPulangJumat ? parsed.defaultJamPulangJumat : base.defaultJamPulangJumat,
+      zonaWaktu: safeZona,
+      defaultJamMasuk: normalizeTime24Wib(parsed.defaultJamMasuk, base.defaultJamMasuk),
+      defaultJamPulang: normalizeTime24Wib(parsed.defaultJamPulang, base.defaultJamPulang),
+      defaultJamPulangJumat: normalizeTime24Wib(parsed.defaultJamPulangJumat, base.defaultJamPulangJumat),
       toleransiKeterlambatanMenit: Number.isFinite(Number(parsed.toleransiKeterlambatanMenit))
         ? Number(parsed.toleransiKeterlambatanMenit)
         : base.toleransiKeterlambatanMenit,
@@ -1156,6 +1164,7 @@ export const getStoredPresensiConfig = (): PresensiConfig => {
         ? Number(parsed.tarifMakanHarian)
         : base.tarifMakanHarian,
       kotaTandaTangan: typeof parsed.kotaTandaTangan === 'string' && parsed.kotaTandaTangan ? parsed.kotaTandaTangan : base.kotaTandaTangan,
+      tanggalPengesahanIso: isValidIsoDateKey(rawPengesahan) ? rawPengesahan : '',
       ttdAtasanNama: typeof parsed.ttdAtasanNama === 'string' && parsed.ttdAtasanNama ? parsed.ttdAtasanNama : base.ttdAtasanNama,
       ttdAtasanNip: typeof parsed.ttdAtasanNip === 'string' && parsed.ttdAtasanNip ? parsed.ttdAtasanNip : base.ttdAtasanNip,
       ttdOperatorNama: typeof parsed.ttdOperatorNama === 'string' && parsed.ttdOperatorNama ? parsed.ttdOperatorNama : base.ttdOperatorNama,
@@ -1173,8 +1182,19 @@ export const getStoredPresensiConfig = (): PresensiConfig => {
 
 export const saveStoredPresensiConfig = (cfg: PresensiConfig): void => {
   const profile = getStoredSchoolProfile();
+  const safeZona =
+    cfg.zonaWaktu === 'WIB' || cfg.zonaWaktu === 'WITA' || cfg.zonaWaktu === 'WIT'
+      ? cfg.zonaWaktu
+      : 'WIB';
+  const rawPengesahan =
+    typeof cfg.tanggalPengesahanIso === 'string' ? cfg.tanggalPengesahanIso.trim() : '';
   const normalizedCfg: PresensiConfig = {
     ...cfg,
+    zonaWaktu: safeZona,
+    defaultJamMasuk: normalizeTime24Wib(cfg.defaultJamMasuk, '06:45'),
+    defaultJamPulang: normalizeTime24Wib(cfg.defaultJamPulang, '15:15'),
+    defaultJamPulangJumat: normalizeTime24Wib(cfg.defaultJamPulangJumat, '11:30'),
+    tanggalPengesahanIso: isValidIsoDateKey(rawPengesahan) ? rawPengesahan : '',
     holidays: Array.isArray(cfg.holidays) ? cfg.holidays : [],
     ttdAtasanJabatan: normalizePresensiAtasanJabatan(
       cfg.ttdAtasanJabatan,

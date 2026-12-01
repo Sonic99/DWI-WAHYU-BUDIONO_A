@@ -13,6 +13,7 @@ import {
   NAMA_HARI_SINGKAT,
   normalizePresensiAtasanJabatan,
   PRESENSI_PREDICATE_SCALE,
+  resolvePresensiSignatureDateLabel,
   resolvePresensiStatusMeta,
   STATUS_PRESENSI_META
 } from '../utils/presensiBkd';
@@ -20,6 +21,7 @@ import { OfficialKopSurat } from './OfficialKopSurat';
 import { KepalaSekolahSignatureSvg, SchoolStampSvg } from './OfficialStamps';
 import {
   Award,
+  Calendar,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -318,6 +320,7 @@ export interface PresensiIndividualReportModalProps {
   onChangeIncludeTtdStamp: (v: boolean) => void;
   resolvedTtdUrl?: string;
   resolvedStempelUrl?: string;
+  onChangeTanggalPengesahan?: (isoDate: string) => void;
   onTriggerPrint: () => void;
 }
 
@@ -342,6 +345,7 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
   onChangeIncludeTtdStamp,
   resolvedTtdUrl,
   resolvedStempelUrl,
+  onChangeTanggalPengesahan,
   onTriggerPrint
 }) => {
   const [templateId, setTemplateId] = useState<IndividualUiTemplateId>('eksekutif-modern');
@@ -687,7 +691,7 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
         monoMode={isMono}
       />
       <OfficialMergedSignatureBlock
-        topLabel={`${config.kotaTandaTangan}, ${daysCount} ${bulanLabel} ${selectedYear}`}
+        topLabel={resolvePresensiSignatureDateLabel(config, daysCount, bulanLabel, selectedYear)}
         jabatan={normalizePresensiAtasanJabatan(config.ttdAtasanJabatan, profile.namaSekolah)}
         nama={config.ttdAtasanNama}
         nip={config.ttdAtasanNip}
@@ -901,6 +905,33 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
               />
               <span>TTD &amp; Stempel Menyatu</span>
             </label>
+            {onChangeTanggalPengesahan && (
+              <div className="inline-flex items-center gap-1.5 bg-slate-800 border border-slate-700 px-2 py-1 rounded-lg">
+                <Calendar className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span className="text-slate-300 font-semibold whitespace-nowrap">Tgl TTD:</span>
+                <input
+                  type="date"
+                  aria-label="Tanggal Pengesahan TTD Individu"
+                  value={config.tanggalPengesahanIso || ''}
+                  onChange={e => onChangeTanggalPengesahan(e.target.value)}
+                  className="bg-slate-900 border border-slate-600 text-white rounded px-1.5 py-0.5 font-mono text-[11px] tabular-nums"
+                />
+                {config.tanggalPengesahanIso ? (
+                  <button
+                    type="button"
+                    onClick={() => onChangeTanggalPengesahan('')}
+                    className="text-[10px] text-amber-300 hover:text-amber-200 underline cursor-pointer whitespace-nowrap"
+                    title="Kembalikan ke tanggal akhir bulan periode"
+                  >
+                    Auto
+                  </button>
+                ) : (
+                  <span className="text-[10px] text-slate-400 whitespace-nowrap">
+                    (Akhir Bulan)
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -1112,7 +1143,7 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                   <div>
                     <div className="text-slate-500 text-[9px] uppercase tracking-wider">Pola Jam Kerja</div>
                     <div className="font-semibold text-slate-900">
-                      {selectedEmp.jamKerja} ({config.defaultJamMasuk}–{config.defaultJamPulang})
+                      {selectedEmp.jamKerja} ({config.defaultJamMasuk}–{config.defaultJamPulang} {config.zonaWaktu || 'WIB'})
                     </div>
                   </div>
                   <div>

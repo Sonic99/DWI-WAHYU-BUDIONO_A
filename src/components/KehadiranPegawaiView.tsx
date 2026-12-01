@@ -43,8 +43,10 @@ import {
   NAMA_BULAN_ID,
   NAMA_HARI_SINGKAT,
   normalizePresensiAtasanJabatan,
+  normalizeTime24Wib,
   recalculateAttendanceMapWithConfig,
   remapAttendanceMapByEmployeeAliases,
+  resolvePresensiSignatureDateLabel,
   resolvePresensiStatusMeta,
   sanitizeHolidaysInAttendanceMap,
   STATUS_PRESENSI_META,
@@ -56,6 +58,7 @@ import {
   PresensiIndividualReportModal
 } from './PresensiIndividualReportModal';
 import { PresensiMonthlyTrendChart } from './PresensiMonthlyTrendChart';
+import { Time24WibInput } from './Time24WibInput';
 import { resolveDirectImageUrl } from './ExamCardBarcode';
 import { PrintTypographyBar } from './PrintTypographyBar';
 import {
@@ -940,6 +943,17 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
   const handleSaveConfig = () => {
     const normalizedDraft: PresensiConfig = {
       ...configDraft,
+      zonaWaktu:
+        configDraft.zonaWaktu === 'WIB' ||
+        configDraft.zonaWaktu === 'WITA' ||
+        configDraft.zonaWaktu === 'WIT'
+          ? configDraft.zonaWaktu
+          : 'WIB',
+      defaultJamMasuk: normalizeTime24Wib(configDraft.defaultJamMasuk, '06:45'),
+      defaultJamPulang: normalizeTime24Wib(configDraft.defaultJamPulang, '15:15'),
+      defaultJamPulangJumat: normalizeTime24Wib(configDraft.defaultJamPulangJumat, '11:30'),
+      kotaTandaTangan: (configDraft.kotaTandaTangan || profile.kota || 'Surabaya').trim(),
+      tanggalPengesahanIso: (configDraft.tanggalPengesahanIso || '').trim(),
       ttdAtasanJabatan: normalizePresensiAtasanJabatan(
         configDraft.ttdAtasanJabatan,
         profile.namaSekolah
@@ -961,9 +975,15 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
     setIsConfigModalOpen(false);
     notify(
       recalcAfterSave
-        ? 'Pengaturan jam kerja & hari libur disimpan + presensi dihitung ulang.'
+        ? 'Pengaturan jam kerja 24 jam WIB & tanggal pengesahan disimpan + presensi dihitung ulang.'
         : 'Pengaturan E-Presensi berhasil disimpan.'
     );
+  };
+
+  const handleUpdateTanggalPengesahan = (nextIso: string) => {
+    const cleanIso = nextIso.trim();
+    setConfig(prev => ({ ...prev, tanggalPengesahanIso: cleanIso }));
+    setConfigDraft(prev => ({ ...prev, tanggalPengesahanIso: cleanIso }));
   };
 
   const handleSaveEmployee = () => {
@@ -1510,6 +1530,8 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
           <button
             onClick={() => {
               setQuickSelectedIds([]);
+              setQuickJamDatang(config.defaultJamMasuk || '06:45');
+              setQuickJamPulang(config.defaultJamPulang || '15:15');
               setIsQuickCheckInOpen(true);
             }}
             className="px-3 py-1.5 text-xs font-semibold bg-white text-emerald-950 hover:bg-emerald-50 rounded-lg flex items-center gap-1.5 shadow-xs cursor-pointer whitespace-nowrap shrink-0"
@@ -2054,25 +2076,27 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Jam Datang</label>
-                  <input
-                    type="time"
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Jam Datang ({config.zonaWaktu} · 24 Jam)
+                  </label>
+                  <Time24WibInput
                     value={cellEditModal.jamDatang}
-                    onChange={e =>
-                      setCellEditModal(p => ({ ...p, jamDatang: e.target.value }))
-                    }
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono"
+                    onChange={val => setCellEditModal(p => ({ ...p, jamDatang: val }))}
+                    zonaWaktu={config.zonaWaktu}
+                    allowEmpty
+                    ariaLabel="Jam Datang"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Jam Pulang</label>
-                  <input
-                    type="time"
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Jam Pulang ({config.zonaWaktu} · 24 Jam)
+                  </label>
+                  <Time24WibInput
                     value={cellEditModal.jamPulang}
-                    onChange={e =>
-                      setCellEditModal(p => ({ ...p, jamPulang: e.target.value }))
-                    }
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono"
+                    onChange={val => setCellEditModal(p => ({ ...p, jamPulang: val }))}
+                    zonaWaktu={config.zonaWaktu}
+                    allowEmpty
+                    ariaLabel="Jam Pulang"
                   />
                 </div>
               </div>
@@ -2187,25 +2211,27 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
               {!dateBatchModal.clearHours && (
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">Jam Datang</label>
-                    <input
-                      type="time"
+                    <label className="block font-bold text-slate-700 mb-1">
+                      Jam Datang ({config.zonaWaktu} · 24 Jam)
+                    </label>
+                    <Time24WibInput
                       value={dateBatchModal.jamDatang}
-                      onChange={e =>
-                        setDateBatchModal(p => ({ ...p, jamDatang: e.target.value }))
-                      }
-                      className="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono"
+                      onChange={val => setDateBatchModal(p => ({ ...p, jamDatang: val }))}
+                      zonaWaktu={config.zonaWaktu}
+                      allowEmpty
+                      ariaLabel="Jam Datang Massal"
                     />
                   </div>
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">Jam Pulang</label>
-                    <input
-                      type="time"
+                    <label className="block font-bold text-slate-700 mb-1">
+                      Jam Pulang ({config.zonaWaktu} · 24 Jam)
+                    </label>
+                    <Time24WibInput
                       value={dateBatchModal.jamPulang}
-                      onChange={e =>
-                        setDateBatchModal(p => ({ ...p, jamPulang: e.target.value }))
-                      }
-                      className="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono"
+                      onChange={val => setDateBatchModal(p => ({ ...p, jamPulang: val }))}
+                      zonaWaktu={config.zonaWaktu}
+                      allowEmpty
+                      ariaLabel="Jam Pulang Massal"
                     />
                   </div>
                 </div>
@@ -2287,21 +2313,29 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Jam Datang</label>
-                  <input
-                    type="time"
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Jam Datang ({config.zonaWaktu})
+                  </label>
+                  <Time24WibInput
                     value={quickJamDatang}
-                    onChange={e => setQuickJamDatang(e.target.value)}
-                    className="w-full border border-slate-300 rounded-lg px-2.5 py-2 font-mono"
+                    onChange={setQuickJamDatang}
+                    zonaWaktu={config.zonaWaktu}
+                    allowEmpty
+                    compact
+                    ariaLabel="Jam Datang Cepat"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Jam Pulang</label>
-                  <input
-                    type="time"
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Jam Pulang ({config.zonaWaktu})
+                  </label>
+                  <Time24WibInput
                     value={quickJamPulang}
-                    onChange={e => setQuickJamPulang(e.target.value)}
-                    className="w-full border border-slate-300 rounded-lg px-2.5 py-2 font-mono"
+                    onChange={setQuickJamPulang}
+                    zonaWaktu={config.zonaWaktu}
+                    allowEmpty
+                    compact
+                    ariaLabel="Jam Pulang Cepat"
                   />
                 </div>
               </div>
@@ -2427,62 +2461,150 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
             <div className="p-5 overflow-y-auto space-y-4 text-xs flex-1">
               {configTab === 'jam' && (
                 <>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <div>
-                      <label className="block font-bold text-slate-700 mb-1">Jam Masuk Baku</label>
-                      <input
-                        type="time"
-                        value={configDraft.defaultJamMasuk}
-                        onChange={e =>
-                          setConfigDraft(p => ({ ...p, defaultJamMasuk: e.target.value }))
-                        }
-                        className="w-full border border-slate-300 rounded-lg px-2.5 py-2 font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-bold text-slate-700 mb-1">Pulang Sen–Kam</label>
-                      <input
-                        type="time"
-                        value={configDraft.defaultJamPulang}
-                        onChange={e =>
-                          setConfigDraft(p => ({ ...p, defaultJamPulang: e.target.value }))
-                        }
-                        className="w-full border border-slate-300 rounded-lg px-2.5 py-2 font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-bold text-slate-700 mb-1">Pulang Jumat</label>
-                      <input
-                        type="time"
-                        value={configDraft.defaultJamPulangJumat}
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-slate-900">
+                          Standar Waktu Indonesia (Format 24 Jam)
+                        </div>
+                        <div className="text-[11px] text-slate-600">
+                          Pengaturan jam masuk &amp; pulang selalu menggunakan format 24 jam (00:00 – 23:59 {configDraft.zonaWaktu}) tanpa AM/PM.
+                        </div>
+                      </div>
+                      <select
+                        aria-label="Zona Waktu Indonesia"
+                        value={configDraft.zonaWaktu}
                         onChange={e =>
                           setConfigDraft(p => ({
                             ...p,
-                            defaultJamPulangJumat: e.target.value
+                            zonaWaktu: e.target.value as 'WIB' | 'WITA' | 'WIT'
                           }))
                         }
-                        className="w-full border border-slate-300 rounded-lg px-2.5 py-2 font-mono"
-                      />
+                        className="border border-slate-300 rounded-lg px-2.5 py-1.5 font-bold bg-white text-slate-900 shrink-0"
+                      >
+                        <option value="WIB">WIB (Indonesia Barat · UTC+7 · 24 Jam)</option>
+                        <option value="WITA">WITA (Indonesia Tengah · UTC+8 · 24 Jam)</option>
+                        <option value="WIT">WIT (Indonesia Timur · UTC+9 · 24 Jam)</option>
+                      </select>
                     </div>
-                    <div>
-                      <label className="block font-bold text-slate-700 mb-1">Toleransi (Menit)</label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={60}
-                        value={configDraft.toleransiKeterlambatanMenit}
-                        onChange={e =>
-                          setConfigDraft(p => ({
-                            ...p,
-                            toleransiKeterlambatanMenit: Number(e.target.value || 0)
-                          }))
-                        }
-                        className="w-full border border-slate-300 rounded-lg px-2.5 py-2 font-mono"
-                      />
+
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">
+                          Jam Masuk Baku ({configDraft.zonaWaktu})
+                        </label>
+                        <Time24WibInput
+                          data-testid="config-jam-masuk"
+                          value={configDraft.defaultJamMasuk}
+                          onChange={val => setConfigDraft(p => ({ ...p, defaultJamMasuk: val }))}
+                          zonaWaktu={configDraft.zonaWaktu}
+                          ariaLabel="Jam Masuk Baku"
+                          defaultHour="06"
+                          defaultMinute="45"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">
+                          Pulang Sen–Kam ({configDraft.zonaWaktu})
+                        </label>
+                        <Time24WibInput
+                          data-testid="config-jam-pulang"
+                          value={configDraft.defaultJamPulang}
+                          onChange={val => setConfigDraft(p => ({ ...p, defaultJamPulang: val }))}
+                          zonaWaktu={configDraft.zonaWaktu}
+                          ariaLabel="Jam Pulang Senin sampai Kamis"
+                          defaultHour="15"
+                          defaultMinute="15"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">
+                          Pulang Jumat ({configDraft.zonaWaktu})
+                        </label>
+                        <Time24WibInput
+                          data-testid="config-jam-pulang-jumat"
+                          value={configDraft.defaultJamPulangJumat}
+                          onChange={val =>
+                            setConfigDraft(p => ({ ...p, defaultJamPulangJumat: val }))
+                          }
+                          zonaWaktu={configDraft.zonaWaktu}
+                          ariaLabel="Jam Pulang Jumat"
+                          defaultHour="11"
+                          defaultMinute="30"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">Toleransi (Menit)</label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={60}
+                          value={configDraft.toleransiKeterlambatanMenit}
+                          onChange={e =>
+                            setConfigDraft(p => ({
+                              ...p,
+                              toleransiKeterlambatanMenit: Number(e.target.value || 0)
+                            }))
+                          }
+                          className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 font-mono tabular-nums bg-white"
+                        />
+                      </div>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-200">
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">
+                        Kota Penandatanganan Laporan
+                      </label>
+                      <input
+                        type="text"
+                        value={configDraft.kotaTandaTangan}
+                        placeholder="Surabaya"
+                        onChange={e =>
+                          setConfigDraft(p => ({ ...p, kotaTandaTangan: e.target.value }))
+                        }
+                        className="w-full border border-slate-300 rounded-lg px-3 py-2"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="font-bold text-slate-700">
+                          Tanggal Pengesahan Laporan TTD
+                        </label>
+                        {configDraft.tanggalPengesahanIso && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfigDraft(p => ({ ...p, tanggalPengesahanIso: '' }))
+                            }
+                            className="text-[11px] font-semibold text-emerald-700 hover:underline cursor-pointer"
+                          >
+                            Akhir Bulan Otomatis
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="date"
+                        aria-label="Tanggal Pengesahan Laporan TTD"
+                        value={configDraft.tanggalPengesahanIso || ''}
+                        onChange={e =>
+                          setConfigDraft(p => ({ ...p, tanggalPengesahanIso: e.target.value }))
+                        }
+                        className="w-full border border-slate-300 rounded-lg px-3 py-1.5 font-mono tabular-nums bg-white"
+                      />
+                      <div className="mt-1 text-[11px] text-slate-500">
+                        Tercetak di TTD:{' '}
+                        <span className="font-semibold text-slate-800">
+                          {resolvePresensiSignatureDateLabel(
+                            configDraft,
+                            daysCount,
+                            bulanLabel,
+                            selectedYear
+                          )}
+                        </span>
+                      </div>
+                    </div>
                     <div className="sm:col-span-2">
                       <label className="block font-bold text-slate-700 mb-1">
                         Jabatan Penandatangan (Kepala Sekolah)
@@ -3273,6 +3395,7 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
           onChangeIncludeTtdStamp={setIncludeTtdStamp}
           resolvedTtdUrl={resolvedTtdUrl}
           resolvedStempelUrl={resolvedStempelUrl}
+          onChangeTanggalPengesahan={handleUpdateTanggalPengesahan}
           onTriggerPrint={() => triggerPrint('individual')}
         />
       )}
@@ -3313,6 +3436,27 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                   />
                   <span>TTD &amp; Stempel</span>
                 </label>
+                <div className="flex items-center gap-1.5 text-xs bg-slate-800 border border-slate-600 px-2.5 py-1 rounded-lg">
+                  <Calendar className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span className="text-slate-300 font-semibold whitespace-nowrap">Tgl TTD:</span>
+                  <input
+                    type="date"
+                    aria-label="Tanggal Pengesahan Laporan Matriks"
+                    value={config.tanggalPengesahanIso || ''}
+                    onChange={e => handleUpdateTanggalPengesahan(e.target.value)}
+                    className="bg-slate-900 border border-slate-600 text-white rounded px-1.5 py-0.5 font-mono text-xs tabular-nums"
+                  />
+                  {config.tanggalPengesahanIso && (
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateTanggalPengesahan('')}
+                      className="text-[11px] text-amber-300 hover:text-amber-200 underline cursor-pointer whitespace-nowrap"
+                      title="Gunakan akhir bulan otomatis"
+                    >
+                      Auto
+                    </button>
+                  )}
+                </div>
                 <button
                   onClick={() => triggerPrint('matrix')}
                   className="px-3.5 py-1.5 bg-sky-400 hover:bg-sky-300 text-slate-950 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer"
@@ -3486,7 +3630,7 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                     />
 
                     <OfficialMergedSignatureBlock
-                      topLabel={`${config.kotaTandaTangan}, ${daysCount} ${bulanLabel} ${selectedYear}`}
+                      topLabel={resolvePresensiSignatureDateLabel(config, daysCount, bulanLabel, selectedYear)}
                       jabatan={normalizePresensiAtasanJabatan(
                         config.ttdAtasanJabatan,
                         profile.namaSekolah
