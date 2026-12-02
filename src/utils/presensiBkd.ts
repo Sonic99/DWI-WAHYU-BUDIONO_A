@@ -1196,44 +1196,168 @@ export const seedAttendanceMonthForEmployees = (
   return currentMap || {};
 };
 
+export const buildNormalizedDailyRecord = ({
+  dateStr,
+  status,
+  jamDatang,
+  jamPulang,
+  keterangan,
+  polaKerja,
+  hasBukti,
+  kategoriBukti,
+  config
+}: {
+  dateStr: string;
+  status: PresensiStatusType;
+  jamDatang?: string;
+  jamPulang?: string;
+  keterangan?: string;
+  polaKerja?: string;
+  hasBukti?: boolean;
+  kategoriBukti?: string;
+  config: PresensiConfig;
+}): DailyPresensiRecord => {
+  const normalizedStatus = normalizePresensiStatus(status);
+  const isLupaAbsen = normalizedStatus === 'LUPA_ABSEN';
+  const noTimes =
+    normalizedStatus === 'LIBUR' ||
+    normalizedStatus === 'ALPA' ||
+    normalizedStatus === 'SAKIT' ||
+    normalizedStatus === 'IZIN' ||
+    normalizedStatus === 'CUTI';
+  const cleanKet =
+    typeof keterangan === 'string' && keterangan.trim() ? keterangan.trim() : undefined;
+
+  if (isLupaAbsen) {
+    return {
+      date: dateStr,
+      status: 'LUPA_ABSEN',
+      jamDatang: '00:00',
+      jamPulang: '00:00',
+      ...(polaKerja ? { polaKerja } : {}),
+      menitTerlambat: 0,
+      menitPulangAwal: 0,
+      keterangan: cleanKet || 'LA Lupa Absen',
+      ...(hasBukti ? { hasBukti, kategoriBukti } : {})
+    };
+  }
+
+  if (noTimes) {
+    return {
+      date: dateStr,
+      status: normalizedStatus,
+      jamDatang: undefined,
+      jamPulang: undefined,
+      ...(polaKerja ? { polaKerja } : {}),
+      menitTerlambat: 0,
+      menitPulangAwal: 0,
+      keterangan: cleanKet,
+      ...(hasBukti ? { hasBukti, kategoriBukti } : {})
+    };
+  }
+
+  const cleanDatang =
+    typeof jamDatang === 'string' && jamDatang.trim()
+      ? isZeroTimeValue(jamDatang)
+        ? '00:00'
+        : normalizeTime24Wib(jamDatang, jamDatang.trim())
+      : undefined;
+  const cleanPulang =
+    typeof jamPulang === 'string' && jamPulang.trim()
+      ? isZeroTimeValue(jamPulang)
+        ? '00:00'
+        : normalizeTime24Wib(jamPulang, jamPulang.trim())
+      : undefined;
+
+  if (normalizedStatus === 'HADIR' || normalizedStatus === 'TERLAMBAT') {
+    const hasValidDatang = Boolean(cleanDatang && !isZeroTimeValue(cleanDatang));
+    const evalLate = hasValidDatang
+      ? evaluateLatenessStatus(
+          cleanDatang,
+          config.defaultJamMasuk,
+          config.toleransiKeterlambatanMenit
+        )
+      : {
+          isLate: normalizedStatus === 'TERLAMBAT',
+          rawMinutesLate: 0,
+          netMinutesLate: 0
+        };
+
+    const finalStatus: PresensiStatusType = hasValidDatang
+      ? evalLate.isLate
+        ? 'TERLAMBAT'
+        : 'HADIR'
+      : normalizedStatus;
+
+    const earlyMins =
+      cleanPulang && !isZeroTimeValue(cleanPulang)
+        ? evaluateEarlyLeaveMinutes(cleanPulang, dateStr, config)
+        : 0;
+
+    return {
+      date: dateStr,
+      status: finalStatus,
+      jamDatang: cleanDatang,
+      jamPulang: cleanPulang,
+      ...(polaKerja ? { polaKerja } : {}),
+      menitTerlambat: finalStatus === 'TERLAMBAT' ? evalLate.netMinutesLate : 0,
+      menitPulangAwal: earlyMins,
+      keterangan: cleanKet,
+      ...(hasBukti ? { hasBukti, kategoriBukti } : {})
+    };
+  }
+
+  const dlEarlyMins =
+    (normalizedStatus === 'DL_MASUK' || normalizedStatus === 'DL_PULANG') &&
+    cleanPulang &&
+    !isZeroTimeValue(cleanPulang)
+      ? evaluateEarlyLeaveMinutes(cleanPulang, dateStr, config)
+      : 0;
+
+  return {
+    date: dateStr,
+    status: normalizedStatus,
+    jamDatang: cleanDatang,
+    jamPulang: cleanPulang,
+    ...(polaKerja ? { polaKerja } : {}),
+    menitTerlambat: 0,
+    menitPulangAwal: dlEarlyMins,
+    keterangan: cleanKet,
+    ...(hasBukti ? { hasBukti, kategoriBukti } : {})
+  };
+};
+
+export const recalculateEmployeeRecordsWithConfig = (
+  empRecords: Record<string, DailyPresensiRecord> | undefined,
+  config: PresensiConfig,
+  fallbackPolaKerja?: string
+): Record<string, DailyPresensiRecord> => {
+  const nextRecs: Record<string, DailyPresensiRecord> = {};
+  if (!empRecords || typeof empRecords !== 'object') return nextRecs;
+  Object.entries(empRecords).forEach(([dateStr, rec]) => {
+    if (!rec || typeof rec !== 'object') return;
+    nextRecs[dateStr] = buildNormalizedDailyRecord({
+      dateStr: rec.date || dateStr,
+      status: rec.status,
+      jamDatang: rec.jamDatang,
+      jamPulang: rec.jamPulang,
+      keterangan: rec.keterangan,
+      polaKerja: rec.polaKerja || fallbackPolaKerja,
+      hasBukti: rec.hasBukti,
+      kategoriBukti: rec.kategoriBukti,
+      config
+    });
+  });
+  return nextRecs;
+};
+
 export const recalculateAttendanceMapWithConfig = (
   currentMap: Record<string, Record<string, DailyPresensiRecord>>,
   config: PresensiConfig
 ): Record<string, Record<string, DailyPresensiRecord>> => {
   const nextMap: Record<string, Record<string, DailyPresensiRecord>> = {};
-  Object.entries(currentMap).forEach(([empId, recs]) => {
-    const nextRecs: Record<string, DailyPresensiRecord> = {};
-    Object.entries(recs).forEach(([dateStr, rec]) => {
-      if (rec.status === 'LUPA_ABSEN') {
-        nextRecs[dateStr] = {
-          ...rec,
-          jamDatang: '00:00',
-          jamPulang: '00:00',
-          menitTerlambat: 0,
-          menitPulangAwal: 0
-        };
-      } else if (
-        (rec.status === 'HADIR' || rec.status === 'TERLAMBAT') &&
-        rec.jamDatang &&
-        !isZeroTimeValue(rec.jamDatang)
-      ) {
-        const evalRes = evaluateLatenessStatus(
-          rec.jamDatang,
-          config.defaultJamMasuk,
-          config.toleransiKeterlambatanMenit
-        );
-        const earlyMins = evaluateEarlyLeaveMinutes(rec.jamPulang, dateStr, config);
-        nextRecs[dateStr] = {
-          ...rec,
-          status: evalRes.isLate ? 'TERLAMBAT' : 'HADIR',
-          menitTerlambat: evalRes.isLate ? evalRes.netMinutesLate : 0,
-          menitPulangAwal: earlyMins
-        };
-      } else {
-        nextRecs[dateStr] = rec;
-      }
-    });
-    nextMap[empId] = nextRecs;
+  Object.entries(currentMap || {}).forEach(([empId, recs]) => {
+    nextMap[empId] = recalculateEmployeeRecordsWithConfig(recs, config);
   });
   return nextMap;
 };

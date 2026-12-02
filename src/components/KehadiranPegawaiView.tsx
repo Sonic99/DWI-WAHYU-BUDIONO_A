@@ -30,6 +30,7 @@ import {
   syncPresensiDatabaseFromIdb
 } from '../services/presensiDatabase';
 import {
+  buildNormalizedDailyRecord,
   calculateEmployeeMonthlySummary,
   deduplicatePresensiEmployees,
   downloadPresensiExcelTemplate,
@@ -48,6 +49,7 @@ import {
   normalizeTime24Wib,
   purgeSeededDummyAttendanceWithReport,
   recalculateAttendanceMapWithConfig,
+  recalculateEmployeeRecordsWithConfig,
   reconcileHolidayChangesInAttendanceMap,
   remapAttendanceMapByEmployeeAliases,
   resolvePresensiSignatureDateLabel,
@@ -716,43 +718,21 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
       cellEditModal;
 
     const buildRecForEmp = (targetEmp: PresensiEmployeeItem): DailyPresensiRecord => {
-      const isLupaAbsen = status === 'LUPA_ABSEN';
-      const noTimes =
-        status === 'LIBUR' ||
-        status === 'ALPA' ||
-        status === 'SAKIT' ||
-        status === 'IZIN' ||
-        status === 'CUTI';
-      const evalLate =
-        (status === 'HADIR' || status === 'TERLAMBAT') && !noTimes
-          ? evaluateLatenessStatus(
-              jamDatang,
-              config.defaultJamMasuk,
-              config.toleransiKeterlambatanMenit
-            )
-          : { isLate: false, netMinutesLate: 0 };
-      const finalStatus: PresensiStatusType =
-        status === 'HADIR' && evalLate.isLate ? 'TERLAMBAT' : status;
-      const earlyMins =
-        !noTimes && !isLupaAbsen && jamPulang
-          ? evaluateEarlyLeaveMinutes(jamPulang, dateStr, config)
-          : 0;
-      return {
-        date: dateStr,
-        status: finalStatus,
-        jamDatang: isLupaAbsen ? '00:00' : noTimes ? undefined : jamDatang || undefined,
-        jamPulang: isLupaAbsen ? '00:00' : noTimes ? undefined : jamPulang || undefined,
+      const existing = attendanceMapRef.current[targetEmp.id]?.[dateStr];
+      return buildNormalizedDailyRecord({
+        dateStr,
+        status,
+        jamDatang,
+        jamPulang,
+        keterangan,
         polaKerja: targetEmp.jamKerja,
-        menitTerlambat:
-          isLupaAbsen || noTimes
-            ? 0
-            : finalStatus === 'TERLAMBAT'
-            ? Math.max(1, evalLate.netMinutesLate || 5)
-            : 0,
-        menitPulangAwal: isLupaAbsen || noTimes ? 0 : earlyMins,
-        keterangan: keterangan.trim() || (isLupaAbsen ? 'LA Lupa Absen' : undefined)
-      };
+        hasBukti: existing?.hasBukti,
+        kategoriBukti: existing?.kategoriBukti,
+        config
+      });
     };
+
+    const previewSaved = buildRecForEmp(employee);
 
     setAttendanceMap(prev => {
       const next = { ...prev };
@@ -763,17 +743,83 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
       } else {
         next[employee.id] = {
           ...(next[employee.id] || {}),
-          [dateStr]: buildRecForEmp(employee)
+          [dateStr]: previewSaved
         };
       }
       return next;
     });
 
     setCellEditModal(prev => ({ ...prev, isOpen: false }));
+    const metaSaved = resolvePresensiStatusMeta(previewSaved.status);
     notify(
       applyToAll
-        ? `Status presensi tanggal ${dateStr} diterapkan ke seluruh ${employees.length} GTK.`
-        : `Presensi ${employee.nama} tanggal ${dateStr} diperbarui.`
+        ? `Status [${metaSaved.code}] ${metaSaved.label} tanggal ${dateStr} diterapkan ke seluruh ${employees.length} GTK.`
+        : `Presensi ${employee.nama} tanggal ${dateStr} diperbarui (${metaSaved.label}${
+            previewSaved.menitTerlambat ? `, telat ${previewSaved.menitTerlambat}m` : ''
+          }) & predikat dihitung ulang.`
+    );
+  };
+
+  const handleInlineUpdateDateForEmp = useCallback(
+    (
+      emp: PresensiEmployeeItem,
+      dateStr: string,
+      patch: {
+        status: PresensiStatusType;
+        jamDatang?: string;
+        jamPulang?: string;
+        keterangan?: string;
+      }
+    ) => {
+      setAttendanceMap(prev => {
+        const currentEmpRecs = prev[emp.id] || {};
+        const existing = currentEmpRecs[dateStr];
+        const nextRec = buildNormalizedDailyRecord({
+          dateStr,
+          status: patch.status,
+          jamDatang: patch.jamDatang,
+          jamPulang: patch.jamPulang,
+          keterangan: patch.keterangan,
+          polaKerja: emp.jamKerja,
+          hasBukti: existing?.hasBukti,
+          kategoriBukti: existing?.kategoriBukti,
+          config
+        });
+        return {
+          ...prev,
+          [emp.id]: {
+            ...currentEmpRecs,
+            [dateStr]: nextRec
+          }
+        };
+      });
+    },
+    [config]
+  );
+
+  const handleRecalculateEmpAttendance = useCallback(
+    (emp: PresensiEmployeeItem) => {
+      setAttendanceMap(prev => ({
+        ...prev,
+        [emp.id]: recalculateEmployeeRecordsWithConfig(prev[emp.id], config, emp.jamKerja)
+      }));
+    },
+    [config]
+  );
+
+  const handleRecalculateAllAttendance = () => {
+    setAttendanceMap(prev => {
+      const recalculated = recalculateAttendanceMapWithConfig(prev, config);
+      return sanitizeHolidaysInAttendanceMap(
+        recalculated,
+        config.holidays || [],
+        employees,
+        config,
+        false
+      );
+    });
+    notify(
+      `Seluruh log datang/pulang, keterlambatan, dan total predikat ${employees.length} GTK berhasil dihitung ulang secara otomatis.`
     );
   };
 
@@ -1635,6 +1681,15 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
           </button>
 
           <button
+            onClick={handleRecalculateAllAttendance}
+            className="px-3 py-1.5 text-xs font-semibold bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-lg flex items-center gap-1.5 shadow-xs cursor-pointer whitespace-nowrap shrink-0"
+            title="Hitung ulang otomatis status Hadir/Terlambat sesuai jam datang & pulang serta perbarui seluruh total predikat absen"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Hitung Ulang Predikat</span>
+          </button>
+
+          <button
             onClick={() => {
               setConfigDraft(config);
               setEditingHolidayId(null);
@@ -2232,6 +2287,33 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                   />
                 </div>
               </div>
+
+              {(cellEditModal.status === 'HADIR' || cellEditModal.status === 'TERLAMBAT') && (() => {
+                const livePreview = buildNormalizedDailyRecord({
+                  dateStr: cellEditModal.dateStr,
+                  status: cellEditModal.status,
+                  jamDatang: cellEditModal.jamDatang,
+                  jamPulang: cellEditModal.jamPulang,
+                  keterangan: cellEditModal.keterangan,
+                  config
+                });
+                const liveMeta = resolvePresensiStatusMeta(livePreview.status);
+                return (
+                  <div className="px-3 py-2 rounded-lg border border-emerald-200 bg-emerald-50/70 text-[11px] text-emerald-950 flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      <strong>Hitung Otomatis:</strong> [{liveMeta.code}] {liveMeta.label}
+                    </span>
+                    <span className="font-mono font-bold tabular-nums">
+                      {livePreview.menitTerlambat
+                        ? `Telat +${livePreview.menitTerlambat}m`
+                        : 'Tepat Waktu'}
+                      {livePreview.menitPulangAwal
+                        ? ` · Pulang Awal -${livePreview.menitPulangAwal}m`
+                        : ''}
+                    </span>
+                  </div>
+                );
+              })()}
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
@@ -3774,6 +3856,16 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
               handleOpenCellEdit(selectedIndividualEmp, dateStr);
             }
           }}
+          onInlineUpdateDate={(dateStr, patch) => {
+            if (selectedIndividualEmp) {
+              handleInlineUpdateDateForEmp(selectedIndividualEmp, dateStr, patch);
+            }
+          }}
+          onRecalculateEmployee={() => {
+            if (selectedIndividualEmp) {
+              handleRecalculateEmpAttendance(selectedIndividualEmp);
+            }
+          }}
           onTriggerPrint={() => triggerPrint('individual')}
         />
       )}
@@ -3939,7 +4031,11 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                             return (
                               <td
                                 key={col.dateStr}
-                                className={`border border-slate-900 text-center font-bold ${
+                                onClick={() => handleOpenCellEdit(emp, col.dateStr)}
+                                title={`Klik untuk ubah presensi ${emp.nama} tgl ${col.dateStr}${
+                                  rec?.jamDatang ? ` (${rec.jamDatang}–${rec.jamPulang || '-'})` : ''
+                                }`}
+                                className={`border border-slate-900 text-center font-bold cursor-pointer hover:ring-1 hover:ring-emerald-600 ${
                                   isUnrecordedWeekday
                                     ? 'bg-slate-50 text-slate-400'
                                     : st === 'LIBUR'

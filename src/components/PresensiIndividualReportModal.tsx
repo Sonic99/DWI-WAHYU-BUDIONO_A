@@ -10,6 +10,8 @@ import {
 } from '../types';
 import {
   evaluateAttendancePredicate,
+  getDefaultJamDinasForDate,
+  isZeroTimeValue,
   NAMA_HARI_SINGKAT,
   normalizePresensiAtasanJabatan,
   PRESENSI_PREDICATE_SCALE,
@@ -19,17 +21,20 @@ import {
 } from '../utils/presensiBkd';
 import { OfficialKopSurat } from './OfficialKopSurat';
 import { KepalaSekolahSignatureSvg, SchoolStampSvg } from './OfficialStamps';
+import { Time24WibInput } from './Time24WibInput';
 import {
   Award,
   Calendar,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Edit3,
   IdCard,
   LayoutTemplate,
   Palette,
   Printer,
+  RefreshCw,
   Type,
   X
 } from 'lucide-react';
@@ -323,6 +328,16 @@ export interface PresensiIndividualReportModalProps {
   resolvedStempelUrl?: string;
   onChangeTanggalPengesahan?: (isoDate: string) => void;
   onEditDate?: (dateStr: string) => void;
+  onInlineUpdateDate?: (
+    dateStr: string,
+    patch: {
+      status: PresensiStatusType;
+      jamDatang?: string;
+      jamPulang?: string;
+      keterangan?: string;
+    }
+  ) => void;
+  onRecalculateEmployee?: () => void;
   onTriggerPrint: () => void;
 }
 
@@ -349,6 +364,8 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
   resolvedStempelUrl,
   onChangeTanggalPengesahan,
   onEditDate,
+  onInlineUpdateDate,
+  onRecalculateEmployee,
   onTriggerPrint
 }) => {
   const [templateId, setTemplateId] = useState<IndividualUiTemplateId>('eksekutif-modern');
@@ -359,6 +376,8 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
   const [showCalendarGrid, setShowCalendarGrid] = useState<boolean>(true);
   const [showNarrative, setShowNarrative] = useState<boolean>(true);
   const [showPredicateSection, setShowPredicateSection] = useState<boolean>(true);
+  const [inlineEditMode, setInlineEditMode] = useState<boolean>(false);
+  const [recalcNotice, setRecalcNotice] = useState<string | null>(null);
 
   const effectiveFontKey: Exclude<IndividualFontPresetId, 'auto'> =
     fontPreset === 'auto' ? TEMPLATE_DEFAULT_FONT[templateId] : fontPreset;
@@ -607,6 +626,317 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
     </table>
   );
 
+  const triggerManualRecalculate = () => {
+    onRecalculateEmployee?.();
+    const msg = `Total kehadiran (${summary.persentaseHadir}%) & Predikat ${predicate.grade} (${predicate.label}) otomatis dihitung ulang dari jam datang & pulang.`;
+    setRecalcNotice(msg);
+    window.setTimeout(() => {
+      setRecalcNotice(prev => (prev === msg ? null : prev));
+    }, 4000);
+  };
+
+  const renderInlineActionStrip = () => {
+    if (!onInlineUpdateDate && !onRecalculateEmployee) return null;
+    return (
+      <div className="mb-2.5 p-2 rounded-lg border border-emerald-200 bg-emerald-50/80 flex flex-wrap items-center justify-between gap-2 print:hidden">
+        <div className="text-[10px] text-emerald-950 leading-snug">
+          <span className="font-bold">
+            {inlineEditMode
+              ? 'Mode Edit Harian Aktif:'
+              : 'Koreksi Presensi Harian:'}
+          </span>{' '}
+          {inlineEditMode
+            ? `Ubah status atau jam datang/pulang (${config.zonaWaktu}) di bawah — status Tepat/Telat, total hadir, dan predikat (${predicate.grade} · ${summary.persentaseHadir}%) otomatis terhitung ulang.`
+            : 'Klik Edit pada baris tanggal atau aktifkan Edit Harian di samping Jam Datang & Pulang untuk koreksi data dan hitung ulang predikat otomatis.'}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {onInlineUpdateDate && (
+            <button
+              type="button"
+              onClick={() => setInlineEditMode(v => !v)}
+              className={`px-2.5 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 cursor-pointer border transition-colors ${
+                inlineEditMode
+                  ? 'bg-slate-900 text-white border-slate-900 hover:bg-slate-800'
+                  : 'bg-emerald-700 text-white border-emerald-700 hover:bg-emerald-800'
+              }`}
+            >
+              <Edit3 className="w-3 h-3" />
+              <span>
+                {inlineEditMode ? 'Tutup Editor & Pratinjau Cetak' : 'Edit Langsung Jam Datang & Pulang'}
+              </span>
+            </button>
+          )}
+          {onRecalculateEmployee && (
+            <button
+              type="button"
+              onClick={triggerManualRecalculate}
+              className="px-2.5 py-1 rounded-md text-[10px] font-bold bg-white hover:bg-amber-50 text-amber-900 border border-amber-300 flex items-center gap-1 cursor-pointer"
+              title="Hitung ulang otomatis Hadir/Terlambat, menit terlambat, pulang awal, dan Predikat Absen"
+            >
+              <RefreshCw className="w-3 h-3 text-amber-600" />
+              <span>Hitung Ulang Predikat</span>
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const renderInlineDailyEditorTable = () => {
+    if (!onInlineUpdateDate) return null;
+    return (
+      <div className="border border-emerald-300 rounded-lg overflow-hidden bg-white print:hidden mb-3">
+        <div className="px-3 py-2 bg-emerald-950 text-white flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+          <div className="flex items-center gap-2">
+            <Clock className="w-3.5 h-3.5 text-emerald-300" />
+            <span className="font-bold">
+              Editor Harian Presensi · {selectedEmp.nama} ({bulanLabel} {selectedYear})
+            </span>
+          </div>
+          <div className="text-[10px] text-emerald-200 tabular-nums">
+            Jam Dinas: Masuk {config.defaultJamMasuk} · Pulang {config.defaultJamPulang} (Jum&apos;at {config.defaultJamPulangJumat}) {config.zonaWaktu}
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-[10px]">
+            <thead>
+              <tr className="bg-slate-100 text-slate-800 border-b border-slate-300">
+                <th className="py-1.5 px-1.5 text-center border-r border-slate-200 w-9">Tgl</th>
+                <th className="py-1.5 px-1.5 text-center border-r border-slate-200 w-11">Hari</th>
+                <th className="py-1.5 px-2 text-left border-r border-slate-200 min-w-[140px]">Status Kehadiran</th>
+                <th className="py-1.5 px-2 text-center border-r border-slate-200 min-w-[118px]">
+                  Jam Datang ({config.zonaWaktu})
+                </th>
+                <th className="py-1.5 px-2 text-center border-r border-slate-200 min-w-[118px]">
+                  Jam Pulang ({config.zonaWaktu})
+                </th>
+                <th className="py-1.5 px-2 text-center border-r border-slate-200 min-w-[105px]">
+                  Hitung Otomatis
+                </th>
+                <th className="py-1.5 px-2 text-left border-r border-slate-200 min-w-[140px]">
+                  Keterangan
+                </th>
+                <th className="py-1.5 px-1.5 text-center min-w-[92px]">Aksi Cepat</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {dayColumns.map(col => {
+                const rec = empRecords[col.dateStr];
+                const isUnrecordedWeekday = !rec && !col.isWeekend && !col.holiday;
+                const effectiveStatus: PresensiStatusType =
+                  rec?.status || (col.isWeekend || col.holiday ? 'LIBUR' : 'HADIR');
+                const meta = resolvePresensiStatusMeta(effectiveStatus);
+                const isLupaAbsen = effectiveStatus === 'LUPA_ABSEN';
+                const isNoTimeStatus =
+                  effectiveStatus === 'LIBUR' ||
+                  effectiveStatus === 'SAKIT' ||
+                  effectiveStatus === 'IZIN' ||
+                  effectiveStatus === 'CUTI' ||
+                  effectiveStatus === 'ALPA';
+                const duty = getDefaultJamDinasForDate(col.dateStr, config);
+                const currentDatang = isLupaAbsen
+                  ? '00:00'
+                  : isNoTimeStatus
+                  ? ''
+                  : rec?.jamDatang || '';
+                const currentPulang = isLupaAbsen
+                  ? '00:00'
+                  : isNoTimeStatus
+                  ? ''
+                  : rec?.jamPulang || '';
+                const currentKet = rec?.keterangan || '';
+                const badgeStyle = isUnrecordedWeekday
+                  ? { color: '#64748b', backgroundColor: '#f8fafc', borderColor: '#cbd5e1' }
+                  : getStatusInlineBadgeStyle(effectiveStatus);
+
+                return (
+                  <tr
+                    key={col.dateStr}
+                    className={
+                      effectiveStatus === 'LIBUR' || isUnrecordedWeekday
+                        ? 'bg-slate-50/80'
+                        : 'bg-white hover:bg-emerald-50/30'
+                    }
+                  >
+                    <td
+                      className="py-1 px-1.5 text-center font-bold border-r border-slate-200 tabular-nums"
+                      style={{ fontFamily: activeFonts.monoFont }}
+                    >
+                      {String(col.day).padStart(2, '0')}
+                    </td>
+                    <td
+                      className={`py-1 px-1.5 text-center border-r border-slate-200 font-semibold ${
+                        col.isWeekend || col.holiday ? 'text-rose-700' : 'text-slate-700'
+                      }`}
+                    >
+                      {col.dayName}
+                    </td>
+                    <td className="py-1 px-1.5 border-r border-slate-200">
+                      <select
+                        aria-label={`Status presensi tanggal ${col.dateStr}`}
+                        value={effectiveStatus}
+                        onChange={e => {
+                          const nextSt = e.target.value as PresensiStatusType;
+                          const nextNoTimes =
+                            nextSt === 'LIBUR' ||
+                            nextSt === 'SAKIT' ||
+                            nextSt === 'IZIN' ||
+                            nextSt === 'CUTI' ||
+                            nextSt === 'ALPA';
+                          onInlineUpdateDate(col.dateStr, {
+                            status: nextSt,
+                            jamDatang:
+                              nextSt === 'LUPA_ABSEN'
+                                ? '00:00'
+                                : nextNoTimes
+                                ? undefined
+                                : currentDatang && !isZeroTimeValue(currentDatang)
+                                ? currentDatang
+                                : duty.jamDatang,
+                            jamPulang:
+                              nextSt === 'LUPA_ABSEN'
+                                ? '00:00'
+                                : nextNoTimes
+                                ? undefined
+                                : currentPulang && !isZeroTimeValue(currentPulang)
+                                ? currentPulang
+                                : duty.jamPulang,
+                            keterangan: currentKet
+                          });
+                        }}
+                        className="w-full border border-slate-300 rounded px-1.5 py-1 bg-white text-[10px] font-semibold"
+                      >
+                        {(Object.keys(STATUS_PRESENSI_META) as PresensiStatusType[]).map(k => (
+                          <option key={k} value={k}>
+                            [{STATUS_PRESENSI_META[k].code}] {STATUS_PRESENSI_META[k].label}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="py-1 px-1.5 border-r border-slate-200">
+                      <Time24WibInput
+                        compact
+                        allowEmpty
+                        disabled={isLupaAbsen || isNoTimeStatus}
+                        zonaWaktu={config.zonaWaktu}
+                        value={currentDatang}
+                        ariaLabel={`Jam Datang ${col.dateStr}`}
+                        onChange={nextVal => {
+                          const resolvedStatus: PresensiStatusType =
+                            nextVal && (isNoTimeStatus || isUnrecordedWeekday)
+                              ? 'HADIR'
+                              : effectiveStatus;
+                          onInlineUpdateDate(col.dateStr, {
+                            status: resolvedStatus,
+                            jamDatang: nextVal || undefined,
+                            jamPulang:
+                              currentPulang ||
+                              (nextVal && !isZeroTimeValue(nextVal) ? duty.jamPulang : undefined),
+                            keterangan: currentKet
+                          });
+                        }}
+                      />
+                    </td>
+                    <td className="py-1 px-1.5 border-r border-slate-200">
+                      <Time24WibInput
+                        compact
+                        allowEmpty
+                        disabled={isLupaAbsen || isNoTimeStatus}
+                        zonaWaktu={config.zonaWaktu}
+                        value={currentPulang}
+                        ariaLabel={`Jam Pulang ${col.dateStr}`}
+                        onChange={nextVal => {
+                          const resolvedStatus: PresensiStatusType =
+                            nextVal && (isNoTimeStatus || isUnrecordedWeekday)
+                              ? 'HADIR'
+                              : effectiveStatus;
+                          onInlineUpdateDate(col.dateStr, {
+                            status: resolvedStatus,
+                            jamDatang:
+                              currentDatang ||
+                              (nextVal && !isZeroTimeValue(nextVal) ? duty.jamDatang : undefined),
+                            jamPulang: nextVal || undefined,
+                            keterangan: currentKet
+                          });
+                        }}
+                      />
+                    </td>
+                    <td className="py-1 px-1.5 text-center border-r border-slate-200 tabular-nums">
+                      <span
+                        className="inline-block px-1.5 py-0.5 rounded-xs border text-[9px] font-bold"
+                        style={badgeStyle}
+                      >
+                        {isUnrecordedWeekday
+                          ? 'Belum Diisi'
+                          : isLupaAbsen
+                          ? 'LA (00:00)'
+                          : `${meta.code}${
+                              rec?.menitTerlambat ? ` +${rec.menitTerlambat}m` : ''
+                            }${rec?.menitPulangAwal ? ` · Awal -${rec.menitPulangAwal}m` : ''}`}
+                      </span>
+                    </td>
+                    <td className="py-1 px-1.5 border-r border-slate-200">
+                      <input
+                        type="text"
+                        aria-label={`Keterangan ${col.dateStr}`}
+                        value={currentKet}
+                        placeholder={col.holiday ? col.holiday.name : 'Catatan opsional...'}
+                        onChange={e =>
+                          onInlineUpdateDate(col.dateStr, {
+                            status: isUnrecordedWeekday ? 'HADIR' : effectiveStatus,
+                            jamDatang:
+                              isNoTimeStatus || isLupaAbsen
+                                ? currentDatang
+                                : currentDatang || duty.jamDatang,
+                            jamPulang:
+                              isNoTimeStatus || isLupaAbsen
+                                ? currentPulang
+                                : currentPulang || duty.jamPulang,
+                            keterangan: e.target.value
+                          })
+                        }
+                        className="w-full border border-slate-300 rounded px-1.5 py-1 bg-white text-[10px]"
+                      />
+                    </td>
+                    <td className="py-1 px-1.5 text-center whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onInlineUpdateDate(col.dateStr, {
+                              status: 'HADIR',
+                              jamDatang: duty.jamDatang,
+                              jamPulang: duty.jamPulang,
+                              keterangan: currentKet || 'Sesuai jam dinas'
+                            })
+                          }
+                          title={`Isi Hadir sesuai Jam Dinas (${duty.jamDatang}–${duty.jamPulang})`}
+                          className="px-1.5 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 font-bold text-[9px] cursor-pointer"
+                        >
+                          Jam Dinas
+                        </button>
+                        {onEditDate && (
+                          <button
+                            type="button"
+                            onClick={() => onEditDate(col.dateStr)}
+                            title="Buka dialog detail (bisa terapkan ke semua GTK)"
+                            className="p-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                          >
+                            <Edit3 className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  };
+
   const renderCalendarHeatmap = () => {
     const blanks = Array.from({ length: calendarLeadBlanks });
     return (
@@ -814,9 +1144,44 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                 <ChevronRight className="w-4 h-4" />
               </button>
 
+              {onInlineUpdateDate && (
+                <button
+                  type="button"
+                  onClick={() => setInlineEditMode(v => !v)}
+                  className={`ml-1 px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 border ${
+                    inlineEditMode
+                      ? 'bg-emerald-500 text-slate-950 border-emerald-400'
+                      : 'bg-slate-800 hover:bg-slate-700 text-emerald-200 border-emerald-700/70'
+                  }`}
+                  title="Edit jam datang, jam pulang, dan status harian langsung di samping data laporan"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>{inlineEditMode ? 'Selesai Edit Harian' : 'Edit Jam Harian'}</span>
+                </button>
+              )}
+
+              {onRecalculateEmployee && (
+                <button
+                  type="button"
+                  onClick={triggerManualRecalculate}
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-amber-200 border border-amber-600/60 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                  title="Hitung ulang total datang/pulang, keterlambatan, dan predikat kehadiran secara otomatis"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Hitung Ulang Predikat</span>
+                </button>
+              )}
+
               <button
                 type="button"
-                onClick={onTriggerPrint}
+                onClick={() => {
+                  if (inlineEditMode) {
+                    setInlineEditMode(false);
+                    window.setTimeout(onTriggerPrint, 40);
+                  } else {
+                    onTriggerPrint();
+                  }
+                }}
                 className="ml-1 px-3.5 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Printer className="w-3.5 h-3.5" />
@@ -1017,6 +1382,19 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
             {/* Optional Kop Surat */}
             {showKopSurat && <OfficialKopSurat profile={profile} compact dense />}
 
+            {recalcNotice && (
+              <div className="mt-2 mb-2 px-3 py-1.5 rounded-md bg-emerald-900 text-white text-[10.5px] font-semibold flex items-center justify-between gap-2 print:hidden">
+                <span>{recalcNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => setRecalcNotice(null)}
+                  className="text-emerald-200 hover:text-white font-bold cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+            )}
+
             {/* ==================== TEMPLATE 1: EKSEKUTIF MODERN ==================== */}
             {templateId === 'eksekutif-modern' && (
               <div>
@@ -1136,8 +1514,12 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
 
                 {showCalendarGrid && renderCalendarHeatmap()}
 
+                {renderInlineActionStrip()}
+
+                {inlineEditMode && renderInlineDailyEditorTable()}
+
                 {/* 2-Column Side-by-Side Daily Log (1-16 | 17-31) */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className={inlineEditMode ? 'hidden print:grid grid-cols-1 sm:grid-cols-2 gap-2.5' : 'grid grid-cols-1 sm:grid-cols-2 gap-2.5'}>
                   <div>{renderSplitHalfTable(firstHalfCols, 'modern')}</div>
                   <div>{renderSplitHalfTable(secondHalfCols, 'modern')}</div>
                 </div>
@@ -1236,8 +1618,12 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
 
                 {showCalendarGrid && renderCalendarHeatmap()}
 
+                {renderInlineActionStrip()}
+
+                {inlineEditMode && renderInlineDailyEditorTable()}
+
                 {/* 2-Column Editorial Tables */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+                <div className={inlineEditMode ? 'hidden print:grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2' : 'grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2'}>
                   <div>{renderSplitHalfTable(firstHalfCols, 'editorial')}</div>
                   <div>{renderSplitHalfTable(secondHalfCols, 'editorial')}</div>
                 </div>
@@ -1312,8 +1698,12 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
 
                 {renderPredicateBanner(true)}
 
+                {renderInlineActionStrip()}
+
+                {inlineEditMode && renderInlineDailyEditorTable()}
+
                 {/* Full Classic Ledger Table */}
-                <table className="presensi-individu-table w-full border-collapse text-[10px]">
+                <table className={`presensi-individu-table w-full border-collapse text-[10px] ${inlineEditMode ? 'hidden print:table' : ''}`}>
                   <thead>
                     <tr
                       className="font-bold text-center"
@@ -1515,7 +1905,11 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
 
                 {showCalendarGrid && renderCalendarHeatmap()}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {renderInlineActionStrip()}
+
+                {inlineEditMode && renderInlineDailyEditorTable()}
+
+                <div className={inlineEditMode ? 'hidden print:grid grid-cols-1 sm:grid-cols-2 gap-2.5' : 'grid grid-cols-1 sm:grid-cols-2 gap-2.5'}>
                   <div>{renderSplitHalfTable(firstHalfCols, 'slip')}</div>
                   <div>{renderSplitHalfTable(secondHalfCols, 'slip')}</div>
                 </div>
