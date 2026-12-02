@@ -122,6 +122,16 @@ export const emitRepositoryMutation = (source = 'storage'): void => {
   }
 };
 
+export const runWithoutRepositoryBroadcast = <T>(fn: () => T): T => {
+  const prev = suppressMutationBroadcast;
+  suppressMutationBroadcast = true;
+  try {
+    return fn();
+  } finally {
+    suppressMutationBroadcast = prev;
+  }
+};
+
 const STORAGE_KEYS = {
   SCHOOL_PROFILE: 'sip_tu_school_profile_v1',
   USERS: 'sip_tu_users_v1',

@@ -25,6 +25,7 @@ import {
   getStoredSchoolProfile,
   markModulesDummyPurged,
   runPresensiStartupHygiene,
+  runWithoutRepositoryBroadcast,
   saveStoredPresensiEmployees,
   saveStoredPresensiMap,
   touchPresensiUpdatedAt
@@ -66,48 +67,50 @@ export const bootstrapPresensiDatabase = (
   guruList: Guru[],
   tendikList: Tendik[]
 ): PresensiDatabaseBootstrap => {
-  const safeGuru = Array.isArray(guruList) ? guruList : [];
-  const safeTendik = Array.isArray(tendikList) ? tendikList : [];
+  return runWithoutRepositoryBroadcast(() => {
+    const safeGuru = Array.isArray(guruList) ? guruList : [];
+    const safeTendik = Array.isArray(tendikList) ? tendikList : [];
 
-  try {
-    runPresensiStartupHygiene(false, safeGuru, safeTendik);
-  } catch {
-    // Abaikan jika localStorage terkunci
-  }
+    try {
+      runPresensiStartupHygiene(false, safeGuru, safeTendik);
+    } catch {
+      // Abaikan jika localStorage terkunci
+    }
 
-  let cfg: PresensiConfig;
-  try {
-    cfg = getStoredPresensiConfig();
-  } catch {
-    cfg = buildDefaultPresensiConfig(getStoredSchoolProfile());
-  }
+    let cfg: PresensiConfig;
+    try {
+      cfg = getStoredPresensiConfig();
+    } catch {
+      cfg = buildDefaultPresensiConfig(getStoredSchoolProfile());
+    }
 
-  let emps: PresensiEmployeeItem[] = [];
-  try {
-    emps = deduplicatePresensiEmployees(
-      getStoredPresensiEmployees(safeGuru, safeTendik),
-      true
-    ).employees;
-  } catch {
-    emps = [];
-  }
+    let emps: PresensiEmployeeItem[] = [];
+    try {
+      emps = deduplicatePresensiEmployees(
+        getStoredPresensiEmployees(safeGuru, safeTendik),
+        true
+      ).employees;
+    } catch {
+      emps = [];
+    }
 
-  let map: Record<string, Record<string, DailyPresensiRecord>> = {};
-  try {
-    const rawMap = getStoredPresensiMap(2026, 11, cfg, emps);
-    map = sanitizeAndCleanAttendanceMap(rawMap, emps, true).map;
-  } catch {
-    map = {};
-  }
+    let map: Record<string, Record<string, DailyPresensiRecord>> = {};
+    try {
+      const rawMap = getStoredPresensiMap(2026, 11, cfg, emps);
+      map = sanitizeAndCleanAttendanceMap(rawMap, emps, true).map;
+    } catch {
+      map = {};
+    }
 
-  let buktiList: PresensiBuktiIzinItem[] = [];
-  try {
-    buktiList = getStoredPresensiBukti();
-  } catch {
-    buktiList = [];
-  }
+    let buktiList: PresensiBuktiIzinItem[] = [];
+    try {
+      buktiList = getStoredPresensiBukti();
+    } catch {
+      buktiList = [];
+    }
 
-  return { config: cfg, employees: emps, attendanceMap: map, buktiList };
+    return { config: cfg, employees: emps, attendanceMap: map, buktiList };
+  });
 };
 
 /**

@@ -155,6 +155,7 @@ const fitCloudPayloadWithinLimit = (
 
 class RepositorySyncEngine {
   private debounceTimer: number | null = null;
+  private deferScheduleTimer: number | null = null;
   private isCommitting = false;
   private queuedCommit = false;
   private initialized = false;
@@ -226,7 +227,13 @@ class RepositorySyncEngine {
     void this.restoreFromInternalVaultIfLocalEmpty();
 
     const handleMutation = () => {
-      this.scheduleAutoSave();
+      if (this.deferScheduleTimer !== null) {
+        window.clearTimeout(this.deferScheduleTimer);
+      }
+      this.deferScheduleTimer = window.setTimeout(() => {
+        this.deferScheduleTimer = null;
+        this.scheduleAutoSave();
+      }, 0);
     };
     window.addEventListener(REPOSITORY_MUTATION_EVENT, handleMutation);
 
@@ -268,6 +275,10 @@ class RepositorySyncEngine {
       if (this.cloudUnsubscribe) {
         this.cloudUnsubscribe();
         this.cloudUnsubscribe = null;
+      }
+      if (this.deferScheduleTimer !== null) {
+        window.clearTimeout(this.deferScheduleTimer);
+        this.deferScheduleTimer = null;
       }
       if (this.debounceTimer !== null) {
         window.clearTimeout(this.debounceTimer);
