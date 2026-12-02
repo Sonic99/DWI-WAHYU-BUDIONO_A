@@ -41,12 +41,14 @@ import {
   formatDateIso,
   getDayOfWeekFromIso,
   getDaysInMonth,
+  getDefaultJamDinasForDate,
   NAMA_BULAN_ID,
   NAMA_HARI_SINGKAT,
   normalizePresensiAtasanJabatan,
   normalizeTime24Wib,
   purgeSeededDummyAttendanceWithReport,
   recalculateAttendanceMapWithConfig,
+  reconcileHolidayChangesInAttendanceMap,
   remapAttendanceMapByEmployeeAliases,
   resolvePresensiSignatureDateLabel,
   resolvePresensiStatusMeta,
@@ -395,6 +397,12 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
     name: 'Hari Guru Nasional / Kegiatan Sekolah',
     type: 'INSTITUSIONAL'
   });
+  const [editingHolidayId, setEditingHolidayId] = useState<string | null>(null);
+  const [editingHolidayDraft, setEditingHolidayDraft] = useState<{
+    date: string;
+    name: string;
+    type: 'NASIONAL' | 'INSTITUSIONAL';
+  } | null>(null);
 
   const [isEmployeeModalOpen, setIsEmployeeModalOpen] = useState(false);
   const [editingEmp, setEditingEmp] = useState<PresensiEmployeeItem | null>(null);
@@ -672,21 +680,25 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
   const attendanceMapRef = useRef(attendanceMap);
   attendanceMapRef.current = attendanceMap;
 
-  const handleOpenCellEdit = useCallback((emp: PresensiEmployeeItem, dateStr: string) => {
-    const rec = attendanceMapRef.current[emp.id]?.[dateStr];
-    const st = rec?.status || 'HADIR';
-    const isLupa = st === 'LUPA_ABSEN';
-    setCellEditModal({
-      isOpen: true,
-      employee: emp,
-      dateStr,
-      status: st,
-      jamDatang: isLupa ? '00:00' : rec?.jamDatang || '06:35',
-      jamPulang: isLupa ? '00:00' : rec?.jamPulang || '15:20',
-      keterangan: rec?.keterangan || '',
-      applyToAll: false
-    });
-  }, []);
+  const handleOpenCellEdit = useCallback(
+    (emp: PresensiEmployeeItem, dateStr: string) => {
+      const rec = attendanceMapRef.current[emp.id]?.[dateStr];
+      const st = rec?.status || 'HADIR';
+      const isLupa = st === 'LUPA_ABSEN';
+      const duty = getDefaultJamDinasForDate(dateStr, config);
+      setCellEditModal({
+        isOpen: true,
+        employee: emp,
+        dateStr,
+        status: st,
+        jamDatang: isLupa ? '00:00' : rec?.jamDatang || duty.jamDatang,
+        jamPulang: isLupa ? '00:00' : rec?.jamPulang || duty.jamPulang,
+        keterangan: rec?.keterangan || '',
+        applyToAll: false
+      });
+    },
+    [config]
+  );
 
   const handleOpenIndividualForEmp = useCallback((empId: string) => {
     setIndividualEmpId(empId);
@@ -981,7 +993,15 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
     }
   };
 
-  const handleSaveConfig = () => {
+  const applyConfigAndReconcile = (closeModalAfter: boolean) => {
+    const cleanHolidays = (Array.isArray(configDraft.holidays) ? configDraft.holidays : [])
+      .filter(h => h && typeof h === 'object' && h.date && h.name?.trim())
+      .map(h => ({
+        ...h,
+        name: h.name.trim(),
+        type: h.type === 'INSTITUSIONAL' ? ('INSTITUSIONAL' as const) : ('NASIONAL' as const)
+      }));
+
     const normalizedDraft: PresensiConfig = {
       ...configDraft,
       zonaWaktu:
@@ -998,27 +1018,60 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
       ttdAtasanJabatan: normalizePresensiAtasanJabatan(
         configDraft.ttdAtasanJabatan,
         profile.namaSekolah
-      )
+      ),
+      holidays: cleanHolidays
     };
+
+    const prevHolidays = config.holidays || [];
+    const recResult = reconcileHolidayChangesInAttendanceMap({
+      currentMap: attendanceMapRef.current,
+      prevHolidays,
+      nextHolidays: cleanHolidays,
+      employees,
+      config: normalizedDraft,
+      activeYear: selectedYear,
+      activeMonth: selectedMonth
+    });
+
+    const withRecalc = recalcAfterSave
+      ? recalculateAttendanceMapWithConfig(recResult.map, normalizedDraft)
+      : recResult.map;
+    const finalMap = sanitizeHolidaysInAttendanceMap(
+      withRecalc,
+      cleanHolidays,
+      employees,
+      normalizedDraft,
+      false
+    );
+
     setConfigDraft(normalizedDraft);
     setConfig(normalizedDraft);
-    if (recalcAfterSave) {
-      setAttendanceMap(prev =>
-        sanitizeHolidaysInAttendanceMap(
-          recalculateAttendanceMapWithConfig(prev, normalizedDraft),
-          normalizedDraft.holidays || [],
-          employees,
-          normalizedDraft,
-          false
-        )
-      );
+    setAttendanceMap(finalMap);
+    setEditingHolidayId(null);
+    setEditingHolidayDraft(null);
+    if (closeModalAfter) {
+      setIsConfigModalOpen(false);
     }
-    setIsConfigModalOpen(false);
-    notify(
-      recalcAfterSave
-        ? 'Pengaturan jam kerja 24 jam WIB & tanggal pengesahan disimpan + presensi dihitung ulang.'
-        : 'Pengaturan E-Presensi berhasil disimpan.'
-    );
+
+    if (recResult.removedDates.length > 0) {
+      notify(
+        `Perubahan hari libur disimpan (${recResult.removedDates.length} tanggal libur dihapus/digeser → ${recResult.convertedCount} presensi otomatis terhitung Hadir sesuai Jam Dinas ${normalizedDraft.defaultJamMasuk}–${normalizedDraft.defaultJamPulang} ${normalizedDraft.zonaWaktu}).`
+      );
+    } else if (recResult.addedOrUpdatedDates.length > 0) {
+      notify(
+        `Daftar hari libur & pengaturan disimpan (${recResult.holidayMarkedCount} sel presensi diselaraskan).`
+      );
+    } else if (recalcAfterSave) {
+      notify(
+        'Pengaturan jam kerja 24 jam WIB & tanggal pengesahan disimpan + presensi dihitung ulang.'
+      );
+    } else {
+      notify('Pengaturan E-Presensi berhasil disimpan.');
+    }
+  };
+
+  const handleSaveConfig = () => {
+    applyConfigAndReconcile(true);
   };
 
   const handleUpdateTanggalPengesahan = (nextIso: string) => {
@@ -1584,6 +1637,8 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
           <button
             onClick={() => {
               setConfigDraft(config);
+              setEditingHolidayId(null);
+              setEditingHolidayDraft(null);
               setConfigTab('jam');
               setIsConfigModalOpen(true);
             }}
@@ -1596,6 +1651,8 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
           <button
             onClick={() => {
               setConfigDraft(config);
+              setEditingHolidayId(null);
+              setEditingHolidayDraft(null);
               setConfigTab('holidays');
               setIsConfigModalOpen(true);
             }}
@@ -2084,7 +2141,7 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
 
       {/* Modal 1: Edit Sel Presensi Harian */}
       {cellEditModal.isOpen && cellEditModal.employee && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4 print:hidden">
+        <div className="fixed inset-0 z-[60] bg-slate-900/60 flex items-center justify-center p-4 print:hidden">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
             <div className="px-5 py-3.5 bg-emerald-950 text-white flex items-center justify-between">
               <div>
@@ -2107,12 +2164,30 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                   value={cellEditModal.status}
                   onChange={e => {
                     const nextStatus = e.target.value as PresensiStatusType;
-                    setCellEditModal(p => ({
-                      ...p,
-                      status: nextStatus,
-                      jamDatang: nextStatus === 'LUPA_ABSEN' ? '00:00' : p.jamDatang === '00:00' ? (config.defaultJamMasuk || '06:45') : p.jamDatang,
-                      jamPulang: nextStatus === 'LUPA_ABSEN' ? '00:00' : p.jamPulang === '00:00' ? (config.defaultJamPulang || '15:15') : p.jamPulang
-                    }));
+                    setCellEditModal(p => {
+                      const duty = getDefaultJamDinasForDate(p.dateStr, config);
+                      const needsDutyTimes =
+                        nextStatus === 'HADIR' ||
+                        nextStatus === 'TERLAMBAT' ||
+                        nextStatus === 'DL_MASUK' ||
+                        nextStatus === 'DL_PULANG';
+                      return {
+                        ...p,
+                        status: nextStatus,
+                        jamDatang:
+                          nextStatus === 'LUPA_ABSEN'
+                            ? '00:00'
+                            : needsDutyTimes && (!p.jamDatang || p.jamDatang === '00:00')
+                            ? duty.jamDatang
+                            : p.jamDatang,
+                        jamPulang:
+                          nextStatus === 'LUPA_ABSEN'
+                            ? '00:00'
+                            : needsDutyTimes && (!p.jamPulang || p.jamPulang === '00:00')
+                            ? duty.jamPulang
+                            : p.jamPulang
+                      };
+                    });
                   }}
                   className="w-full border border-slate-300 rounded-lg px-3 py-2 font-semibold bg-white"
                 >
@@ -2747,79 +2822,302 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                 </>
               )}
 
-              {configTab === 'holidays' && (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
-                    <input
-                      type="date"
-                      value={newHoliday.date}
-                      onChange={e => setNewHoliday(p => ({ ...p, date: e.target.value }))}
-                      className="border border-slate-300 rounded-lg px-2.5 py-1.5 font-mono bg-white"
-                    />
-                    <input
-                      type="text"
-                      value={newHoliday.name}
-                      onChange={e => setNewHoliday(p => ({ ...p, name: e.target.value }))}
-                      placeholder="Nama hari libur..."
-                      className="sm:col-span-2 border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white"
-                    />
-                    <button
-                      onClick={() => {
-                        if (!newHoliday.date || !newHoliday.name.trim()) return;
-                        setConfigDraft(p => ({
-                          ...p,
-                          holidays: [
-                            {
-                              id: `hol-${Date.now()}`,
-                              date: newHoliday.date,
-                              name: newHoliday.name.trim(),
-                              type: newHoliday.type
-                            },
-                            ...p.holidays.filter(h => h.date !== newHoliday.date)
-                          ]
-                        }));
-                      }}
-                      className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-bold flex items-center justify-center gap-1 cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Tambah</span>
-                    </button>
-                  </div>
+              {configTab === 'holidays' && (() => {
+                const activeMonthPrefix = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-`;
+                const prevDateMap = new Map((config.holidays || []).map(x => [x.date, x]));
+                const draftDateMap = new Map((configDraft.holidays || []).map(x => [x.date, x]));
+                const removedDraftDates = Array.from(prevDateMap.keys()).filter(
+                  d => !draftDateMap.has(d) && getDayOfWeekFromIso(d) !== 0 && getDayOfWeekFromIso(d) !== 6
+                );
+                const addedOrUpdatedDraftDates = Array.from(draftDateMap.entries())
+                  .filter(([d, hol]) => {
+                    const prev = prevDateMap.get(d);
+                    return !prev || prev.name !== hol.name || prev.type !== hol.type;
+                  })
+                  .map(([d]) => d);
+                const hasPendingHolidayDiff =
+                  removedDraftDates.length > 0 || addedOrUpdatedDraftDates.length > 0;
 
-                  <div className="max-h-60 overflow-y-auto divide-y divide-slate-200 border border-slate-200 rounded-xl">
-                    {(configDraft.holidays || [])
-                      .slice()
-                      .sort((a, b) => (a.date || '').localeCompare(b.date || ''))
-                      .map(h => (
-                        <div
-                          key={h.id}
-                          className="px-3 py-2 flex items-center justify-between hover:bg-slate-50"
+                return (
+                  <div className="space-y-3">
+                    <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2">
+                      <div className="text-[11px] font-bold text-slate-800">
+                        Tambah Hari Libur Nasional / Sekolah Baru
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                        <input
+                          type="date"
+                          aria-label="Tanggal hari libur baru"
+                          value={newHoliday.date}
+                          onChange={e => setNewHoliday(p => ({ ...p, date: e.target.value }))}
+                          className="sm:col-span-3 border border-slate-300 rounded-lg px-2.5 py-1.5 font-mono bg-white"
+                        />
+                        <input
+                          type="text"
+                          aria-label="Nama hari libur baru"
+                          value={newHoliday.name}
+                          onChange={e => setNewHoliday(p => ({ ...p, name: e.target.value }))}
+                          placeholder="Nama hari libur..."
+                          className="sm:col-span-4 border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white"
+                        />
+                        <select
+                          aria-label="Jenis hari libur baru"
+                          value={newHoliday.type}
+                          onChange={e =>
+                            setNewHoliday(p => ({
+                              ...p,
+                              type: e.target.value as 'NASIONAL' | 'INSTITUSIONAL'
+                            }))
+                          }
+                          className="sm:col-span-3 border border-slate-300 rounded-lg px-2 py-1.5 bg-white font-semibold"
                         >
-                          <div>
-                            <span className="font-mono font-bold text-rose-700 mr-2">
-                              {h.date}
-                            </span>
-                            <span className="font-semibold text-slate-900">{h.name}</span>
-                            <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
-                              {h.type}
-                            </span>
-                          </div>
-                          <button
-                            onClick={() =>
-                              setConfigDraft(p => ({
-                                ...p,
-                                holidays: p.holidays.filter(x => x.id !== h.id)
-                              }))
-                            }
-                            className="p-1 text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          <option value="NASIONAL">Libur Nasional</option>
+                          <option value="INSTITUSIONAL">Libur Institusional</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!newHoliday.date || !newHoliday.name.trim()) return;
+                            setConfigDraft(p => ({
+                              ...p,
+                              holidays: [
+                                {
+                                  id: `hol-${Date.now()}`,
+                                  date: newHoliday.date,
+                                  name: newHoliday.name.trim(),
+                                  type: newHoliday.type
+                                },
+                                ...p.holidays.filter(h => h.date !== newHoliday.date)
+                              ]
+                            }));
+                          }}
+                          className="sm:col-span-2 px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-bold flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Tambah</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {hasPendingHolidayDiff && (
+                      <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 space-y-2">
+                        <div className="text-[11px] font-bold">
+                          Perubahan Kalender Libur Terdeteksi (Belum Disinkronkan ke Presensi):
                         </div>
-                      ))}
+                        <div className="text-[11px] leading-snug space-y-1">
+                          {removedDraftDates.length > 0 && (
+                            <p>
+                              • <strong>{removedDraftDates.length} tanggal libur dihapus/digeser</strong> ({removedDraftDates.join(', ')}):
+                              saat diterapkan, presensi otomatis terhitung <strong>Hadir (V)</strong> sesuai Jam Dinas{' '}
+                              <span className="font-mono font-bold">
+                                ({configDraft.defaultJamMasuk}–{configDraft.defaultJamPulang}, Jum&apos;at {configDraft.defaultJamPulangJumat} {configDraft.zonaWaktu})
+                              </span>{' '}
+                              serta tetap dapat diedit dan muncul di seluruh laporan.
+                            </p>
+                          )}
+                          {addedOrUpdatedDraftDates.length > 0 && (
+                            <p>
+                              • <strong>{addedOrUpdatedDraftDates.length} tanggal libur ditambah/diubah</strong> ({addedOrUpdatedDraftDates.join(', ')}):
+                              presensi akan disesuaikan menjadi <strong>Libur (L)</strong>.
+                            </p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => applyConfigAndReconcile(false)}
+                          className="px-3 py-1.5 bg-amber-700 hover:bg-amber-800 text-white rounded-lg font-bold text-[11px] cursor-pointer inline-flex items-center gap-1.5"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Terapkan Perubahan Libur ke Presensi Sekarang</span>
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2 px-0.5">
+                      <span>
+                        Klik <strong>Ubah</strong> untuk mengganti tanggal/nama/jenis libur, atau{' '}
+                        <strong>Hapus</strong> agar tanggal tersebut otomatis dihitung Hadir sesuai Jam Dinas.
+                      </span>
+                      <span className="font-mono font-semibold text-slate-700">
+                        Total: {(configDraft.holidays || []).length} tanggal
+                      </span>
+                    </div>
+
+                    <div className="max-h-64 overflow-y-auto divide-y divide-slate-200 border border-slate-200 rounded-xl">
+                      {(configDraft.holidays || []).length === 0 ? (
+                        <div className="p-4 text-center text-slate-500 text-xs">
+                          Daftar hari libur kosong. Semua hari Senin–Jum&apos;at dihitung hari kerja dinas aktif.
+                        </div>
+                      ) : (
+                        (configDraft.holidays || [])
+                          .slice()
+                          .sort((a, b) => (a.date || '').localeCompare(b.date || ''))
+                          .map(h => {
+                            const isCurrentMonth = h.date.startsWith(activeMonthPrefix);
+                            const isEditing = editingHolidayId === h.id && editingHolidayDraft !== null;
+                            const dayLabel = NAMA_HARI_SINGKAT[getDayOfWeekFromIso(h.date)] || '';
+
+                            if (isEditing && editingHolidayDraft) {
+                              return (
+                                <div key={h.id} className="p-2.5 bg-emerald-50/70 space-y-2">
+                                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                                    <input
+                                      type="date"
+                                      aria-label={`Ubah tanggal libur ${h.name}`}
+                                      value={editingHolidayDraft.date}
+                                      onChange={e =>
+                                        setEditingHolidayDraft(d =>
+                                          d ? { ...d, date: e.target.value } : d
+                                        )
+                                      }
+                                      className="sm:col-span-3 border border-emerald-400 rounded-lg px-2 py-1 font-mono bg-white"
+                                    />
+                                    <input
+                                      type="text"
+                                      aria-label={`Ubah nama libur ${h.name}`}
+                                      value={editingHolidayDraft.name}
+                                      onChange={e =>
+                                        setEditingHolidayDraft(d =>
+                                          d ? { ...d, name: e.target.value } : d
+                                        )
+                                      }
+                                      className="sm:col-span-5 border border-emerald-400 rounded-lg px-2 py-1 bg-white"
+                                    />
+                                    <select
+                                      aria-label={`Ubah jenis libur ${h.name}`}
+                                      value={editingHolidayDraft.type}
+                                      onChange={e =>
+                                        setEditingHolidayDraft(d =>
+                                          d
+                                            ? {
+                                                ...d,
+                                                type: e.target.value as 'NASIONAL' | 'INSTITUSIONAL'
+                                              }
+                                            : d
+                                        )
+                                      }
+                                      className="sm:col-span-4 border border-emerald-400 rounded-lg px-2 py-1 bg-white font-semibold"
+                                    >
+                                      <option value="NASIONAL">NASIONAL</option>
+                                      <option value="INSTITUSIONAL">INSTITUSIONAL</option>
+                                    </select>
+                                  </div>
+                                  <div className="flex justify-end gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingHolidayId(null);
+                                        setEditingHolidayDraft(null);
+                                      }}
+                                      className="px-2.5 py-1 border border-slate-300 bg-white rounded-md text-[11px] font-semibold text-slate-700 cursor-pointer"
+                                    >
+                                      Batal
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (
+                                          !editingHolidayDraft.date ||
+                                          !editingHolidayDraft.name.trim()
+                                        ) {
+                                          return;
+                                        }
+                                        setConfigDraft(p => ({
+                                          ...p,
+                                          holidays: p.holidays
+                                            .filter(
+                                              x =>
+                                                x.id === h.id ||
+                                                x.date !== editingHolidayDraft.date
+                                            )
+                                            .map(x =>
+                                              x.id === h.id
+                                                ? {
+                                                    ...x,
+                                                    date: editingHolidayDraft.date,
+                                                    name: editingHolidayDraft.name.trim(),
+                                                    type: editingHolidayDraft.type
+                                                  }
+                                                : x
+                                            )
+                                        }));
+                                        setEditingHolidayId(null);
+                                        setEditingHolidayDraft(null);
+                                      }}
+                                      className="px-2.5 py-1 bg-emerald-700 hover:bg-emerald-800 text-white rounded-md text-[11px] font-bold cursor-pointer inline-flex items-center gap-1"
+                                    >
+                                      <Save className="w-3 h-3" />
+                                      <span>Simpan Baris</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            }
+
+                            return (
+                              <div
+                                key={h.id}
+                                className={`px-3 py-2 flex items-center justify-between gap-2 ${
+                                  isCurrentMonth ? 'bg-rose-50/40 hover:bg-rose-50/70' : 'hover:bg-slate-50'
+                                }`}
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <span className="font-mono font-bold text-rose-700 mr-1.5 tabular-nums">
+                                    {h.date}
+                                  </span>
+                                  <span className="text-[10px] font-semibold text-slate-500 mr-2">
+                                    ({dayLabel})
+                                  </span>
+                                  <span className="font-semibold text-slate-900">{h.name}</span>
+                                  <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded-xs bg-slate-100 border border-slate-200 text-slate-700 font-semibold">
+                                    {h.type}
+                                  </span>
+                                  {isCurrentMonth && (
+                                    <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded-xs bg-emerald-100 border border-emerald-300 text-emerald-900 font-bold">
+                                      Bulan Aktif
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingHolidayId(h.id);
+                                      setEditingHolidayDraft({
+                                        date: h.date,
+                                        name: h.name,
+                                        type: h.type
+                                      });
+                                    }}
+                                    title="Ubah tanggal, nama, atau jenis hari libur"
+                                    className="px-2 py-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Edit3 className="w-3 h-3" />
+                                    <span>Ubah</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setConfigDraft(p => ({
+                                        ...p,
+                                        holidays: p.holidays.filter(x => x.id !== h.id)
+                                      }))
+                                    }
+                                    title="Hapus hari libur — presensi hari kerja otomatis terhitung Hadir sesuai Jam Dinas"
+                                    className="px-2 py-1 text-[11px] font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                    <span>Hapus</span>
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })
+                      )}
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {configTab === 'potongan' && (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -3471,6 +3769,11 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
           resolvedTtdUrl={resolvedTtdUrl}
           resolvedStempelUrl={resolvedStempelUrl}
           onChangeTanggalPengesahan={handleUpdateTanggalPengesahan}
+          onEditDate={dateStr => {
+            if (selectedIndividualEmp) {
+              handleOpenCellEdit(selectedIndividualEmp, dateStr);
+            }
+          }}
           onTriggerPrint={() => triggerPrint('individual')}
         />
       )}
@@ -3682,8 +3985,8 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                 </table>
 
                 <div className="mt-2 flex items-start justify-between gap-4 text-[9px]">
-                  <div className="border border-slate-800 px-2.5 py-1.5 rounded-xs max-w-lg">
-                    <div className="font-bold uppercase mb-0.5">Keterangan Kode Status &amp; Predikat:</div>
+                  <div className="border border-slate-800 px-2.5 py-1.5 rounded-xs max-w-xl space-y-0.5">
+                    <div className="font-bold uppercase">Keterangan Kode Status, Jam Dinas &amp; Predikat:</div>
                     <div>
                       <strong>V</strong> = Hadir · <strong>T</strong> = Terlambat ·{' '}
                       <strong>S</strong> = Sakit · <strong>I</strong> = Izin ·{' '}
@@ -3691,7 +3994,21 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                       <strong>DL</strong> = Dinas Luar · <strong>LA</strong> = Lupa Absen (SPTJM) ·{' '}
                       <strong>L</strong> = Libur
                     </div>
-                    <div className="mt-0.5">
+                    <div>
+                      <strong>Jam Dinas Baku:</strong> Sen–Kam {config.defaultJamMasuk}–{config.defaultJamPulang} {config.zonaWaktu} · Jum&apos;at {config.defaultJamMasuk}–{config.defaultJamPulangJumat} {config.zonaWaktu} ·{' '}
+                      <strong>Libur {bulanLabel}:</strong>{' '}
+                      {(() => {
+                        const prefix = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-`;
+                        const monthHols = (config.holidays || [])
+                          .filter(h => h && typeof h.date === 'string' && h.date.startsWith(prefix))
+                          .slice()
+                          .sort((a, b) => a.date.localeCompare(b.date));
+                        return monthHols.length > 0
+                          ? monthHols.map(h => `${Number(h.date.slice(8, 10))} (${h.name})`).join(', ')
+                          : 'Tidak ada libur nasional/sekolah';
+                      })()}
+                    </div>
+                    <div>
                       <strong>Predikat:</strong> <strong>A (SB)</strong> = Sangat Baik (≥98%) ·{' '}
                       <strong>B</strong> = Baik (92–97,9%) · <strong>C</strong> = Cukup (85–91,9%) ·{' '}
                       <strong>D</strong> = Kurang (75–84,9%) · <strong>E (PK)</strong> = Pembinaan Khusus (&lt;75%)

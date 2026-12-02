@@ -371,6 +371,19 @@ export const evaluateEarlyLeaveMinutes = (
   return Math.max(0, target - actual);
 };
 
+export const getDefaultJamDinasForDate = (
+  dateStr: string,
+  config?: Partial<PresensiConfig>
+): { jamDatang: string; jamPulang: string; isJumat: boolean } => {
+  const isJumat = getDayOfWeekFromIso(dateStr) === 5;
+  const jamDatang = normalizeTime24Wib(config?.defaultJamMasuk, '06:45');
+  const jamPulang = normalizeTime24Wib(
+    isJumat ? config?.defaultJamPulangJumat : config?.defaultJamPulang,
+    isJumat ? '11:30' : '15:15'
+  );
+  return { jamDatang, jamPulang, isJumat };
+};
+
 const normalizeStatusKepegawaian = (
   raw?: string
 ): PresensiEmployeeItem['statusKepegawaian'] => {
@@ -789,6 +802,160 @@ export const sanitizeHolidaysInAttendanceMap = (
   }
 
   return newMap;
+};
+
+export interface HolidayReconcileParams {
+  currentMap: Record<string, Record<string, DailyPresensiRecord>>;
+  prevHolidays: PresensiHolidayItem[];
+  nextHolidays: PresensiHolidayItem[];
+  employees: PresensiEmployeeItem[];
+  config: PresensiConfig;
+  activeYear?: number;
+  activeMonth?: number;
+}
+
+export interface HolidayReconcileResult {
+  map: Record<string, Record<string, DailyPresensiRecord>>;
+  convertedCount: number;
+  holidayMarkedCount: number;
+  removedDates: string[];
+  addedOrUpdatedDates: string[];
+}
+
+export const reconcileHolidayChangesInAttendanceMap = ({
+  currentMap,
+  prevHolidays,
+  nextHolidays,
+  employees,
+  config,
+  activeYear,
+  activeMonth
+}: HolidayReconcileParams): HolidayReconcileResult => {
+  const prevHolidayMap = new Map<string, PresensiHolidayItem>();
+  (Array.isArray(prevHolidays) ? prevHolidays : []).forEach(h => {
+    if (h && typeof h === 'object' && isValidIsoDateKey(h.date)) {
+      prevHolidayMap.set(h.date, h);
+    }
+  });
+
+  const nextHolidayMap = new Map<string, PresensiHolidayItem>();
+  (Array.isArray(nextHolidays) ? nextHolidays : []).forEach(h => {
+    if (h && typeof h === 'object' && isValidIsoDateKey(h.date)) {
+      nextHolidayMap.set(h.date, h);
+    }
+  });
+
+  const removedDates: string[] = [];
+  prevHolidayMap.forEach((_hol, dStr) => {
+    if (!nextHolidayMap.has(dStr)) {
+      const dow = getDayOfWeekFromIso(dStr);
+      if (dow !== 0 && dow !== 6) {
+        removedDates.push(dStr);
+      }
+    }
+  });
+
+  const addedOrUpdatedDates: string[] = [];
+  nextHolidayMap.forEach((nextHol, dStr) => {
+    const prevHol = prevHolidayMap.get(dStr);
+    if (!prevHol || prevHol.name !== nextHol.name || prevHol.type !== nextHol.type) {
+      addedOrUpdatedDates.push(dStr);
+    }
+  });
+
+  if (removedDates.length === 0 && addedOrUpdatedDates.length === 0) {
+    return {
+      map: currentMap || {},
+      convertedCount: 0,
+      holidayMarkedCount: 0,
+      removedDates,
+      addedOrUpdatedDates
+    };
+  }
+
+  const nextMap: Record<string, Record<string, DailyPresensiRecord>> = { ...(currentMap || {}) };
+  const activeMonthPrefix =
+    activeYear && activeMonth
+      ? `${Math.trunc(activeYear)}-${String(Math.trunc(activeMonth)).padStart(2, '0')}-`
+      : null;
+
+  let convertedCount = 0;
+  let holidayMarkedCount = 0;
+
+  for (const emp of Array.isArray(employees) ? employees : []) {
+    if (!emp || !emp.id) continue;
+    const baseRecs = nextMap[emp.id] && typeof nextMap[emp.id] === 'object' ? nextMap[emp.id] : {};
+    const empRecs: Record<string, DailyPresensiRecord> = { ...baseRecs };
+    const existingKeys = Object.keys(empRecs);
+    const hasMonthPrefix = (prefix: string) => existingKeys.some(k => k.startsWith(prefix));
+    let empModified = false;
+
+    for (const dStr of removedDates) {
+      const monthPrefix = dStr.slice(0, 8);
+      const isInActiveMonth = activeMonthPrefix ? dStr.startsWith(activeMonthPrefix) : false;
+      const existing = empRecs[dStr];
+      if (!existing && !hasMonthPrefix(monthPrefix) && !isInActiveMonth) {
+        continue;
+      }
+      const existingStatus = existing ? normalizePresensiStatus(existing.status) : undefined;
+      if ((!existing || existingStatus === 'LIBUR') && !existing?.hasBukti) {
+        const duty = getDefaultJamDinasForDate(dStr, config);
+        empRecs[dStr] = {
+          date: dStr,
+          status: 'HADIR',
+          jamDatang: duty.jamDatang,
+          jamPulang: duty.jamPulang,
+          polaKerja: emp.jamKerja,
+          menitTerlambat: 0,
+          menitPulangAwal: 0,
+          keterangan: 'Hadir sesuai jam dinas (Hari libur dihapus/disesuaikan)'
+        };
+        empModified = true;
+        convertedCount++;
+      }
+    }
+
+    for (const dStr of addedOrUpdatedDates) {
+      const hol = nextHolidayMap.get(dStr);
+      if (!hol) continue;
+      const monthPrefix = dStr.slice(0, 8);
+      const isInActiveMonth = activeMonthPrefix ? dStr.startsWith(activeMonthPrefix) : false;
+      const existing = empRecs[dStr];
+      if (!existing && !hasMonthPrefix(monthPrefix) && !isInActiveMonth) {
+        continue;
+      }
+      const existingStatus = existing ? normalizePresensiStatus(existing.status) : undefined;
+      if (existing?.hasBukti || existingStatus === 'DL_PENUH') {
+        continue;
+      }
+      empRecs[dStr] = {
+        ...(existing || {}),
+        date: dStr,
+        status: 'LIBUR',
+        jamDatang: undefined,
+        jamPulang: undefined,
+        menitTerlambat: 0,
+        menitPulangAwal: 0,
+        keterangan: `${hol.type === 'NASIONAL' ? 'Libur Nasional' : 'Libur Institusional'}: ${
+          hol.name || 'Hari Libur'
+        }`
+      };
+      empModified = true;
+      holidayMarkedCount++;
+    }
+
+    if (empModified) {
+      nextMap[emp.id] = empRecs;
+    }
+  }
+
+  return {
+    map: nextMap,
+    convertedCount,
+    holidayMarkedCount,
+    removedDates,
+    addedOrUpdatedDates
+  };
 };
 
 const LEGACY_DUMMY_NOTES = new Set([
@@ -1364,7 +1531,7 @@ const formatBkdUnitKerja = (config: PresensiConfig): string => {
 const formatBkdJenisPegawai = (status: PresensiEmployeeItem['statusKepegawaian']): string =>
   status === 'PPPK PW' ? 'PPPK PWT' : status;
 
-const formatBkdDailyLogCell = (
+export const formatBkdDailyLogCell = (
   rec: DailyPresensiRecord | undefined,
   shiftHari: 5 | 6,
   isOffDayDefault: boolean

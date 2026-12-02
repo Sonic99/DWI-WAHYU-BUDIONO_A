@@ -25,6 +25,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Edit3,
   IdCard,
   LayoutTemplate,
   Palette,
@@ -321,6 +322,7 @@ export interface PresensiIndividualReportModalProps {
   resolvedTtdUrl?: string;
   resolvedStempelUrl?: string;
   onChangeTanggalPengesahan?: (isoDate: string) => void;
+  onEditDate?: (dateStr: string) => void;
   onTriggerPrint: () => void;
 }
 
@@ -346,6 +348,7 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
   resolvedTtdUrl,
   resolvedStempelUrl,
   onChangeTanggalPengesahan,
+  onEditDate,
   onTriggerPrint
 }) => {
   const [templateId, setTemplateId] = useState<IndividualUiTemplateId>('eksekutif-modern');
@@ -388,6 +391,14 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
 
   const firstHalfCols = useMemo(() => dayColumns.slice(0, 16), [dayColumns]);
   const secondHalfCols = useMemo(() => dayColumns.slice(16), [dayColumns]);
+
+  const activeMonthHolidays = useMemo(() => {
+    const prefix = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-`;
+    return (Array.isArray(config.holidays) ? config.holidays : [])
+      .filter(h => h && typeof h.date === 'string' && h.date.startsWith(prefix))
+      .slice()
+      .sort((a, b) => a.date.localeCompare(b.date));
+  }, [config.holidays, selectedYear, selectedMonth]);
 
   const predicate = useMemo(
     () => evaluateAttendancePredicate(summary),
@@ -485,6 +496,11 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
           <th className="py-1.5 px-1.5 text-center font-bold w-12 border border-slate-300">Masuk</th>
           <th className="py-1.5 px-1.5 text-center font-bold w-12 border border-slate-300">Pulang</th>
           <th className="py-1.5 px-1 text-center font-bold w-10 border border-slate-300">Telat</th>
+          {onEditDate && (
+            <th className="py-1.5 px-1 text-center font-bold w-8 border border-slate-300 print:hidden">
+              Edit
+            </th>
+          )}
         </tr>
       </thead>
       <tbody>
@@ -504,6 +520,8 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
             ? 'Belum Ada Data'
             : isLupaAbsen
             ? excelKet || meta.label
+            : st === 'HADIR' && excelKet && /jam dinas|libur dihapus/i.test(excelKet)
+            ? 'Hadir · Jam Dinas'
             : excelKet && st !== 'HADIR' && st !== 'TERLAMBAT' && st !== 'LIBUR'
             ? excelKet
             : meta.label;
@@ -570,6 +588,18 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
               >
                 {!isLupaAbsen && rec?.menitTerlambat ? `${rec.menitTerlambat}m` : '—'}
               </td>
+              {onEditDate && (
+                <td className="border border-slate-300 py-0.5 px-1 text-center print:hidden">
+                  <button
+                    type="button"
+                    onClick={() => onEditDate(col.dateStr)}
+                    title={`Edit presensi tanggal ${col.dateStr}`}
+                    className="p-0.5 rounded hover:bg-emerald-100 text-emerald-700 cursor-pointer inline-flex items-center justify-center"
+                  >
+                    <Edit3 className="w-3 h-3" />
+                  </button>
+                </td>
+              )}
             </tr>
           );
         })}
@@ -617,7 +647,15 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
             return (
               <div
                 key={col.dateStr}
-                className="h-7 px-1 rounded-xs border flex items-center justify-between text-[9px]"
+                onClick={() => onEditDate?.(col.dateStr)}
+                title={
+                  onEditDate
+                    ? `Klik untuk edit presensi ${col.dateStr}${rec?.keterangan ? ` (${rec.keterangan})` : ''}`
+                    : rec?.keterangan || meta.label
+                }
+                className={`h-7 px-1 rounded-xs border flex items-center justify-between text-[9px] ${
+                  onEditDate ? 'cursor-pointer hover:ring-1 hover:ring-emerald-600' : ''
+                }`}
                 style={badge}
               >
                 <span className="font-bold tabular-nums" style={{ fontFamily: activeFonts.monoFont }}>
@@ -1291,6 +1329,9 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                       <th className="border border-slate-900 py-1 px-1.5 w-16">Pulang</th>
                       <th className="border border-slate-900 py-1 px-1.5 w-14">Telat</th>
                       <th className="border border-slate-900 py-1 px-2 text-left">Keterangan</th>
+                      {onEditDate && (
+                        <th className="border border-slate-900 py-1 px-1 w-9 print:hidden">Edit</th>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
@@ -1348,6 +1389,18 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                           <td className="border border-slate-900 py-[2px] px-2 truncate max-w-[180px]">
                             {rec?.keterangan || (col.holiday ? col.holiday.name : '-')}
                           </td>
+                          {onEditDate && (
+                            <td className="border border-slate-900 py-[2px] px-1 text-center print:hidden">
+                              <button
+                                type="button"
+                                onClick={() => onEditDate(col.dateStr)}
+                                title={`Edit presensi tanggal ${col.dateStr}`}
+                                className="p-0.5 rounded hover:bg-emerald-100 text-emerald-700 cursor-pointer inline-flex items-center justify-center"
+                              >
+                                <Edit3 className="w-3 h-3" />
+                              </button>
+                            </td>
+                          )}
                         </tr>
                       );
                     })}
@@ -1472,13 +1525,28 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
             )}
 
             {/* Sub-footer metadata */}
-            <div className="mt-3 pt-1.5 border-t border-slate-200 flex items-center justify-between text-[8.5px] text-slate-500">
-              <span>
-                {NAMA_HARI_SINGKAT[new Date().getDay()]} · Dicetak dari Sistem Informasi Tata Usaha {profile.namaSekolah}
-              </span>
-              <span style={{ fontFamily: activeFonts.monoFont }}>
-                {selectedEmp.nama} · {bulanLabel} {selectedYear}
-              </span>
+            <div className="mt-3 pt-1.5 border-t border-slate-200 space-y-1 text-[8.5px] text-slate-600">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <strong>Jam Dinas Baku:</strong> Sen–Kam {config.defaultJamMasuk}–{config.defaultJamPulang} {config.zonaWaktu} · Jum&apos;at {config.defaultJamMasuk}–{config.defaultJamPulangJumat} {config.zonaWaktu}
+                </span>
+                <span>
+                  <strong>Hari Libur {bulanLabel} {selectedYear}:</strong>{' '}
+                  {activeMonthHolidays.length > 0
+                    ? activeMonthHolidays
+                        .map(h => `${Number(h.date.slice(8, 10))} ${bulanLabel.slice(0, 3)} (${h.name})`)
+                        .join(' · ')
+                    : 'Tidak ada hari libur nasional/sekolah aktif'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-slate-500">
+                <span>
+                  {NAMA_HARI_SINGKAT[new Date().getDay()]} · Dicetak dari Sistem Informasi Tata Usaha {profile.namaSekolah}
+                </span>
+                <span style={{ fontFamily: activeFonts.monoFont }}>
+                  {selectedEmp.nama} · {bulanLabel} {selectedYear}
+                </span>
+              </div>
             </div>
           </div>
         </div>
