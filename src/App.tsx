@@ -92,11 +92,7 @@ import { TempelNomorRuangView } from './components/TempelNomorRuangView';
 import { DaftarHadirUjianView } from './components/DaftarHadirUjianView';
 import { BeritaAcaraUjianView } from './components/BeritaAcaraUjianView';
 import { StrukturOrganisasiView } from './components/StrukturOrganisasiView';
-const KehadiranPegawaiView = React.lazy(() =>
-  import('./components/KehadiranPegawaiView').then(m => ({
-    default: m.KehadiranPegawaiView
-  }))
-);
+import { KehadiranPegawaiView } from './components/KehadiranPegawaiView';
 import { KartuMasterGtkView } from './components/KartuMasterGtkView';
 import { DenahRuangView } from './components/DenahRuangView';
 import { SkpPegawaiView } from './components/SkpPegawaiView';
@@ -138,6 +134,11 @@ interface ViewErrorBoundaryState {
   errorMessage: string;
 }
 
+const isChunkLoadMismatchError = (msg: string): boolean =>
+  /dynamically imported module|loading chunk|failed to fetch|importing a module script failed/i.test(
+    msg
+  );
+
 class ViewErrorBoundary extends React.Component<
   ViewErrorBoundaryProps,
   ViewErrorBoundaryState
@@ -154,8 +155,24 @@ class ViewErrorBoundary extends React.Component<
     };
   }
 
+  componentDidCatch(error: Error) {
+    if (typeof window !== 'undefined' && isChunkLoadMismatchError(error?.message || '')) {
+      try {
+        const key = 'sip_tu_chunk_autoreload_ts';
+        const prevTs = Number(window.sessionStorage.getItem(key) || '0');
+        if (!prevTs || Date.now() - prevTs > 15000) {
+          window.sessionStorage.setItem(key, String(Date.now()));
+          window.location.reload();
+        }
+      } catch {
+        // Ignore sessionStorage restrictions
+      }
+    }
+  }
+
   render() {
     if (this.state.hasError) {
+      const isChunkErr = isChunkLoadMismatchError(this.state.errorMessage);
       return (
         <div className="bg-white rounded-2xl border border-rose-200 shadow-sm p-6 max-w-2xl mx-auto my-8 space-y-4">
           <div className="flex items-start gap-3">
@@ -167,25 +184,37 @@ class ViewErrorBoundary extends React.Component<
                 Gagal Memuat Tampilan Menu
               </h2>
               <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                Terjadi ketidaksesuaian data lokal saat membuka halaman ini ({this.state.errorMessage}). Anda dapat mencoba memuat ulang atau memulihkan cache tampilan di bawah.
+                {isChunkErr
+                  ? 'Versi aplikasi terbaru telah tersedia di server, sementara peramban masih membuka berkas versi lama. Klik Muat Ulang Aplikasi untuk menyegarkan tampilan terbaru (data Anda tetap aman tersimpan).'
+                  : `Terjadi ketidaksesuaian data lokal saat membuka halaman ini (${this.state.errorMessage}). Anda dapat mencoba memuat ulang atau memulihkan cache tampilan di bawah.`}
               </p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 pt-2">
             <button
               type="button"
-              onClick={() => this.setState({ hasError: false, errorMessage: '' })}
+              onClick={() => {
+                if (isChunkErr) {
+                  window.location.reload();
+                } else {
+                  this.setState({ hasError: false, errorMessage: '' });
+                }
+              }}
               className="px-3.5 py-2 text-xs font-bold bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg flex items-center gap-1.5 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span>Coba Muat Ulang</span>
+              <span>{isChunkErr ? 'Muat Ulang Aplikasi Sekarang' : 'Coba Muat Ulang'}</span>
             </button>
             {this.props.onResetPresensiCache && (
               <button
                 type="button"
                 onClick={() => {
                   this.props.onResetPresensiCache?.();
-                  this.setState({ hasError: false, errorMessage: '' });
+                  if (isChunkErr) {
+                    window.location.reload();
+                  } else {
+                    this.setState({ hasError: false, errorMessage: '' });
+                  }
                 }}
                 className="px-3.5 py-2 text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg cursor-pointer"
               >
@@ -1179,25 +1208,17 @@ export default function App() {
               />
             )}
 
-            {/* View: Kehadiran Guru & Karyawan (E-Presensi BKD - Lazy Isolated Chunk) */}
+            {/* View: Kehadiran Guru & Karyawan (E-Presensi BKD) */}
             {currentTab === 'kehadiran-pegawai' && (
-              <React.Suspense
-                fallback={
-                  <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-600 shadow-xs">
-                    Memuat database Kehadiran Guru &amp; Karyawan...
-                  </div>
-                }
-              >
-                <KehadiranPegawaiView
-                  key={`kehadiran-${dbRevision}`}
-                  profile={schoolProfile}
-                  currentUser={currentUser}
-                  guruList={guruList}
-                  tendikList={tendikList}
-                  fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
-                  fallbackStempelUrl={kartuUjianSettings.stempelUrl}
-                />
-              </React.Suspense>
+              <KehadiranPegawaiView
+                key={`kehadiran-${dbRevision}`}
+                profile={schoolProfile}
+                currentUser={currentUser}
+                guruList={guruList}
+                tendikList={tendikList}
+                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
+                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+              />
             )}
 
             {/* View: SKP & Pembaca Bukti Dukung */}

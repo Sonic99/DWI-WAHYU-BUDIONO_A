@@ -2670,3 +2670,751 @@ export const parseImportedPresensiExcel = async (
     detectedMonth
   };
 };
+
+// ============================================================================
+// ANALISA KEPALA SEKOLAH (KS) BULANAN, PERINGKAT PEGAWAI & ACUAN NILAI SKP
+// ============================================================================
+
+export type SkpSikapRating =
+  | 'Di Atas Ekspektasi'
+  | 'Sesuai Ekspektasi'
+  | 'Butuh Perbaikan'
+  | 'Di Bawah Ekspektasi'
+  | 'Belum Dinilai';
+
+export type KsActionCategory =
+  | 'Pertahankan & Apresiasi'
+  | 'Pertahankan'
+  | 'Tingkatkan Ketepatan Waktu'
+  | 'Perlu Dinaikkan / Teguran Ringan'
+  | 'Pembinaan Khusus KS'
+  | 'Lengkapi Data Presensi';
+
+export interface SkpSikapReference {
+  skpRating: SkpSikapRating;
+  skorDisiplin: number;
+  predikatKinerjaLabel: string;
+  aspekPerilakuKerja: string;
+  rekomendasiPenilaianKs: string;
+  kategoriTindakan: KsActionCategory;
+}
+
+export interface RankedEmployeePresensiAnalysis {
+  rank: number | null;
+  hasRecordedData: boolean;
+  recordedCount: number;
+  summary: EmployeeMonthlyPresensiSummary;
+  predicate: PresensiPredicateInfo;
+  skpRef: SkpSikapReference;
+  strengthPoints: string[];
+  improvementPoints: string[];
+}
+
+export interface CategoryDisciplineBreakdown {
+  kategori: 'Guru' | 'Karyawan / Tendik';
+  totalCount: number;
+  recordedCount: number;
+  avgPersentaseHadir: number;
+  avgSkorDisiplin: number;
+  gradeACount: number;
+  gradeBCount: number;
+  gradeCCount: number;
+  gradeDCount: number;
+  gradeECount: number;
+}
+
+export interface PrincipalMonthlyAnalysisReport {
+  periodeLabel: string;
+  year: number;
+  month: number;
+  totalEmployees: number;
+  recordedEmployeesCount: number;
+  unrecordedEmployeesCount: number;
+  avgPersentaseHadir: number;
+  avgSkorDisiplin: number;
+  onTimeRatioPct: number;
+  totalHariKerjaEfektif: number;
+  totalHadirTepat: number;
+  totalTerlambatHari: number;
+  totalMenitTerlambat: number;
+  totalPulangAwalHari: number;
+  totalMenitPulangAwal: number;
+  totalAlpa: number;
+  totalLupaAbsen: number;
+  totalSakitIzinCuti: number;
+  totalDinasLuar: number;
+  totalPotonganTppRp: number;
+  totalUangMakanRp: number;
+  predicateDistribution: {
+    grade: PresensiPredicateInfo['grade'] | 'UNRECORDED';
+    label: string;
+    count: number;
+    pct: number;
+  }[];
+  skpDistribution: {
+    rating: SkpSikapRating;
+    count: number;
+    pct: number;
+  }[];
+  guruStats: CategoryDisciplineBreakdown;
+  tendikStats: CategoryDisciplineBreakdown;
+  rankedEmployees: RankedEmployeePresensiAnalysis[];
+  topPerformers: RankedEmployeePresensiAnalysis[];
+  attentionRequired: RankedEmployeePresensiAnalysis[];
+  dipertahankan: string[];
+  ditingkatkan: string[];
+  dinaikkan: string[];
+  executiveSummaryNarrative: string;
+}
+
+const GRADE_RANK_WEIGHT: Record<PresensiPredicateInfo['grade'], number> = {
+  A: 5,
+  B: 4,
+  C: 3,
+  D: 2,
+  E: 1
+};
+
+const countRecordedDaysInSummary = (s: EmployeeMonthlyPresensiSummary): number =>
+  (s.hadirTepat || 0) +
+  (s.terlambatHari || 0) +
+  (s.dinasLuar || 0) +
+  (s.lupaAbsen || 0) +
+  (s.sakit || 0) +
+  (s.izin || 0) +
+  (s.cuti || 0) +
+  (s.alpa || 0);
+
+export const evaluateSkpSikapReference = (
+  summary: EmployeeMonthlyPresensiSummary,
+  predicate: PresensiPredicateInfo
+): SkpSikapReference => {
+  const recordedCount = countRecordedDaysInSummary(summary);
+  if (recordedCount === 0) {
+    return {
+      skpRating: 'Belum Dinilai',
+      skorDisiplin: 0,
+      predikatKinerjaLabel: 'Menunggu Data',
+      aspekPerilakuKerja: 'Belum tersedia log presensi bulanan untuk evaluasi sikap disiplin SKP.',
+      rekomendasiPenilaianKs:
+        'Lengkapi impor log presensi atau entri harian sebelum menetapkan pertimbangan SKP.',
+      kategoriTindakan: 'Lengkapi Data Presensi'
+    };
+  }
+
+  const efektif = Math.max(1, summary.hariKerjaEfektif || recordedCount);
+  const hadirOnTimeRatio = Math.min(1, (summary.hadirTepat + summary.dinasLuar) / efektif);
+  const basePresence = summary.persentaseHadir * 0.72;
+  const punctualityPoints = hadirOnTimeRatio * 28;
+  const latePenalty = Math.min(18, summary.totalMenitTerlambat * 0.15);
+  const earlyPenalty = Math.min(10, summary.totalMenitPulangAwal * 0.12);
+  const alpaPenalty = Math.min(35, summary.alpa * 12);
+  const lupaPenalty = Math.min(10, summary.lupaAbsen * 2.5);
+
+  const rawScore =
+    basePresence + punctualityPoints - latePenalty - earlyPenalty - alpaPenalty - lupaPenalty;
+  const skorDisiplin = Math.max(0, Math.min(100, Math.round(rawScore * 10) / 10));
+
+  if (predicate.grade === 'A') {
+    return {
+      skpRating: 'Di Atas Ekspektasi',
+      skorDisiplin: Math.max(95, skorDisiplin),
+      predikatKinerjaLabel: 'Sangat Baik · Teladan Disiplin',
+      aspekPerilakuKerja:
+        'BerAKHLAK — Akuntabel & Komitmen Jam Kerja Prima (Hadir tepat waktu konsisten, 0 Alpa).',
+      rekomendasiPenilaianKs:
+        'Layak memperoleh penilaian Perilaku Kerja Di Atas Ekspektasi & rekomendasi penghargaan keteladanan sekolah.',
+      kategoriTindakan: 'Pertahankan & Apresiasi'
+    };
+  }
+
+  if (predicate.grade === 'B') {
+    return {
+      skpRating: 'Sesuai Ekspektasi',
+      skorDisiplin: Math.min(94.9, Math.max(85, skorDisiplin)),
+      predikatKinerjaLabel: 'Baik · Memenuhi Standar BKD',
+      aspekPerilakuKerja:
+        'BerAKHLAK — Kepatuhan jam kerja & orientasi pelayanan berjalan sesuai ekspektasi pimpinan.',
+      rekomendasiPenilaianKs:
+        'Tetapkan acuan Perilaku Kerja SKP Sesuai Ekspektasi; dorong pengurangan keterlambatan menuju predikat A.',
+      kategoriTindakan: 'Pertahankan'
+    };
+  }
+
+  if (predicate.grade === 'C') {
+    return {
+      skpRating: 'Butuh Perbaikan',
+      skorDisiplin: Math.min(84.9, Math.max(72, skorDisiplin)),
+      predikatKinerjaLabel: 'Cukup · Perlu Penguatan Ketepatan',
+      aspekPerilakuKerja:
+        'Kepatuhan waktu datang/pulang dan konsistensi presensi harian perlu ditingkatkan agar selaras target unit kerja.',
+      rekomendasiPenilaianKs:
+        'Berikan umpan balik pembinaan berkala dalam dialog kinerja SKP agar tidak turun ke kategori Kurang.',
+      kategoriTindakan: 'Tingkatkan Ketepatan Waktu'
+    };
+  }
+
+  if (predicate.grade === 'D') {
+    return {
+      skpRating: 'Butuh Perbaikan',
+      skorDisiplin: Math.min(74.9, Math.max(58, skorDisiplin)),
+      predikatKinerjaLabel: 'Kurang · Teguran & Pantau Ketat',
+      aspekPerilakuKerja:
+        'Indikator disiplin waktu & kehadiran di bawah standar minimal pelayanan GTK (perlu perbaikan terukur).',
+      rekomendasiPenilaianKs:
+        'Sampaikan teguran lisan/tertulis terdokumentasi dan jadikan target pemulihan pada Rencana Aksi SKP bulan depan.',
+      kategoriTindakan: 'Perlu Dinaikkan / Teguran Ringan'
+    };
+  }
+
+  return {
+    skpRating: 'Di Bawah Ekspektasi',
+    skorDisiplin: Math.min(64.9, skorDisiplin),
+    predikatKinerjaLabel: 'Pembinaan Khusus KS',
+    aspekPerilakuKerja:
+      'Pelanggaran disiplin kehadiran/tanpa keterangan signifikan memengaruhi nilai Sikap & Perilaku Kerja SKP.',
+    rekomendasiPenilaianKs:
+      'Laksanakan pemanggilan resmi Kepala Sekolah, buat Berita Acara Pembinaan Disiplin (PP 94/2021) & evaluasi langsung SKP.',
+    kategoriTindakan: 'Pembinaan Khusus KS'
+  };
+};
+
+const computeCategoryBreakdown = (
+  kategori: 'Guru' | 'Karyawan / Tendik',
+  items: RankedEmployeePresensiAnalysis[]
+): CategoryDisciplineBreakdown => {
+  const subset = items.filter(i => i.summary.employee.kategori === kategori);
+  const recorded = subset.filter(i => i.hasRecordedData);
+  const recLen = recorded.length;
+  const avgPersentaseHadir =
+    recLen > 0
+      ? Math.round(
+          (recorded.reduce((acc, i) => acc + i.summary.persentaseHadir, 0) / recLen) * 10
+        ) / 10
+      : 0;
+  const avgSkorDisiplin =
+    recLen > 0
+      ? Math.round(
+          (recorded.reduce((acc, i) => acc + i.skpRef.skorDisiplin, 0) / recLen) * 10
+        ) / 10
+      : 0;
+
+  return {
+    kategori,
+    totalCount: subset.length,
+    recordedCount: recLen,
+    avgPersentaseHadir,
+    avgSkorDisiplin,
+    gradeACount: recorded.filter(i => i.predicate.grade === 'A').length,
+    gradeBCount: recorded.filter(i => i.predicate.grade === 'B').length,
+    gradeCCount: recorded.filter(i => i.predicate.grade === 'C').length,
+    gradeDCount: recorded.filter(i => i.predicate.grade === 'D').length,
+    gradeECount: recorded.filter(i => i.predicate.grade === 'E').length
+  };
+};
+
+export const buildPrincipalMonthlyAttendanceAnalysis = ({
+  employees,
+  attendanceMap,
+  config,
+  year,
+  month1To12,
+  kategoriFilter = 'ALL'
+}: {
+  employees: PresensiEmployeeItem[];
+  attendanceMap: Record<string, Record<string, DailyPresensiRecord>>;
+  config: PresensiConfig;
+  year: number;
+  month1To12: number;
+  kategoriFilter?: 'ALL' | 'Guru' | 'Karyawan / Tendik';
+}): PrincipalMonthlyAnalysisReport => {
+  const bulanName = NAMA_BULAN_ID[month1To12 - 1] || String(month1To12);
+  const periodeLabel = `${bulanName} ${year}`;
+  const targetEmployees =
+    kategoriFilter === 'ALL'
+      ? employees
+      : employees.filter(e => e.kategori === kategoriFilter);
+
+  const rawItems: Omit<RankedEmployeePresensiAnalysis, 'rank'>[] = targetEmployees.map(emp => {
+    const summary = calculateEmployeeMonthlySummary(
+      emp,
+      attendanceMap[emp.id],
+      config,
+      year,
+      month1To12
+    );
+    const recordedCount = countRecordedDaysInSummary(summary);
+    const hasRecordedData = recordedCount > 0;
+    const predicate = evaluateAttendancePredicate(summary);
+    const skpRef = evaluateSkpSikapReference(summary, predicate);
+
+    const strengthPoints: string[] = [];
+    const improvementPoints: string[] = [];
+
+    if (!hasRecordedData) {
+      improvementPoints.push('Belum memiliki data rekam presensi pada bulan terpilih.');
+    } else {
+      if (summary.alpa === 0) strengthPoints.push('0 hari tanpa keterangan (Alpa).');
+      if (summary.hadirTepat > 0 && summary.terlambatHari === 0) {
+        strengthPoints.push(`Seluruh ${summary.hadirTepat} hari kehadiran masuk tepat waktu.`);
+      } else if (summary.hadirTepat >= Math.max(1, Math.floor(summary.hariKerjaEfektif * 0.85))) {
+        strengthPoints.push(`Konsistensi hadir tepat waktu ${summary.hadirTepat} dari ${summary.hariKerjaEfektif} hari efektif.`);
+      }
+      if (summary.totalMenitPulangAwal === 0 && summary.hadirTepat + summary.terlambatHari > 0) {
+        strengthPoints.push('Tidak pernah pulang mendahului jam dinas.');
+      }
+      if (summary.dinasLuar > 0) {
+        strengthPoints.push(`Melaksanakan ${summary.dinasLuar} hari Dinas Luar kedinasan.`);
+      }
+
+      if (summary.alpa > 0) {
+        improvementPoints.push(`Turunkan ${summary.alpa} hari Alpa menjadi 0 hari.`);
+      }
+      if (summary.terlambatHari > 0) {
+        improvementPoints.push(
+          `Kurangi keterlambatan (${summary.terlambatHari} kali · akumulasi ${summary.totalMenitTerlambat} menit).`
+        );
+      }
+      if (summary.totalMenitPulangAwal > 0) {
+        improvementPoints.push(
+          `Hindari pulang awal (${summary.pulangAwalHari} kali · ${summary.totalMenitPulangAwal} menit).`
+        );
+      }
+      if (summary.lupaAbsen > 0) {
+        improvementPoints.push(
+          `Tingkatkan kedisiplinan rekam absen & lengkapi SPTJM (${summary.lupaAbsen} hari Lupa Absen).`
+        );
+      }
+      if (summary.persentaseHadir < 98 && summary.alpa === 0 && summary.terlambatHari === 0) {
+        improvementPoints.push(
+          `Naikkan capaian hadir efektif dari ${summary.persentaseHadir}% menuju target ≥98%.`
+        );
+      }
+    }
+
+    return {
+      hasRecordedData,
+      recordedCount,
+      summary,
+      predicate,
+      skpRef,
+      strengthPoints,
+      improvementPoints
+    };
+  });
+
+  // Sort strictly from Terbaik (Rank #1) -> Terburuk, with unrecorded entries placed last
+  rawItems.sort((a, b) => {
+    if (a.hasRecordedData !== b.hasRecordedData) {
+      return a.hasRecordedData ? -1 : 1;
+    }
+    if (!a.hasRecordedData && !b.hasRecordedData) {
+      return a.summary.employee.nama.localeCompare(b.summary.employee.nama, 'id');
+    }
+    const gradeDiff = GRADE_RANK_WEIGHT[b.predicate.grade] - GRADE_RANK_WEIGHT[a.predicate.grade];
+    if (gradeDiff !== 0) return gradeDiff;
+
+    if (a.summary.alpa !== b.summary.alpa) return a.summary.alpa - b.summary.alpa;
+    if (b.skpRef.skorDisiplin !== a.skpRef.skorDisiplin) {
+      return b.skpRef.skorDisiplin - a.skpRef.skorDisiplin;
+    }
+    if (b.summary.persentaseHadir !== a.summary.persentaseHadir) {
+      return b.summary.persentaseHadir - a.summary.persentaseHadir;
+    }
+    const penaltyA = a.summary.totalMenitTerlambat + a.summary.totalMenitPulangAwal;
+    const penaltyB = b.summary.totalMenitTerlambat + b.summary.totalMenitPulangAwal;
+    if (penaltyA !== penaltyB) return penaltyA - penaltyB;
+    if (b.summary.hadirTepat !== a.summary.hadirTepat) {
+      return b.summary.hadirTepat - a.summary.hadirTepat;
+    }
+    if (a.summary.lupaAbsen !== b.summary.lupaAbsen) {
+      return a.summary.lupaAbsen - b.summary.lupaAbsen;
+    }
+    return a.summary.employee.nama.localeCompare(b.summary.employee.nama, 'id');
+  });
+
+  let runningRank = 0;
+  const rankedEmployees: RankedEmployeePresensiAnalysis[] = rawItems.map(item => ({
+    ...item,
+    rank: item.hasRecordedData ? ++runningRank : null
+  }));
+
+  const recordedList = rankedEmployees.filter(i => i.hasRecordedData);
+  const recordedEmployeesCount = recordedList.length;
+  const unrecordedEmployeesCount = rankedEmployees.length - recordedEmployeesCount;
+
+  const avgPersentaseHadir =
+    recordedEmployeesCount > 0
+      ? Math.round(
+          (recordedList.reduce((acc, i) => acc + i.summary.persentaseHadir, 0) /
+            recordedEmployeesCount) *
+            10
+        ) / 10
+      : 0;
+
+  const avgSkorDisiplin =
+    recordedEmployeesCount > 0
+      ? Math.round(
+          (recordedList.reduce((acc, i) => acc + i.skpRef.skorDisiplin, 0) /
+            recordedEmployeesCount) *
+            10
+        ) / 10
+      : 0;
+
+  const totalHariKerjaEfektif = recordedList.reduce((acc, i) => acc + i.summary.hariKerjaEfektif, 0);
+  const totalHadirTepat = recordedList.reduce((acc, i) => acc + i.summary.hadirTepat, 0);
+  const totalTerlambatHari = recordedList.reduce((acc, i) => acc + i.summary.terlambatHari, 0);
+  const totalMenitTerlambat = recordedList.reduce((acc, i) => acc + i.summary.totalMenitTerlambat, 0);
+  const totalPulangAwalHari = recordedList.reduce((acc, i) => acc + i.summary.pulangAwalHari, 0);
+  const totalMenitPulangAwal = recordedList.reduce(
+    (acc, i) => acc + i.summary.totalMenitPulangAwal,
+    0
+  );
+  const totalAlpa = recordedList.reduce((acc, i) => acc + i.summary.alpa, 0);
+  const totalLupaAbsen = recordedList.reduce((acc, i) => acc + i.summary.lupaAbsen, 0);
+  const totalSakitIzinCuti = recordedList.reduce(
+    (acc, i) => acc + i.summary.sakit + i.summary.izin + i.summary.cuti,
+    0
+  );
+  const totalDinasLuar = recordedList.reduce((acc, i) => acc + i.summary.dinasLuar, 0);
+  const totalPotonganTppRp = recordedList.reduce((acc, i) => acc + i.summary.potonganNominalRp, 0);
+  const totalUangMakanRp = recordedList.reduce((acc, i) => acc + i.summary.uangMakanRp, 0);
+
+  const onTimeRatioPct =
+    totalHariKerjaEfektif > 0
+      ? Math.round(((totalHadirTepat + totalDinasLuar) / totalHariKerjaEfektif) * 1000) / 10
+      : 0;
+
+  const denomPct = Math.max(1, rankedEmployees.length);
+  const predicateDistribution: PrincipalMonthlyAnalysisReport['predicateDistribution'] = [
+    ...PRESENSI_PREDICATE_SCALE.map(scale => {
+      const count = recordedList.filter(i => i.predicate.grade === scale.grade).length;
+      return {
+        grade: scale.grade,
+        label: scale.label,
+        count,
+        pct: Math.round((count / denomPct) * 1000) / 10
+      };
+    }),
+    ...(unrecordedEmployeesCount > 0
+      ? [
+          {
+            grade: 'UNRECORDED' as const,
+            label: 'Belum Ada Data',
+            count: unrecordedEmployeesCount,
+            pct: Math.round((unrecordedEmployeesCount / denomPct) * 1000) / 10
+          }
+        ]
+      : [])
+  ];
+
+  const skpLevels: SkpSikapRating[] = [
+    'Di Atas Ekspektasi',
+    'Sesuai Ekspektasi',
+    'Butuh Perbaikan',
+    'Di Bawah Ekspektasi',
+    'Belum Dinilai'
+  ];
+  const skpDistribution = skpLevels
+    .map(rating => {
+      const count = rankedEmployees.filter(i => i.skpRef.skpRating === rating).length;
+      return {
+        rating,
+        count,
+        pct: Math.round((count / denomPct) * 1000) / 10
+      };
+    })
+    .filter(item => item.rating !== 'Belum Dinilai' || item.count > 0);
+
+  const guruStats = computeCategoryBreakdown('Guru', rankedEmployees);
+  const tendikStats = computeCategoryBreakdown('Karyawan / Tendik', rankedEmployees);
+
+  const topPerformers = recordedList.slice(0, 5);
+  const attentionRequired = [...recordedList]
+    .reverse()
+    .filter(
+      i =>
+        i.predicate.grade === 'E' ||
+        i.predicate.grade === 'D' ||
+        i.predicate.grade === 'C' ||
+        i.summary.alpa > 0 ||
+        i.summary.totalMenitTerlambat >= 30 ||
+        i.summary.lupaAbsen >= 2
+    )
+    .slice(0, 8);
+
+  // Build data-driven 3 pillars for KS decision making
+  const dipertahankan: string[] = [];
+  const ditingkatkan: string[] = [];
+  const dinaikkan: string[] = [];
+
+  if (recordedEmployeesCount === 0) {
+    dipertahankan.push(
+      `Belum ada catatan log presensi aktif untuk periode ${periodeLabel}; daftar GTK (${rankedEmployees.length} orang) siap dievaluasi setelah data masuk.`
+    );
+    ditingkatkan.push(
+      'Ketertiban pengumpulan/impor file Excel Log E-Presensi BKD di akhir bulan agar monitoring KS berjalan presisi.'
+    );
+    dinaikkan.push(
+      'Cakupan pencatatan presensi bulanan dari 0% menuju 100% seluruh GTK aktif.'
+    );
+  } else {
+    const gradeACount = recordedList.filter(i => i.predicate.grade === 'A').length;
+    const gradeBCount = recordedList.filter(i => i.predicate.grade === 'B').length;
+    const zeroAlpaCount = recordedList.filter(i => i.summary.alpa === 0).length;
+    const zeroLateCount = recordedList.filter(
+      i => i.summary.terlambatHari === 0 && i.summary.totalMenitPulangAwal === 0
+    ).length;
+
+    if (gradeACount > 0) {
+      const topNames = recordedList
+        .filter(i => i.predicate.grade === 'A')
+        .slice(0, 3)
+        .map(i => i.summary.employee.nama)
+        .join(', ');
+      dipertahankan.push(
+        `Teladan Predikat Sangat Baik (A): ${gradeACount} dari ${recordedEmployeesCount} GTK (${Math.round(
+          (gradeACount / recordedEmployeesCount) * 100
+        )}%) mencapai kepatuhan prima (${topNames}${gradeACount > 3 ? ', dll.' : ''}) — acuan Perilaku SKP Di Atas Ekspektasi.`
+      );
+    } else if (gradeBCount > 0) {
+      dipertahankan.push(
+        `Stabilitas Standar BKD: ${gradeBCount} GTK telah memenuhi predikat Baik (B) tanpa hari Alpa.`
+      );
+    }
+
+    dipertahankan.push(
+      `Kedisiplinan Bebas Alpa: ${zeroAlpaCount} dari ${recordedEmployeesCount} GTK (${Math.round(
+        (zeroAlpaCount / recordedEmployeesCount) * 100
+      )}%) tercatat 0 hari Tanpa Keterangan sepanjang ${periodeLabel}.`
+    );
+
+    if (zeroLateCount > 0) {
+      dipertahankan.push(
+        `Ketepatan Jam Datang & Pulang: ${zeroLateCount} GTK menjaga catatan bersih (0 menit terlambat dan 0 menit pulang awal) dengan rasio tepat waktu sekolah ${onTimeRatioPct}%.`
+      );
+    }
+
+    if (guruStats.recordedCount > 0 && tendikStats.recordedCount > 0) {
+      const stronger =
+        guruStats.avgPersentaseHadir >= tendikStats.avgPersentaseHadir ? guruStats : tendikStats;
+      dipertahankan.push(
+        `Performa Unit ${stronger.kategori} terjaga solid dengan rata-rata kehadiran ${stronger.avgPersentaseHadir}% (Skor Disiplin ${stronger.avgSkorDisiplin}/100).`
+      );
+    }
+
+    // Hal yang perlu DITINGKATKAN
+    const lateEmployees = recordedList.filter(i => i.summary.terlambatHari > 0);
+    if (lateEmployees.length > 0) {
+      const topLateNames = [...lateEmployees]
+        .sort((a, b) => b.summary.totalMenitTerlambat - a.summary.totalMenitTerlambat)
+        .slice(0, 3)
+        .map(i => `${i.summary.employee.nama} (${i.summary.totalMenitTerlambat}m)`)
+        .join(', ');
+      ditingkatkan.push(
+        `Ketepatan Jam Datang Pagi: ${lateEmployees.length} GTK tercatat terlambat (${totalTerlambatHari} kejadian · total ${totalMenitTerlambat} menit; fokus pembinaan: ${topLateNames}).`
+      );
+    } else {
+      ditingkatkan.push(
+        'Konsistensi datang sebelum batas toleransi pukul 06:45 WIB dipertahankan dan ditingkatkan menjadi budaya datang lebih awal pada hari Senin & upacara.'
+      );
+    }
+
+    const earlyLeaveEmployees = recordedList.filter(i => i.summary.totalMenitPulangAwal > 0);
+    if (earlyLeaveEmployees.length > 0) {
+      ditingkatkan.push(
+        `Kepatuhan Jam Pulang Kerja: ${earlyLeaveEmployees.length} GTK memiliki akumulasi ${totalMenitPulangAwal} menit pulang mendahului jadwal (${totalPulangAwalHari} hari) yang berpotensi memotong nilai kedisiplinan.`
+      );
+    }
+
+    if (totalLupaAbsen > 0) {
+      const laEmps = recordedList.filter(i => i.summary.lupaAbsen > 0).length;
+      ditingkatkan.push(
+        `Kedisiplinan Rekam Wajah/Finger: ${totalLupaAbsen} kejadian Lupa Absen (jam 00:00) pada ${laEmps} GTK — perlu ketertiban rekam datang/pulang dan kelengkapan berkas SPTJM.`
+      );
+    }
+
+    const nearTopGrade = recordedList.filter(i => i.predicate.grade === 'B').length;
+    if (nearTopGrade > 0) {
+      ditingkatkan.push(
+        `Konversi Predikat Baik (B) ke Sangat Baik (A): ${nearTopGrade} GTK hanya terpaut pengurangan menit keterlambatan atau ketepatan rekam presensi untuk menembus kategori Teladan SKP.`
+      );
+    }
+
+    // Hal yang perlu DINAIKKAN
+    if (avgPersentaseHadir < 98) {
+      const gap = Math.round((98 - avgPersentaseHadir) * 10) / 10;
+      dinaikkan.push(
+        `Rata-rata Capaian Kehadiran Sekolah perlu dinaikkan sebesar +${gap} poin dari ${avgPersentaseHadir}% menuju standar prima ≥98%.`
+      );
+    } else {
+      dinaikkan.push(
+        `Pertahankan puncak capaian sekolah (${avgPersentaseHadir}%) dan naikkan persentase GTK berpredikat Sangat Baik (A) agar melampaui 75% dari total pegawai.`
+      );
+    }
+
+    const gradeCDCount = recordedList.filter(
+      i => i.predicate.grade === 'C' || i.predicate.grade === 'D'
+    ).length;
+    const gradeECount = recordedList.filter(i => i.predicate.grade === 'E').length;
+    if (gradeECount > 0 || gradeCDCount > 0) {
+      const urgentNames = recordedList
+        .filter(i => i.predicate.grade === 'E' || i.predicate.grade === 'D')
+        .slice(-3)
+        .reverse()
+        .map(i => `${i.summary.employee.nama} (${i.predicate.grade})`)
+        .join(', ');
+      dinaikkan.push(
+        `Pemulihan Predikat Kinerja SKP: ${gradeECount} GTK berpredikat Pembinaan Khusus (E) dan ${gradeCDCount} GTK predikat C/D wajib dinaikkan minimal ke Baik (B)${
+          urgentNames ? ` — prioritas: ${urgentNames}` : ''
+        }.`
+      );
+    }
+
+    if (totalAlpa > 0) {
+      const alpaEmps = recordedList.filter(i => i.summary.alpa > 0);
+      dinaikkan.push(
+        `Target Zero Alpa (Tanpa Keterangan): Turunkan ${totalAlpa} hari Alpa pada ${alpaEmps.length} GTK menjadi 0 hari dengan memperketat verifikasi izin/sakit/dinas sebelum akhir bulan.`
+      );
+    }
+
+    if (totalPotonganTppRp > 0) {
+      dinaikkan.push(
+        `Efisiensi Kesejahteraan/TPP: Tekan akumulasi potongan keterlambatan & Alpa (saat ini estimasi potongan Rp ${totalPotonganTppRp.toLocaleString(
+          'id-ID'
+        )}) menuju Rp 0 melalui perbaikan ketepatan waktu harian.`
+      );
+    }
+
+    if (unrecordedEmployeesCount > 0) {
+      dinaikkan.push(
+        `Kelengkapan Data Pegawai: Masih terdapat ${unrecordedEmployeesCount} GTK tanpa catatan presensi periode ${periodeLabel} yang perlu dilengkapi datanya agar penilaian SKP menyeluruh.`
+      );
+    }
+  }
+
+  const bestSummary = rankedEmployees.find(r => r.hasRecordedData);
+  const worstSummary = [...rankedEmployees].reverse().find(r => r.hasRecordedData);
+  const executiveSummaryNarrative =
+    recordedEmployeesCount === 0
+      ? `Pada periode ${periodeLabel}, belum terdapat catatan log kehadiran yang terekam untuk ${rankedEmployees.length} GTK. Kepala Sekolah disarankan mengarahkan operator untuk mengimpor log E-Presensi BKD agar peringkat disiplin dan acuan nilai Perilaku Kerja SKP dapat ditetapkan secara objektif.`
+      : `Berdasarkan rekapitulasi presensi ${periodeLabel} terhadap ${recordedEmployeesCount} GTK tercatat (dari total ${rankedEmployees.length} GTK), rata-rata tingkat kehadiran sekolah mencapai ${avgPersentaseHadir}% dengan Indeks Disiplin SKP sebesar ${avgSkorDisiplin}/100. Sebanyak ${
+          recordedList.filter(i => i.skpRef.skpRating === 'Di Atas Ekspektasi').length
+        } GTK berhak atas acuan Perilaku Kerja "Di Atas Ekspektasi" (Predikat A), ${
+          recordedList.filter(i => i.skpRef.skpRating === 'Sesuai Ekspektasi').length
+        } GTK "Sesuai Ekspektasi" (Predikat B), dan ${
+          recordedList.filter(
+            i =>
+              i.skpRef.skpRating === 'Butuh Perbaikan' ||
+              i.skpRef.skpRating === 'Di Bawah Ekspektasi'
+          ).length
+        } GTK memerlukan perbaikan atau pembinaan langsung Kepala Sekolah. Peringkat #1 Terbaik diraih oleh ${
+          bestSummary?.summary.employee.nama || '-'
+        } (${bestSummary?.summary.persentaseHadir ?? 0}% · Predikat ${bestSummary?.predicate.grade || '-'}), sedangkan perhatian pembinaan paling prioritas tertuju pada ${
+          worstSummary?.summary.employee.nama || '-'
+        } (${worstSummary?.summary.persentaseHadir ?? 0}% · Predikat ${worstSummary?.predicate.grade || '-'}).`;
+
+  return {
+    periodeLabel,
+    year,
+    month: month1To12,
+    totalEmployees: rankedEmployees.length,
+    recordedEmployeesCount,
+    unrecordedEmployeesCount,
+    avgPersentaseHadir,
+    avgSkorDisiplin,
+    onTimeRatioPct,
+    totalHariKerjaEfektif,
+    totalHadirTepat,
+    totalTerlambatHari,
+    totalMenitTerlambat,
+    totalPulangAwalHari,
+    totalMenitPulangAwal,
+    totalAlpa,
+    totalLupaAbsen,
+    totalSakitIzinCuti,
+    totalDinasLuar,
+    totalPotonganTppRp,
+    totalUangMakanRp,
+    predicateDistribution,
+    skpDistribution,
+    guruStats,
+    tendikStats,
+    rankedEmployees,
+    topPerformers,
+    attentionRequired,
+    dipertahankan,
+    ditingkatkan,
+    dinaikkan,
+    executiveSummaryNarrative
+  };
+};
+
+export const exportPresensiKsAnalysisToExcel = (
+  report: PrincipalMonthlyAnalysisReport,
+  config: PresensiConfig
+): void => {
+  const wb = XLSX.utils.book_new();
+
+  const rankingRows = report.rankedEmployees.map((item, idx) => ({
+    Peringkat: item.rank ?? 'Belum Ada Data',
+    'Urut Tampil': idx + 1,
+    NIP: item.summary.employee.nip,
+    Nama: item.summary.employee.nama,
+    Kategori: item.summary.employee.kategori,
+    Status: item.summary.employee.statusKepegawaian,
+    Jabatan: item.summary.employee.jabatan,
+    'Hari Efektif': item.summary.hariKerjaEfektif,
+    'Hadir Tepat (V)': item.summary.hadirTepat,
+    'Terlambat (Hari)': item.summary.terlambatHari,
+    'Terlambat (Menit)': item.summary.totalMenitTerlambat,
+    'Pulang Awal (Menit)': item.summary.totalMenitPulangAwal,
+    'Dinas Luar': item.summary.dinasLuar,
+    'Lupa Absen': item.summary.lupaAbsen,
+    'Sakit/Izin/Cuti': item.summary.sakit + item.summary.izin + item.summary.cuti,
+    'Alpa (A)': item.summary.alpa,
+    'Capaian (%)': `${item.summary.persentaseHadir}%`,
+    'Predikat (A-E)': `${item.predicate.grade} - ${item.predicate.label}`,
+    'Skor Disiplin SKP': item.skpRef.skorDisiplin,
+    'Acuan Nilai Sikap / Perilaku SKP': item.skpRef.skpRating,
+    'Tindak Lanjut KS': item.skpRef.kategoriTindakan,
+    'Catatan Pembinaan / Apresiasi KS':
+      item.improvementPoints.length > 0
+        ? item.improvementPoints.join('; ')
+        : item.strengthPoints.join('; ')
+  }));
+
+  const wsRank = XLSX.utils.json_to_sheet(rankingRows);
+  XLSX.utils.book_append_sheet(wb, wsRank, 'Peringkat_&_Acuan_SKP');
+
+  const strategyRows = [
+    ...report.dipertahankan.map((txt, i) => ({
+      Pilar: '1. PERLU DIPERTAHANKAN',
+      No: i + 1,
+      Uraian: txt
+    })),
+    ...report.ditingkatkan.map((txt, i) => ({
+      Pilar: '2. PERLU DITINGKATKAN',
+      No: i + 1,
+      Uraian: txt
+    })),
+    ...report.dinaikkan.map((txt, i) => ({
+      Pilar: '3. PERLU DINAIKKAN',
+      No: i + 1,
+      Uraian: txt
+    }))
+  ];
+  const wsStrategy = XLSX.utils.json_to_sheet([
+    {
+      Pilar: 'RINGKASAN EKSEKUTIF KS',
+      No: 0,
+      Uraian: `${config.namaSubUnit} · Periode ${report.periodeLabel} · ${report.executiveSummaryNarrative}`
+    },
+    ...strategyRows
+  ]);
+  XLSX.utils.book_append_sheet(wb, wsStrategy, 'Rekomendasi_Strategis_KS');
+
+  const slug = report.periodeLabel.replace(/\s+/g, '_');
+  XLSX.writeFile(wb, `Analisa_Kehadiran_KS_SKP_${slug}.xlsx`);
+};
+

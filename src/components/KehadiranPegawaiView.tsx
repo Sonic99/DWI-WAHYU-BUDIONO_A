@@ -80,6 +80,7 @@ import {
   updatePresensiMonthlyRepoMeta
 } from '../services/presensiRepoStorage';
 import { PresensiMonthlyRepoModal } from './PresensiMonthlyRepoModal';
+import { PresensiKsAnalysisModal } from './PresensiKsAnalysisModal';
 import {
   Archive,
   BarChart3,
@@ -89,6 +90,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ClipboardCheck,
   Clock,
   Download,
   Edit3,
@@ -120,7 +122,7 @@ interface KehadiranPegawaiViewProps {
   fallbackStempelUrl?: string;
 }
 
-type PrintTargetMode = 'matrix' | 'individual';
+type PrintTargetMode = 'matrix' | 'individual' | 'ks_analysis';
 type PrintPaperSize = 'F4' | 'A4';
 
 class ChartSafeBoundary extends React.Component<
@@ -444,6 +446,7 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
   const isInitialMountRef = useRef(true);
 
   const [isPrintReportOpen, setIsPrintReportOpen] = useState(false);
+  const [isKsAnalysisOpen, setIsKsAnalysisOpen] = useState(false);
   const [isIndividualModalOpen, setIsIndividualModalOpen] = useState(false);
   const [individualEmpId, setIndividualEmpId] = useState<string>(
     initialBoot.employees[0]?.id || ''
@@ -451,6 +454,7 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
 
   const [printMode, setPrintMode] = useState<PrintTargetMode>('matrix');
   const [paperSize, setPaperSize] = useState<PrintPaperSize>('F4');
+  const [ksAnalysisOrient, setKsAnalysisOrient] = useState<'landscape' | 'portrait'>('landscape');
   const [includeTtdStamp, setIncludeTtdStamp] = useState(true);
   const [typography, setTypography] = useState<PrintTypographySettings>(() =>
     getStoredPrintTypography('sman9_presensi_typo_v1', {
@@ -1507,6 +1511,14 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
       ? paperSize === 'F4'
         ? '330mm 215mm'
         : 'A4 landscape'
+      : printMode === 'ks_analysis'
+      ? ksAnalysisOrient === 'landscape'
+        ? paperSize === 'F4'
+          ? '330mm 215mm'
+          : 'A4 landscape'
+        : paperSize === 'F4'
+        ? '215mm 330mm'
+        : 'A4 portrait'
       : paperSize === 'F4'
       ? '215mm 330mm'
       : 'A4 portrait';
@@ -1547,6 +1559,25 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
               box-shadow: none !important;
             }
           `
+              : printMode === 'ks_analysis'
+              ? `
+            body * { visibility: hidden !important; }
+            #printable-presensi-ks-analisa,
+            #printable-presensi-ks-analisa * {
+              visibility: visible !important;
+            }
+            #printable-presensi-ks-analisa {
+              position: absolute !important;
+              left: 0 !important;
+              top: 0 !important;
+              width: 100% !important;
+              background: #ffffff !important;
+              padding: 0 !important;
+              margin: 0 !important;
+              border: none !important;
+              box-shadow: none !important;
+            }
+          `
               : `
             body * { visibility: hidden !important; }
             #printable-presensi-individu,
@@ -1576,6 +1607,15 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
             border: 0.6pt solid #0f172a !important;
             padding: 1.5px 2px !important;
             color: #000000 !important;
+          }
+          table.presensi-ks-table {
+            border-collapse: collapse !important;
+            width: 100% !important;
+          }
+          table.presensi-ks-table th,
+          table.presensi-ks-table td {
+            border: 0.6pt solid #334155 !important;
+            padding: 2px 4px !important;
           }
         }
       `}</style>
@@ -1837,6 +1877,15 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
           >
             <BookOpen className="w-3.5 h-3.5 text-yellow-300" />
             <span>Legenda Kode</span>
+          </button>
+
+          <button
+            onClick={() => setIsKsAnalysisOpen(true)}
+            className="px-3 py-1.5 text-xs font-bold bg-indigo-500 hover:bg-indigo-400 text-white rounded-lg flex items-center gap-1.5 shadow-xs cursor-pointer whitespace-nowrap shrink-0"
+            title="Buka Analisa Bulanan Kepala Sekolah: Peringkat Terbaik–Terburuk, Acuan Nilai SKP/Sikap, dan Poin Dipertahankan/Ditingkatkan/Dinaikkan"
+          >
+            <ClipboardCheck className="w-3.5 h-3.5" />
+            <span>Analisa KS &amp; SKP</span>
           </button>
 
           <button
@@ -3867,6 +3916,47 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
             }
           }}
           onTriggerPrint={() => triggerPrint('individual')}
+        />
+      )}
+
+      {/* Modal 9B: Analisa Kehadiran Bulanan untuk Kepala Sekolah & Acuan Nilai SKP */}
+      {isKsAnalysisOpen && (
+        <PresensiKsAnalysisModal
+          isOpen={isKsAnalysisOpen}
+          onClose={() => setIsKsAnalysisOpen(false)}
+          profile={profile}
+          config={config}
+          employees={employees}
+          attendanceMap={attendanceMap}
+          selectedYear={selectedYear}
+          selectedMonth={selectedMonth}
+          bulanLabel={bulanLabel}
+          daysCount={daysCount}
+          onChangePeriod={(y, m) => void handleSelectPeriod(y, m)}
+          paperSize={paperSize}
+          onChangePaperSize={setPaperSize}
+          orientation={ksAnalysisOrient}
+          onChangeOrientation={setKsAnalysisOrient}
+          includeTtdStamp={includeTtdStamp}
+          onChangeIncludeTtdStamp={setIncludeTtdStamp}
+          resolvedTtdUrl={resolvedTtdUrl}
+          resolvedStempelUrl={resolvedStempelUrl}
+          onChangeTanggalPengesahan={handleUpdateTanggalPengesahan}
+          typography={typography}
+          onChangeTypography={next => {
+            setTypography(next);
+            saveStoredPrintTypography('sman9_presensi_typo_v1', next);
+          }}
+          onOpenIndividual={empId => {
+            setIsKsAnalysisOpen(false);
+            setIndividualEmpId(empId);
+            setIsIndividualModalOpen(true);
+          }}
+          onOpenImportModal={() => {
+            setIsKsAnalysisOpen(false);
+            setIsImportOpen(true);
+          }}
+          onTriggerPrint={() => triggerPrint('ks_analysis')}
         />
       )}
 
