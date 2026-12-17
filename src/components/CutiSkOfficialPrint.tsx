@@ -201,7 +201,7 @@ export const CutiOfficialPrintSheet: React.FC<CutiFormPrintProps> = ({
                     <img
                       src={resolvedFoto}
                       alt={record.pegawaiNama || 'Foto Pegawai'}
-                      className="w-[78px] h-[98px] object-cover mx-auto"
+                      className="w-[78px] h-[98px] object-cover object-top mx-auto"
                     />
                   ) : (
                     <div className="w-[76px] h-[96px] mx-auto border border-dashed border-slate-400 flex flex-col items-center justify-center text-[8px] text-slate-500 leading-tight px-1">
@@ -454,7 +454,7 @@ export const CutiOfficialPrintSheet: React.FC<CutiFormPrintProps> = ({
                 <td className="border border-black px-2 py-1.5 w-[45%] text-center align-top">
                   <div>Yang Bersangkutan</div>
                   <div className="h-11" />
-                  <div className="uppercase">{record.pegawaiNama || '...................'}</div>
+                  <div>{record.pegawaiNama || '...................'}</div>
                   <div className="text-[9px]">NIP. {record.pegawaiNip || '-'}</div>
                 </td>
               </tr>

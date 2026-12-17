@@ -44,6 +44,7 @@ import {
   saveStoredGuru,
   getStoredTendik,
   saveStoredTendik,
+  normalizeMasterPersonNameUpper,
   getStoredTemplates,
   saveStoredTemplates,
   getStoredKartuUjianSettings,
@@ -485,20 +486,23 @@ export default function App() {
 
   // Master Data & Templates Handlers
   const handleUpdateSiswa = (list: Siswa[]) => {
-    saveStoredSiswa(list);
-    setSiswaList(list);
+    const normalized = list.map(s => ({ ...s, nama: normalizeMasterPersonNameUpper(s.nama) }));
+    saveStoredSiswa(normalized);
+    setSiswaList(normalized);
   };
 
   const handleUpdateGuru = (list: Guru[]) => {
     hasEditedGtkRef.current = true;
-    saveStoredGuru(list);
-    setGuruList(list);
+    const normalized = list.map(g => ({ ...g, nama: normalizeMasterPersonNameUpper(g.nama) }));
+    saveStoredGuru(normalized);
+    setGuruList(normalized);
   };
 
   const handleUpdateTendik = (list: Tendik[]) => {
     hasEditedGtkRef.current = true;
-    saveStoredTendik(list);
-    setTendikList(list);
+    const normalized = list.map(t => ({ ...t, nama: normalizeMasterPersonNameUpper(t.nama) }));
+    saveStoredTendik(normalized);
+    setTendikList(normalized);
   };
 
   const handleUpdateTemplates = (list: TemplateSurat[]) => {

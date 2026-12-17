@@ -1875,43 +1875,94 @@ export const saveStoredBackupHistory = (history: BackupRecord[]): void => {
 };
 
 // ================= MASTER DATA SISWA & GURU =================
+export const normalizeMasterPersonNameUpper = (rawName?: string): string =>
+  (rawName || '').trim().replace(/\s+/g, ' ').toUpperCase();
+
+const normalizeSiswaUpperList = (
+  list: Siswa[]
+): { list: Siswa[]; changed: boolean } => {
+  let changed = false;
+  const next = list.map(s => {
+    const upper = normalizeMasterPersonNameUpper(s.nama);
+    if (upper !== s.nama) {
+      changed = true;
+      return { ...s, nama: upper };
+    }
+    return s;
+  });
+  return { list: next, changed };
+};
+
+const normalizeGtkUpperList = <T extends Guru>(
+  list: T[]
+): { list: T[]; changed: boolean } => {
+  let changed = false;
+  const next = list.map(item => {
+    const upper = normalizeMasterPersonNameUpper(item.nama);
+    if (upper !== item.nama) {
+      changed = true;
+      return { ...item, nama: upper };
+    }
+    return item;
+  });
+  return { list: next, changed };
+};
+
 export const getStoredSiswa = (): Siswa[] => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.SISWA);
-    if (!raw) return isModuleDummyPurged('siswa') ? [] : initialSiswa;
+    if (!raw) return isModuleDummyPurged('siswa') ? [] : normalizeSiswaUpperList(initialSiswa).list;
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return isModuleDummyPurged('siswa') ? [] : initialSiswa;
-    return parsed
+    if (!Array.isArray(parsed)) return isModuleDummyPurged('siswa') ? [] : normalizeSiswaUpperList(initialSiswa).list;
+    const sanitized = parsed
       .filter((s): s is Siswa => Boolean(s && typeof s === 'object'))
       .map(s =>
         s.nomorUjian
           ? { ...s, nomorUjian: sanitizeNomorUjian10Digit(s.nomorUjian, true) }
           : s
       );
+    const { list, changed } = normalizeSiswaUpperList(sanitized);
+    if (changed) {
+      try {
+        localStorage.setItem(STORAGE_KEYS.SISWA, JSON.stringify(list));
+      } catch {
+        // ignore quota fallback
+      }
+    }
+    return list;
   } catch {
-    return isModuleDummyPurged('siswa') ? [] : initialSiswa;
+    return isModuleDummyPurged('siswa') ? [] : normalizeSiswaUpperList(initialSiswa).list;
   }
 };
 
 export const saveStoredSiswa = (siswaList: Siswa[]): void => {
-  if (siswaList.length === 0) {
+  const normalizedList = normalizeSiswaUpperList(siswaList).list;
+  if (normalizedList.length === 0) {
     markModulesDummyPurged(['siswa']);
   }
-  localStorage.setItem(STORAGE_KEYS.SISWA, JSON.stringify(siswaList));
+  localStorage.setItem(STORAGE_KEYS.SISWA, JSON.stringify(normalizedList));
   emitRepositoryMutation('siswa');
 };
 
 export const getStoredGuru = (): Guru[] => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.GURU);
-    if (!raw) return isModuleDummyPurged('guru') ? [] : initialGuru;
+    if (!raw) return isModuleDummyPurged('guru') ? [] : normalizeGtkUpperList(initialGuru).list;
     const rawParsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(rawParsed)) return isModuleDummyPurged('guru') ? [] : initialGuru;
+    if (!Array.isArray(rawParsed)) return isModuleDummyPurged('guru') ? [] : normalizeGtkUpperList(initialGuru).list;
     const parsed = rawParsed.filter(
       (p): p is Guru => Boolean(p && typeof p === 'object' && typeof p.nama === 'string')
     );
     if (isModuleDummyPurged('guru')) {
-      return parsed;
+      const { list, changed } = normalizeGtkUpperList(parsed);
+      if (changed) {
+        try {
+          localStorage.setItem(STORAGE_KEYS.GURU, JSON.stringify(list));
+        } catch {
+          // ignore quota fallback
+        }
+      }
+      return list;
     }
     if (parsed.length === 0) return [];
     const existingNormNames = new Set(
@@ -1924,27 +1975,32 @@ export const getStoredGuru = (): Guru[] => {
       const norm = normalizeIndonesianBaseName(initG.nama);
       return !existingNormNames.has(norm);
     });
-    if (missing.length > 0) {
-      const combined = [...parsed, ...missing];
-      localStorage.setItem(STORAGE_KEYS.GURU, JSON.stringify(combined));
-      return combined;
+    const combined = missing.length > 0 ? [...parsed, ...missing] : parsed;
+    const { list, changed } = normalizeGtkUpperList(combined);
+    if (missing.length > 0 || changed) {
+      try {
+        localStorage.setItem(STORAGE_KEYS.GURU, JSON.stringify(list));
+      } catch {
+        // ignore quota fallback
+      }
     }
-    return parsed;
+    return list;
   } catch {
-    return isModuleDummyPurged('guru') ? [] : initialGuru;
+    return isModuleDummyPurged('guru') ? [] : normalizeGtkUpperList(initialGuru).list;
   }
 };
 
 export const saveStoredGuru = (guruList: Guru[]): void => {
-  if (guruList.length === 0) {
+  const normalizedList = normalizeGtkUpperList(guruList).list;
+  if (normalizedList.length === 0) {
     markModulesDummyPurged(['guru']);
   }
-  void upsertGtkPhotosToIdb(guruList.map(g => ({ id: g.id, fotoUrl: g.fotoUrl })));
+  void upsertGtkPhotosToIdb(normalizedList.map(g => ({ id: g.id, fotoUrl: g.fotoUrl })));
   try {
-    localStorage.setItem(STORAGE_KEYS.GURU, JSON.stringify(guruList));
+    localStorage.setItem(STORAGE_KEYS.GURU, JSON.stringify(normalizedList));
   } catch {
     try {
-      localStorage.setItem(STORAGE_KEYS.GURU, JSON.stringify(stripInlineGtkPhotos(guruList)));
+      localStorage.setItem(STORAGE_KEYS.GURU, JSON.stringify(stripInlineGtkPhotos(normalizedList)));
     } catch {
       // IndexedDB holds inline photos safely
     }
@@ -1955,14 +2011,22 @@ export const saveStoredGuru = (guruList: Guru[]): void => {
 export const getStoredTendik = (): Tendik[] => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.TENDIK);
-    if (!raw) return isModuleDummyPurged('tendik') ? [] : initialTendik;
+    if (!raw) return isModuleDummyPurged('tendik') ? [] : normalizeGtkUpperList(initialTendik).list;
     const rawParsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(rawParsed)) return isModuleDummyPurged('tendik') ? [] : initialTendik;
+    if (!Array.isArray(rawParsed)) return isModuleDummyPurged('tendik') ? [] : normalizeGtkUpperList(initialTendik).list;
     const parsed = rawParsed.filter(
       (p): p is Tendik => Boolean(p && typeof p === 'object' && typeof p.nama === 'string')
     );
     if (isModuleDummyPurged('tendik')) {
-      return parsed;
+      const { list, changed } = normalizeGtkUpperList(parsed);
+      if (changed) {
+        try {
+          localStorage.setItem(STORAGE_KEYS.TENDIK, JSON.stringify(list));
+        } catch {
+          // ignore quota fallback
+        }
+      }
+      return list;
     }
     if (parsed.length === 0) return [];
     const existingNormNames = new Set(
@@ -1974,27 +2038,32 @@ export const getStoredTendik = (): Tendik[] => {
       const norm = normalizeIndonesianBaseName(initT.nama);
       return !existingNormNames.has(norm);
     });
-    if (missing.length > 0) {
-      const combined = [...parsed, ...missing];
-      localStorage.setItem(STORAGE_KEYS.TENDIK, JSON.stringify(combined));
-      return combined;
+    const combined = missing.length > 0 ? [...parsed, ...missing] : parsed;
+    const { list, changed } = normalizeGtkUpperList(combined);
+    if (missing.length > 0 || changed) {
+      try {
+        localStorage.setItem(STORAGE_KEYS.TENDIK, JSON.stringify(list));
+      } catch {
+        // ignore quota fallback
+      }
     }
-    return parsed;
+    return list;
   } catch {
-    return isModuleDummyPurged('tendik') ? [] : initialTendik;
+    return isModuleDummyPurged('tendik') ? [] : normalizeGtkUpperList(initialTendik).list;
   }
 };
 
 export const saveStoredTendik = (tendikList: Tendik[]): void => {
-  if (tendikList.length === 0) {
+  const normalizedList = normalizeGtkUpperList(tendikList).list;
+  if (normalizedList.length === 0) {
     markModulesDummyPurged(['tendik']);
   }
-  void upsertGtkPhotosToIdb(tendikList.map(t => ({ id: t.id, fotoUrl: t.fotoUrl })));
+  void upsertGtkPhotosToIdb(normalizedList.map(t => ({ id: t.id, fotoUrl: t.fotoUrl })));
   try {
-    localStorage.setItem(STORAGE_KEYS.TENDIK, JSON.stringify(tendikList));
+    localStorage.setItem(STORAGE_KEYS.TENDIK, JSON.stringify(normalizedList));
   } catch {
     try {
-      localStorage.setItem(STORAGE_KEYS.TENDIK, JSON.stringify(stripInlineGtkPhotos(tendikList)));
+      localStorage.setItem(STORAGE_KEYS.TENDIK, JSON.stringify(stripInlineGtkPhotos(normalizedList)));
     } catch {
       // IndexedDB holds inline photos safely
     }
@@ -2943,7 +3012,7 @@ export const parseDapodikSiswaExcel = (
         nisn: safeNisn,
         nis: safeNis,
         nipd: safeNis,
-        nama,
+        nama: normalizeMasterPersonNameUpper(nama),
         kelas: rombel,
         rombelSaatIni: rombel,
         jurusan: rombel.startsWith('X') ? 'Fase E (Umum)' : (rombel.includes('MIPA') || rombel.includes('IPA') ? 'MIPA' : 'Kurikulum Merdeka'),
@@ -3929,7 +3998,7 @@ export const parseDapodikGuruExcel = (
       parsedGurus.push({
         id: generatedId,
         nip: safeNip,
-        nama,
+        nama: normalizeMasterPersonNameUpper(nama),
         gelar: '',
         pangkatGolongan: pangkatGolongan || 'Penata Muda (III/a)',
         jabatan: tugasTambahan && tugasTambahan !== '-' ? `${jenisPtk || 'Guru Mapel'} / ${tugasTambahan}` : (jenisPtk || 'Guru Mata Pelajaran'),

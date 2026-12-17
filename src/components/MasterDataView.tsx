@@ -615,11 +615,14 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
       ? `${siswaFormData.tempatLahir}, ${siswaFormData.tanggalLahir}` 
       : (siswaFormData.tempatLahir || siswaFormData.tanggalLahir || '-');
 
+    const normalizedNama = (siswaFormData.nama || '').trim().replace(/\s+/g, ' ').toUpperCase();
+
     if (editingSiswa) {
       const updatedSiswa: Siswa = {
         ...editingSiswa,
         ...(siswaFormData as Siswa),
         id: editingSiswa.id,
+        nama: normalizedNama,
         nis: safeNis,
         nipd: safeNis,
         kelas: safeKelas,
@@ -631,11 +634,12 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
       const updatedList = siswaList.map(s => s.id === editingSiswa.id ? updatedSiswa : s);
       onUpdateSiswa(updatedList);
       saveStoredSiswa(updatedList);
-      appendAuditLog('UPDATE_SISWA', `Memperbarui profil Dapodik siswa ${siswaFormData.nama} (${safeNis}).`);
+      appendAuditLog('UPDATE_SISWA', `Memperbarui profil Dapodik siswa ${normalizedNama} (${safeNis}).`);
     } else {
       const newSiswa: Siswa = {
         ...(siswaFormData as Siswa),
         id: `sis-${Date.now()}`,
+        nama: normalizedNama,
         nis: safeNis,
         nipd: safeNis,
         kelas: safeKelas,
@@ -814,12 +818,15 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
     const safeMapel = guruFormData.mataPelajaran || guruFormData.mapel || (isTendik ? 'Tenaga Kependidikan' : 'Mata Pelajaran Umum');
     const safeStatus = guruFormData.statusKepegawaian || guruFormData.status || (isTendik ? 'Tenaga Honor Sekolah' : 'PNS');
 
+    const normalizedNama = (guruFormData.nama || '').trim().replace(/\s+/g, ' ').toUpperCase();
+
     if (isTendik) {
       if (editingGuru) {
         const updatedTendik: Tendik = {
           ...editingGuru,
           ...(guruFormData as Tendik),
           id: editingGuru.id,
+          nama: normalizedNama,
           mapel: safeMapel,
           mataPelajaran: safeMapel,
           status: safeStatus,
@@ -830,13 +837,13 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
         const updatedList = tendikList.map(t => t.id === editingGuru.id ? updatedTendik : t);
         onUpdateTendik(updatedList);
         saveStoredTendik(updatedList);
-        appendAuditLog('UPDATE_TENDIK', `Memperbarui data Dapodik GTK Tendik ${guruFormData.nama}.`);
+        appendAuditLog('UPDATE_TENDIK', `Memperbarui data Dapodik GTK Tendik ${normalizedNama}.`);
       } else {
         const newTendik: Tendik = {
           ...(guruFormData as Tendik),
           id: `tdk-${Date.now()}`,
           nip: guruFormData.nip || '',
-          nama: guruFormData.nama || '',
+          nama: normalizedNama,
           pangkatGolongan: guruFormData.pangkatGolongan || '-',
           jabatan: guruFormData.jabatan || 'Tenaga Kependidikan',
           mapel: safeMapel,
@@ -860,6 +867,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
         ...editingGuru,
         ...(guruFormData as Guru),
         id: editingGuru.id,
+        nama: normalizedNama,
         mapel: safeMapel,
         mataPelajaran: safeMapel,
         status: safeStatus,
@@ -870,13 +878,13 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
       const updatedList = guruList.map(g => g.id === editingGuru.id ? updatedGuru : g);
       onUpdateGuru(updatedList);
       saveStoredGuru(updatedList);
-      appendAuditLog('UPDATE_GURU', `Memperbarui data Dapodik GTK guru ${guruFormData.nama} (${guruFormData.nip}).`);
+      appendAuditLog('UPDATE_GURU', `Memperbarui data Dapodik GTK guru ${normalizedNama} (${guruFormData.nip}).`);
     } else {
       const newGuru: Guru = {
         ...(guruFormData as Guru),
         id: `gur-${Date.now()}`,
         nip: guruFormData.nip || `1985${Date.now().toString().slice(-14)}`,
-        nama: guruFormData.nama || '',
+        nama: normalizedNama,
         pangkatGolongan: guruFormData.pangkatGolongan || 'Penata Muda (III/a)',
         jabatan: guruFormData.jabatan || 'Guru Mata Pelajaran',
         mapel: safeMapel,
@@ -3274,7 +3282,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                         required
                         value={siswaFormData.nama || ''}
                         onChange={e => setSiswaFormData({ ...siswaFormData, nama: e.target.value })}
-                        className="w-full px-3 py-1.5 border border-slate-300 rounded font-semibold text-slate-900"
+                        className="w-full px-3 py-1.5 border border-slate-300 rounded font-semibold text-slate-900 uppercase"
                         placeholder="Contoh: ABDILLAH"
                       />
                     </div>
@@ -3742,7 +3750,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                         required
                         value={guruFormData.nama || ''}
                         onChange={e => setGuruFormData({ ...guruFormData, nama: e.target.value })}
-                        className="w-full px-3 py-1.5 border border-slate-300 rounded font-semibold text-slate-900"
+                        className="w-full px-3 py-1.5 border border-slate-300 rounded font-semibold text-slate-900 uppercase"
                         placeholder={gtkModalEntity === 'tendik' ? 'Contoh: Dhinar Oktavia Larasati' : 'Contoh: Achmad Diran'}
                       />
                     </div>

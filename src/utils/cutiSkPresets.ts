@@ -353,7 +353,7 @@ export const createBlankCutiRecord = (
     pegawaiSourceType: pegawai?._category || (pegawai ? 'guru' : 'manual'),
     pegawaiSourceId: pegawai?.id,
     pegawaiNama: pegawai
-      ? `${pegawai.nama}${pegawai.gelar ? `, ${pegawai.gelar}` : ''}`
+      ? `${(pegawai.nama || '').trim().toUpperCase()}${pegawai.gelar ? `, ${pegawai.gelar}` : ''}`
       : '',
     pegawaiTempatTanggalLahir: formatPegawaiTempatTanggalLahir(pegawai),
     pegawaiFotoUrl: pegawai?.fotoUrl || '',

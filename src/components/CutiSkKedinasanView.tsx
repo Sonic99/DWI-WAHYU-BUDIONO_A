@@ -37,6 +37,11 @@ import {
   SK_PRESETS
 } from '../utils/cutiSkPresets';
 import { CutiOfficialPrintSheet, SkOfficialPrintSheet } from './CutiSkOfficialPrint';
+import { resolveDirectImageUrl } from './ExamCardBarcode';
+import {
+  compressGtkPhotoFileToDataUrl,
+  loadGtkPhotoMapFromIdb
+} from '../services/gtkPhotoStorage';
 import { PrintTypographyBar } from './PrintTypographyBar';
 import {
   getPrintTypographyStyleVars,
@@ -171,6 +176,79 @@ export const CutiSkKedinasanView: React.FC<CutiSkKedinasanViewProps> = ({
     }, 4500);
   };
 
+  const [gtkPhotoMap, setGtkPhotoMap] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    let active = true;
+    loadGtkPhotoMapFromIdb()
+      .then(map => {
+        if (active && map && Object.keys(map).length > 0) {
+          setGtkPhotoMap(map);
+        }
+      })
+      .catch(() => {
+        // ignore IndexedDB fallback
+      });
+    return () => {
+      active = false;
+    };
+  }, [guruList, tendikList]);
+
+  const getGtkFotoUrl = (item?: { id: string; fotoUrl?: string } | null): string => {
+    if (!item) return '';
+    return (item.fotoUrl || gtkPhotoMap[item.id] || '').trim();
+  };
+
+  const linkedMasterPegawai = useMemo(() => {
+    if (cutiDraft.pegawaiSourceId) {
+      const byId = allGtk.find(
+        item =>
+          item._category === cutiDraft.pegawaiSourceType &&
+          item.id === cutiDraft.pegawaiSourceId
+      );
+      if (byId) return byId;
+    }
+    const cleanNip = (cutiDraft.pegawaiNip || '').replace(/[\s.-]/g, '');
+    if (cleanNip.length >= 8) {
+      const byNip = allGtk.find(
+        item => (item.nip || '').replace(/[\s.-]/g, '') === cleanNip
+      );
+      if (byNip) return byNip;
+    }
+    const cleanNama = (cutiDraft.pegawaiNama || '').split(',')[0].trim().toLowerCase();
+    if (cleanNama) {
+      return allGtk.find(
+        item => (item.nama || '').split(',')[0].trim().toLowerCase() === cleanNama
+      );
+    }
+    return undefined;
+  }, [
+    allGtk,
+    cutiDraft.pegawaiSourceType,
+    cutiDraft.pegawaiSourceId,
+    cutiDraft.pegawaiNip,
+    cutiDraft.pegawaiNama
+  ]);
+
+  const linkedMasterFotoUrl = getGtkFotoUrl(linkedMasterPegawai);
+  const effectiveCutiFotoUrl = (cutiDraft.pegawaiFotoUrl || linkedMasterFotoUrl || '').trim();
+
+  useEffect(() => {
+    if (!cutiDraft.pegawaiFotoUrl && linkedMasterFotoUrl) {
+      setCutiDraft(prev =>
+        prev.pegawaiFotoUrl ? prev : { ...prev, pegawaiFotoUrl: linkedMasterFotoUrl }
+      );
+    }
+  }, [cutiDraft.pegawaiSourceId, cutiDraft.pegawaiFotoUrl, linkedMasterFotoUrl]);
+
+  const cutiPrintRecord = useMemo(
+    () =>
+      effectiveCutiFotoUrl === cutiDraft.pegawaiFotoUrl
+        ? cutiDraft
+        : { ...cutiDraft, pegawaiFotoUrl: effectiveCutiFotoUrl },
+    [cutiDraft, effectiveCutiFotoUrl]
+  );
+
   // ==================== HANDLERS: FORM CUTI ====================
   const cutiCompliance = useMemo(() => evaluateCutiCompliance(cutiDraft), [cutiDraft]);
   const cutiMeta = CUTI_REGULATION_META[cutiDraft.jenisCuti];
@@ -199,13 +277,14 @@ export const CutiSkKedinasanView: React.FC<CutiSkKedinasanViewProps> = ({
     const found = allGtk.find(item => item._category === cat && item.id === id);
     if (!found) return;
     const mk = computeMasaKerjaApproximate(found);
+    const masterFoto = getGtkFotoUrl(found);
     setCutiDraft(prev => ({
       ...prev,
       pegawaiSourceType: found._category,
       pegawaiSourceId: found.id,
-      pegawaiNama: `${found.nama}${found.gelar ? `, ${found.gelar}` : ''}`,
+      pegawaiNama: `${(found.nama || '').trim().toUpperCase()}${found.gelar ? `, ${found.gelar}` : ''}`,
       pegawaiTempatTanggalLahir: formatPegawaiTempatTanggalLahir(found),
-      pegawaiFotoUrl: found.fotoUrl || prev.pegawaiFotoUrl || '',
+      pegawaiFotoUrl: masterFoto,
       pegawaiNip: found.nip || '-',
       pegawaiPangkatGol: found.pangkatGolongan || '-',
       pegawaiJabatan: found.jabatan || (found._category === 'guru' ? 'Guru' : 'Tendik'),
@@ -220,16 +299,21 @@ export const CutiSkKedinasanView: React.FC<CutiSkKedinasanViewProps> = ({
     }));
   };
 
-  const handleUploadCutiPegawaiFoto = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadCutiPegawaiFoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setCutiDraft(prev => ({ ...prev, pegawaiFotoUrl: reader.result as string }));
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const compressed = await compressGtkPhotoFileToDataUrl(file);
+      setCutiDraft(prev => ({ ...prev, pegawaiFotoUrl: compressed }));
+    } catch {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setCutiDraft(prev => ({ ...prev, pegawaiFotoUrl: reader.result as string }));
+        }
+      };
+      reader.readAsDataURL(file);
+    }
   };
 
   const handleChangeJenisCuti = (jenis: CutiJenis) => {
@@ -286,6 +370,9 @@ export const CutiSkKedinasanView: React.FC<CutiSkKedinasanViewProps> = ({
       allGtk[0],
       holidays
     );
+    if (allGtk[0] && !fresh.pegawaiFotoUrl) {
+      fresh.pegawaiFotoUrl = getGtkFotoUrl(allGtk[0]);
+    }
     try {
       const savedRaw = localStorage.getItem(CUTI_PEJABAT_DEFAULT_KEY);
       if (savedRaw) {
@@ -782,20 +869,33 @@ export const CutiSkKedinasanView: React.FC<CutiSkKedinasanViewProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                        Pas Foto Pegawai (3 × 4)
-                      </label>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="block text-[11px] font-semibold text-slate-700">
+                          Pas Foto Pegawai (3 × 4)
+                        </label>
+                        {linkedMasterFotoUrl && effectiveCutiFotoUrl !== linkedMasterFotoUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCutiDraft(p => ({ ...p, pegawaiFotoUrl: linkedMasterFotoUrl }))
+                            }
+                            className="text-[10px] font-semibold text-blue-700 hover:underline cursor-pointer"
+                          >
+                            Ambil dari Master GTK
+                          </button>
+                        )}
+                      </div>
                       <div className="flex items-center gap-2">
-                        {cutiDraft.pegawaiFotoUrl && (
+                        {effectiveCutiFotoUrl && (
                           <img
-                            src={cutiDraft.pegawaiFotoUrl}
+                            src={resolveDirectImageUrl(effectiveCutiFotoUrl)}
                             alt="Foto Pegawai"
                             className="w-8 h-10 object-cover rounded border border-slate-300 shrink-0"
                           />
                         )}
                         <label className="flex-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-lg flex items-center justify-center gap-1.5 cursor-pointer">
                           <Upload className="w-3.5 h-3.5 text-blue-700" />
-                          <span>{cutiDraft.pegawaiFotoUrl ? 'Ganti Foto' : 'Unggah Foto'}</span>
+                          <span>{effectiveCutiFotoUrl ? 'Ganti Foto' : 'Unggah Foto'}</span>
                           <input
                             type="file"
                             accept="image/*"
@@ -803,7 +903,7 @@ export const CutiSkKedinasanView: React.FC<CutiSkKedinasanViewProps> = ({
                             className="hidden"
                           />
                         </label>
-                        {cutiDraft.pegawaiFotoUrl && (
+                        {effectiveCutiFotoUrl && (
                           <button
                             type="button"
                             onClick={() =>
@@ -816,6 +916,13 @@ export const CutiSkKedinasanView: React.FC<CutiSkKedinasanViewProps> = ({
                           </button>
                         )}
                       </div>
+                      <p className="text-[10px] text-slate-500 mt-1">
+                        {linkedMasterFotoUrl
+                          ? effectiveCutiFotoUrl === linkedMasterFotoUrl
+                            ? 'Terhubung otomatis dengan pas foto Data Master Guru & Tendik.'
+                            : 'Menggunakan foto khusus formulir ini (Master GTK tersedia).'
+                          : 'Belum ada foto di Master Guru & Tendik; dapat diunggah langsung di sini.'}
+                      </p>
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-700 mb-1">
@@ -2190,7 +2297,7 @@ export const CutiSkKedinasanView: React.FC<CutiSkKedinasanViewProps> = ({
                 >
                   {activeTab === 'form_cuti' ? (
                     <CutiOfficialPrintSheet
-                      record={cutiDraft}
+                      record={cutiPrintRecord}
                       profile={profile}
                       fallbackTtdKsUrl={fallbackTtdKsUrl}
                       fallbackStempelUrl={fallbackStempelUrl}
