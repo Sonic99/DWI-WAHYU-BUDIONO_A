@@ -1262,6 +1262,146 @@ export interface SkpDocumentRecord {
   updatedAt: string;
 }
 
+// ================= FORM CUTI & PEMBUATAN SK KEDINASAN =================
+
+export type CutiJenis =
+  | 'cuti_tahunan'
+  | 'cuti_besar'
+  | 'cuti_sakit'
+  | 'cuti_melahirkan'
+  | 'cuti_alasan_penting'
+  | 'cuti_diluar_tanggungan';
+
+export type CutiKeputusanStatus =
+  | 'menunggu'
+  | 'disetujui'
+  | 'perubahan'
+  | 'ditangguhkan'
+  | 'tidak_disetujui';
+
+export type CutiModeHitungHari = '5_hari_kerja' | '6_hari_kerja' | 'hari_kalender';
+
+export interface CutiPegawaiRecord {
+  id: string;
+  nomorSuratPermohonan: string;
+  nomorSuratIzinCuti: string;
+  tanggalSurat: string;
+  tempatSurat: string;
+  kepadaYth: string;
+  diTujuan: string;
+
+  pegawaiSourceType: 'guru' | 'tendik' | 'manual';
+  pegawaiSourceId?: string;
+  pegawaiNama: string;
+  pegawaiNip: string;
+  pegawaiPangkatGol: string;
+  pegawaiJabatan: string;
+  pegawaiStatusKepegawaian: 'PNS' | 'PPPK' | 'GTT/PTT' | string;
+  pegawaiMasaKerjaTahun: number;
+  pegawaiMasaKerjaBulan: number;
+  pegawaiUnitKerja: string;
+
+  jenisCuti: CutiJenis;
+  alasanCuti: string;
+  tanggalMulai: string;
+  tanggalSelesai: string;
+  modeHitungHari: CutiModeHitungHari;
+  lamaCutiHari: number;
+  satuanLamaCuti: 'hari' | 'bulan';
+
+  sisaN2: number;
+  ketN2: string;
+  sisaN1: number;
+  ketN1: string;
+  sisaN: number;
+  ketN: string;
+
+  alamatSelamaCuti: string;
+  teleponSelamaCuti: string;
+  dokumenPendukung: string;
+
+  atasanNama: string;
+  atasanNip: string;
+  atasanJabatan: string;
+  pertimbanganAtasan: CutiKeputusanStatus;
+  catatanAtasan: string;
+
+  pejabatNama: string;
+  pejabatNip: string;
+  pejabatPangkatGol: string;
+  pejabatJabatan: string;
+  keputusanPejabat: CutiKeputusanStatus;
+  catatanPejabat: string;
+
+  tembusan: string[];
+  tampilkanTtdStempel: boolean;
+  tampilkanQrVerifikasi: boolean;
+  recordedToSuratKeluar?: boolean;
+  updatedAt: string;
+}
+
+export type SkKategoriPresetId =
+  | 'pembagian_tugas_mengajar'
+  | 'panitia_ujian'
+  | 'tim_bosp_keuangan'
+  | 'tim_tppk_sekolah'
+  | 'wali_kelas_pembina'
+  | 'penugasan_tendik'
+  | 'sk_kustom';
+
+export interface SkPersonelItem {
+  id: string;
+  sourceType?: 'guru' | 'tendik' | 'manual';
+  sourceId?: string;
+  nama: string;
+  nip: string;
+  pangkatGol: string;
+  jabatanAsal: string;
+  jabatanDalamSk: string;
+  uraianTugas: string;
+}
+
+export interface SkDiktumItem {
+  id: string;
+  label: string; // e.g., KESATU, KEDUA, KETIGA, KEEMPAT
+  isi: string;
+}
+
+export interface SkKeputusanRecord {
+  id: string;
+  presetId: SkKategoriPresetId;
+  kodeKlasifikasi: string;
+  nomorSk: string;
+  tentang: string;
+  pejabatPenetapJudul: string; // e.g., KEPALA SMA NEGERI 9 SURABAYA
+  tahunAnggaranAtauPelajaran: string;
+  tanggalDitetapkan: string;
+  tempatDitetapkan: string;
+  statusSk: 'Draf' | 'Ditetapkan' | 'Diarsipkan';
+
+  menimbang: string[];
+  mengingat: string[];
+  memperhatikan: string[];
+
+  menetapkanJudul: string;
+  diktumList: SkDiktumItem[];
+
+  sertakanLampiran: boolean;
+  judulLampiran: string;
+  personelList: SkPersonelItem[];
+
+  penandatanganNama: string;
+  penandatanganNip: string;
+  penandatanganPangkatGol: string;
+  penandatanganJabatan: string;
+  tembusan: string[];
+
+  tampilkanTtdStempel: boolean;
+  tampilkanQrVerifikasi: boolean;
+  recordedToSuratKeluar?: boolean;
+  updatedAt: string;
+}
+
 export interface DatabaseSnapshot {
   version: string;
   exportedAt: string;
@@ -1294,6 +1434,8 @@ export interface DatabaseSnapshot {
   panitiaPengawas?: PanitiaPengawasItem[];
   kartuPanitiaSettings?: KartuPanitiaSettings;
   skpRecords?: SkpDocumentRecord[];
+  cutiRecords?: CutiPegawaiRecord[];
+  skRecords?: SkKeputusanRecord[];
   auditLogs: AuditLog[];
   backupHistory: BackupRecord[];
 }

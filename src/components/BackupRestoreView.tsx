@@ -11,8 +11,14 @@ import {
   clearDatabaseModules,
   PurgableDatabaseModule
 } from '../services/storageService';
+import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import {
   repositorySyncEngine,
+  type CloudActivityLogItem,
+  type CloudModuleSummaryItem,
+  type CloudPresensiArchiveSummaryItem,
+  type CloudVaultCounts,
+  type ModuleGroupType,
   type RepositorySyncStatus
 } from '../services/repositorySyncService';
 import { 
@@ -106,6 +112,23 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
     text: string;
     isError?: boolean;
   } | null>(null);
+
+  // On-demand Paginated Cloud Inspector State (avoids unnecessary upfront Firestore reads)
+  const [isCloudInspectorOpen, setIsCloudInspectorOpen] = useState(false);
+  const [cloudCounts, setCloudCounts] = useState<CloudVaultCounts | null>(null);
+  const [inspectorTab, setInspectorTab] = useState<'archives' | 'logs' | 'modules'>('archives');
+  const [archiveYearFilter, setArchiveYearFilter] = useState<number | 'ALL'>('ALL');
+  const [moduleGroupFilter, setModuleGroupFilter] = useState<ModuleGroupType | 'ALL'>('ALL');
+  const [cloudArchives, setCloudArchives] = useState<CloudPresensiArchiveSummaryItem[]>([]);
+  const [archiveCursor, setArchiveCursor] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [archiveHasMore, setArchiveHasMore] = useState(false);
+  const [cloudLogs, setCloudLogs] = useState<CloudActivityLogItem[]>([]);
+  const [logCursor, setLogCursor] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [logHasMore, setLogHasMore] = useState(false);
+  const [cloudModules, setCloudModules] = useState<CloudModuleSummaryItem[]>([]);
+  const [moduleCursor, setModuleCursor] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [moduleHasMore, setModuleHasMore] = useState(false);
+  const [isLoadingCloudPage, setIsLoadingCloudPage] = useState(false);
   const [confirmRestorePending, setConfirmRestorePending] = useState(false);
   const [emailTarget, setEmailTarget] = useState(schoolProfile.emailBackupDefault || 'smanixsurabaya@gmail.com');
   const [backupNote, setBackupNote] = useState('');
@@ -253,6 +276,55 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
       });
     } finally {
       setIsClearingZero(false);
+    }
+  };
+
+  const loadCloudCountsAndPage = async (
+    tab: 'archives' | 'logs' | 'modules',
+    append = false,
+    yearOverride?: number | 'ALL',
+    groupOverride?: ModuleGroupType | 'ALL'
+  ) => {
+    setIsLoadingCloudPage(true);
+    try {
+      if (!append) {
+        const counts = await repositorySyncEngine.fetchCloudVaultCounts();
+        setCloudCounts(counts);
+      }
+      if (tab === 'archives') {
+        const res = await repositorySyncEngine.fetchCloudPresensiArchivesPage({
+          year: yearOverride !== undefined ? yearOverride : archiveYearFilter,
+          pageSize: 6,
+          cursor: append ? archiveCursor : null
+        });
+        setCloudArchives(prev => (append ? [...prev, ...res.items] : res.items));
+        setArchiveCursor(res.cursor);
+        setArchiveHasMore(res.hasMore);
+      } else if (tab === 'logs') {
+        const res = await repositorySyncEngine.fetchCloudActivityLogsPage({
+          pageSize: 10,
+          cursor: append ? logCursor : null
+        });
+        setCloudLogs(prev => (append ? [...prev, ...res.items] : res.items));
+        setLogCursor(res.cursor);
+        setLogHasMore(res.hasMore);
+      } else {
+        const res = await repositorySyncEngine.fetchCloudModulesPage({
+          moduleGroup: groupOverride !== undefined ? groupOverride : moduleGroupFilter,
+          pageSize: 8,
+          cursor: append ? moduleCursor : null
+        });
+        setCloudModules(prev => (append ? [...prev, ...res.items] : res.items));
+        setModuleCursor(res.cursor);
+        setModuleHasMore(res.hasMore);
+      }
+    } catch (err: any) {
+      setRepoActionMessage({
+        text: err?.message || 'Gagal memuat halaman data cloud.',
+        isError: true
+      });
+    } finally {
+      setIsLoadingCloudPage(false);
     }
   };
 
@@ -623,6 +695,222 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
               >
                 <X className="w-3.5 h-3.5" />
               </button>
+            )}
+          </div>
+        )}
+
+        {repoStatus.cloudConnected && (
+          <div className="pt-2 border-t border-slate-100">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !isCloudInspectorOpen;
+                  setIsCloudInspectorOpen(next);
+                  if (next && !cloudCounts) {
+                    void loadCloudCountsAndPage(inspectorTab, false);
+                  }
+                }}
+                className="text-xs font-semibold text-slate-700 hover:text-slate-950 flex items-center gap-1.5 cursor-pointer"
+              >
+                <Database className="w-3.5 h-3.5 text-emerald-700" />
+                <span>
+                  {isCloudInspectorOpen
+                    ? 'Tutup Penjelajah Data Cloud Terpaginasi'
+                    : 'Buka Penjelajah Arsip & Log Cloud (Muat Per Halaman)'}
+                </span>
+              </button>
+              {cloudCounts && (
+                <div className="text-[11px] text-slate-600 tabular-nums">
+                  Server Cloud: <strong>{cloudCounts.modulesCount}</strong> modul ·{' '}
+                  <strong>{cloudCounts.presensiArchivesCount}</strong> arsip presensi ·{' '}
+                  <strong>{cloudCounts.activityLogsCount}</strong> log aktivitas
+                </div>
+              )}
+            </div>
+
+            {isCloudInspectorOpen && (
+              <div className="mt-3 p-3.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { id: 'archives', label: 'Arsip Presensi Bulanan' },
+                        { id: 'logs', label: 'Log Aktivitas Cloud' },
+                        { id: 'modules', label: 'Modul Cloud' }
+                      ] as const
+                    ).map(t => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => {
+                          setInspectorTab(t.id);
+                          void loadCloudCountsAndPage(t.id, false);
+                        }}
+                        className={`px-2.5 py-1 rounded border text-xs font-semibold cursor-pointer ${
+                          inspectorTab === t.id
+                            ? 'bg-emerald-700 border-emerald-700 text-white'
+                            : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {inspectorTab === 'archives' && (
+                      <select
+                        value={archiveYearFilter}
+                        onChange={e => {
+                          const v = e.target.value === 'ALL' ? 'ALL' : Number(e.target.value);
+                          setArchiveYearFilter(v);
+                          void loadCloudCountsAndPage('archives', false, v);
+                        }}
+                        className="border border-slate-300 rounded px-2 py-1 text-xs bg-white"
+                      >
+                        <option value="ALL">Semua Tahun</option>
+                        <option value={2025}>2025</option>
+                        <option value={2026}>2026</option>
+                        <option value={2027}>2027</option>
+                      </select>
+                    )}
+                    {inspectorTab === 'modules' && (
+                      <select
+                        value={moduleGroupFilter}
+                        onChange={e => {
+                          const v = e.target.value as ModuleGroupType | 'ALL';
+                          setModuleGroupFilter(v);
+                          void loadCloudCountsAndPage('modules', false, undefined, v);
+                        }}
+                        className="border border-slate-300 rounded px-2 py-1 text-xs bg-white"
+                      >
+                        <option value="ALL">Semua Kelompok</option>
+                        <option value="core">Inti &amp; Persuratan</option>
+                        <option value="akademik">Akademik &amp; Ujian</option>
+                        <option value="kepegawaian">GTK &amp; SKP</option>
+                        <option value="presensi">Presensi BKD</option>
+                        <option value="arsip">Arsip &amp; Log</option>
+                      </select>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void loadCloudCountsAndPage(inspectorTab, false)}
+                      disabled={isLoadingCloudPage}
+                      className="px-2.5 py-1 border border-slate-300 bg-white hover:bg-slate-100 rounded font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+                    >
+                      Segarkan Halaman
+                    </button>
+                  </div>
+                </div>
+
+                {inspectorTab === 'archives' && (
+                  <div className="space-y-2">
+                    {cloudArchives.length === 0 ? (
+                      <div className="text-[11px] text-slate-500 py-2">
+                        {isLoadingCloudPage
+                          ? 'Memuat arsip presensi dari cloud...'
+                          : 'Belum ada arsip presensi pada filter ini di cloud.'}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                        {cloudArchives.map(a => (
+                          <div
+                            key={a.archiveId}
+                            className="p-2.5 rounded border border-slate-200 bg-white"
+                          >
+                            <div className="font-bold text-slate-900 truncate">{a.label}</div>
+                            <div className="text-[11px] text-slate-600 tabular-nums mt-0.5">
+                              {a.month}/{a.year} · {a.employeeCount} GTK · {a.recordedDayCount} entri
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {archiveHasMore && (
+                      <button
+                        type="button"
+                        disabled={isLoadingCloudPage}
+                        onClick={() => void loadCloudCountsAndPage('archives', true)}
+                        className="px-3 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-100 font-semibold text-slate-800 cursor-pointer disabled:opacity-50"
+                      >
+                        {isLoadingCloudPage ? 'Memuat...' : 'Muat Arsip Berikutnya'}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {inspectorTab === 'logs' && (
+                  <div className="space-y-2">
+                    {cloudLogs.length === 0 ? (
+                      <div className="text-[11px] text-slate-500 py-2">
+                        {isLoadingCloudPage
+                          ? 'Memuat log aktivitas dari cloud...'
+                          : 'Belum ada log aktivitas di cloud.'}
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-slate-200 border border-slate-200 rounded bg-white">
+                        {cloudLogs.map(l => (
+                          <div key={l.logId} className="px-3 py-2 flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="font-bold text-slate-900">
+                                {l.action} · <span className="font-medium text-slate-600">{l.actor}</span>
+                              </div>
+                              <div className="text-[11px] text-slate-600 truncate">{l.detail}</div>
+                            </div>
+                            <div className="text-[10px] font-mono text-slate-500 tabular-nums shrink-0">
+                              {l.timestampIso ? l.timestampIso.slice(0, 19).replace('T', ' ') : '-'}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {logHasMore && (
+                      <button
+                        type="button"
+                        disabled={isLoadingCloudPage}
+                        onClick={() => void loadCloudCountsAndPage('logs', true)}
+                        className="px-3 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-100 font-semibold text-slate-800 cursor-pointer disabled:opacity-50"
+                      >
+                        {isLoadingCloudPage ? 'Memuat...' : 'Muat Log Berikutnya'}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {inspectorTab === 'modules' && (
+                  <div className="space-y-2">
+                    {cloudModules.length === 0 ? (
+                      <div className="text-[11px] text-slate-500 py-2">
+                        {isLoadingCloudPage
+                          ? 'Memuat modul cloud...'
+                          : 'Belum ada modul aktif pada kelompok ini.'}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                        {cloudModules.map(m => (
+                          <div key={m.moduleKey} className="p-2.5 rounded border border-slate-200 bg-white">
+                            <div className="font-bold text-slate-900 truncate">{m.moduleKey}</div>
+                            <div className="text-[11px] text-slate-600 tabular-nums mt-0.5">
+                              {m.moduleGroup} · {m.recordCount} entri
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {moduleHasMore && (
+                      <button
+                        type="button"
+                        disabled={isLoadingCloudPage}
+                        onClick={() => void loadCloudCountsAndPage('modules', true)}
+                        className="px-3 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-100 font-semibold text-slate-800 cursor-pointer disabled:opacity-50"
+                      >
+                        {isLoadingCloudPage ? 'Memuat...' : 'Muat Modul Berikutnya'}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
           </div>
         )}

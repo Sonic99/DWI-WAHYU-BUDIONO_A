@@ -32,6 +32,7 @@ import {
   Contact2,
   MapPin,
   Award,
+  FileBadge2,
   Save
 } from 'lucide-react';
 import { UserRole } from '../types';
@@ -138,6 +139,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
       shortLabel: 'SKP & Bukti',
       icon: Award,
       badgeFull: 'e-Kinerja & Reader',
+      roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf'] as UserRole[]
+    },
+    {
+      id: 'cuti-sk',
+      label: 'Form Cuti & Pembuatan SK',
+      shortLabel: 'Cuti & SK',
+      icon: FileBadge2,
+      badgeFull: 'Aturan Dinas',
       roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf'] as UserRole[]
     },
     {

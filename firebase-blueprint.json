@@ -33,6 +33,10 @@
           "description": "Identitas perangkat pengubah terakhir.",
           "maxLength": 128
         },
+        "lastSyncEpochMs": {
+          "type": "integer",
+          "description": "Waktu epoch milidetik sinkronisasi cloud terakhir."
+        },
         "schoolName": {
           "type": "string",
           "description": "Nama instansi sekolah.",
@@ -59,13 +63,14 @@
         "moduleCount",
         "isCleared",
         "deviceId",
+        "lastSyncEpochMs",
         "createdAt",
         "updatedAt"
       ]
     },
     "RepositoryModuleVault": {
       "title": "RepositoryModuleVault",
-      "description": "Dokumen penyimpanan terstruktur per modul aplikasi (siswa, guru, tendik, surat, presensi, SKP, ujian, dll.) menggunakan native map.",
+      "description": "Dokumen penyimpanan terstruktur per modul aplikasi (siswa, guru, tendik, surat, presensi, SKP, ujian, dll.) dengan pengelompokan dan timestamp inkremental.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -80,6 +85,11 @@
           "maxLength": 64,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
+        "moduleGroup": {
+          "type": "string",
+          "description": "Kelompok modul untuk kueri selektif.",
+          "enum": ["core", "akademik", "kepegawaian", "presensi", "arsip"]
+        },
         "checksum": {
           "type": "string",
           "description": "Hash deterministik isi modul untuk sinkronisasi inkremental satu kali per perubahan.",
@@ -92,6 +102,10 @@
         "isCleared": {
           "type": "boolean",
           "description": "Bernilai true bila modul ini dikosongkan menjadi nol."
+        },
+        "updatedAtMs": {
+          "type": "integer",
+          "description": "Timestamp milidetik pembaruan modul untuk kueri inkremental dan paginasi."
         },
         "payload": {
           "type": "object",
@@ -109,10 +123,163 @@
       "required": [
         "ownerId",
         "moduleKey",
+        "moduleGroup",
         "checksum",
         "recordCount",
         "isCleared",
+        "updatedAtMs",
         "payload",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PresensiArchiveDoc": {
+      "title": "PresensiArchiveDoc",
+      "description": "Dokumen arsip presensi bulanan terpisah per periode (tahun & bulan) agar daftar arsip dapat dikueri dan dipaginasi tanpa memuat payload semua bulan sekaligus.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID Firebase Auth pemilik repositori.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "archiveId": {
+          "type": "string",
+          "description": "ID unik arsip bulanan.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "year": {
+          "type": "integer",
+          "description": "Tahun periode arsip presensi."
+        },
+        "month": {
+          "type": "integer",
+          "description": "Bulan periode arsip presensi (1-12)."
+        },
+        "label": {
+          "type": "string",
+          "description": "Label nama arsip presensi.",
+          "maxLength": 160
+        },
+        "note": {
+          "type": "string",
+          "description": "Catatan tambahan arsip.",
+          "maxLength": 300
+        },
+        "fileName": {
+          "type": "string",
+          "description": "Nama file Excel sumber bila ada.",
+          "maxLength": 180
+        },
+        "importedBy": {
+          "type": "string",
+          "description": "Nama operator pengimpor/pengarsip.",
+          "maxLength": 120
+        },
+        "employeeCount": {
+          "type": "integer",
+          "description": "Jumlah pegawai dalam arsip."
+        },
+        "recordedDayCount": {
+          "type": "integer",
+          "description": "Jumlah entri harian dalam arsip."
+        },
+        "isCleared": {
+          "type": "boolean",
+          "description": "Penanda arsip aktif atau telah dikosongkan ke nol."
+        },
+        "payload": {
+          "type": "object",
+          "description": "Snapshot arsip bulanan (employees dan monthAttendanceMap)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "archiveId",
+        "year",
+        "month",
+        "label",
+        "employeeCount",
+        "recordedDayCount",
+        "isCleared",
+        "payload",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ActivityLogDoc": {
+      "title": "ActivityLogDoc",
+      "description": "Entri log audit aktivitas operasional individual agar dapat dikueri terurut dan dipaginasi per halaman tanpa menulis ulang array besar.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID Firebase Auth pemilik repositori.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "logId": {
+          "type": "string",
+          "description": "ID unik log audit.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "action": {
+          "type": "string",
+          "description": "Kode kategori aksi audit.",
+          "maxLength": 80
+        },
+        "actor": {
+          "type": "string",
+          "description": "Nama pengguna pelaku aksi.",
+          "maxLength": 120
+        },
+        "detail": {
+          "type": "string",
+          "description": "Ringkasan uraian aktivitas.",
+          "maxLength": 500
+        },
+        "timestampIso": {
+          "type": "string",
+          "description": "Waktu kejadian dalam format ISO-8601.",
+          "maxLength": 48
+        },
+        "timestampMs": {
+          "type": "integer",
+          "description": "Timestamp milidetik untuk pengurutan dan paginasi kursor."
+        },
+        "isCleared": {
+          "type": "boolean",
+          "description": "Bernilai true jika log dikosongkan ke nol."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "logId",
+        "action",
+        "actor",
+        "detail",
+        "timestampIso",
+        "timestampMs",
+        "isCleared",
         "createdAt",
         "updatedAt"
       ]
@@ -125,7 +292,15 @@
     },
     "/repositories/{repoOwnerId}/modules/{moduleKey}": {
       "schema": { "$ref": "#/entities/RepositoryModuleVault" },
-      "description": "Subkoleksi modul repositori untuk penyimpanan otomatis 0,25 detik dan pemulihan lintas perangkat (PC & HP)."
+      "description": "Subkoleksi modul repositori untuk penyimpanan sinkronisasi inkremental dan pemulihan lintas perangkat (PC & HP)."
+    },
+    "/repositories/{repoOwnerId}/presensiArchives/{archiveId}": {
+      "schema": { "$ref": "#/entities/PresensiArchiveDoc" },
+      "description": "Subkoleksi arsip presensi bulanan terpisah per dokumen untuk kueri tahun/bulan dan paginasi efisien."
+    },
+    "/repositories/{repoOwnerId}/activityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLogDoc" },
+      "description": "Subkoleksi log audit aktivitas individual yang mendukung kueri terpaginasi berbasis kursor."
     }
   }
 }

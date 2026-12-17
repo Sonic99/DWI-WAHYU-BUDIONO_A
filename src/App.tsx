@@ -96,6 +96,7 @@ import { KehadiranPegawaiView } from './components/KehadiranPegawaiView';
 import { KartuMasterGtkView } from './components/KartuMasterGtkView';
 import { DenahRuangView } from './components/DenahRuangView';
 import { SkpPegawaiView } from './components/SkpPegawaiView';
+import { CutiSkKedinasanView } from './components/CutiSkKedinasanView';
 import {
   JadwalPengawasScanPortal,
   resolveScannedProctorFromQuery
@@ -1231,6 +1232,20 @@ export default function App() {
                 tendikList={tendikList}
                 fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
                 fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+              />
+            )}
+
+            {/* View: Form Cuti & Pembuatan SK Kedinasan */}
+            {currentTab === 'cuti-sk' && (
+              <CutiSkKedinasanView
+                key={`cuti-sk-${dbRevision}`}
+                profile={schoolProfile}
+                currentUser={currentUser}
+                guruList={guruList}
+                tendikList={tendikList}
+                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
+                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                onSaveToSuratKeluar={handleSaveSuratKeluar}
               />
             )}
 

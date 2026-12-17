@@ -34,9 +34,15 @@ import {
   PresensiConfig,
   PresensiBuktiIzinItem,
   PresensiMonthlyRepoItem,
-  SkpDocumentRecord
+  SkpDocumentRecord,
+  CutiPegawaiRecord,
+  SkKeputusanRecord
 } from '../types';
 import { createInitialSkpRecords } from '../utils/skpPresets';
+import {
+  createBlankCutiRecord,
+  createSkRecordFromPreset
+} from '../utils/cutiSkPresets';
 import {
   INITIAL_KURIKULUM_REPO_SEEDS,
   INITIAL_BUKU_INDUK_CONFIG,
@@ -160,7 +166,9 @@ const STORAGE_KEYS = {
   PRESENSI_MONTHLY_REPO: 'sip_tu_presensi_monthly_repo_v1',
   PANITIA_PENGAWAS: 'sip_tu_panitia_pengawas_v1',
   KARTU_PANITIA_SETTINGS: 'sip_tu_kartu_panitia_settings_v1',
-  SKP_RECORDS: 'sip_tu_skp_records_v1'
+  SKP_RECORDS: 'sip_tu_skp_records_v1',
+  CUTI_RECORDS: 'sip_tu_cuti_records_v1',
+  SK_RECORDS: 'sip_tu_sk_records_v1'
 };
 
 export type PurgableDatabaseModule =
@@ -171,6 +179,7 @@ export type PurgableDatabaseModule =
   | 'surat_keluar'
   | 'presensi'
   | 'skp'
+  | 'cuti_sk'
   | 'panitia'
   | 'audit'
   | 'backup';
@@ -5383,6 +5392,11 @@ export const clearDatabaseModules = (
     clearedCounts.skp = getStoredSkpRecords().length;
     saveStoredSkpRecords([]);
   }
+  if (modules.includes('cuti_sk')) {
+    clearedCounts.cuti_sk = getStoredCutiRecords().length + getStoredSkRecords().length;
+    saveStoredCutiRecords([]);
+    saveStoredSkRecords([]);
+  }
   if (modules.includes('panitia')) {
     clearedCounts.panitia = getStoredPanitiaPengawas().length;
     saveStoredPanitiaPengawas([]);
@@ -6321,6 +6335,71 @@ export const saveStoredSkpRecords = (records: SkpDocumentRecord[]): void => {
   emitRepositoryMutation('skp_records');
 };
 
+export const getStoredCutiRecords = (): CutiPegawaiRecord[] => {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.CUTI_RECORDS);
+    if (!raw) {
+      if (isModuleDummyPurged('cuti_sk')) return [];
+      const profile = getStoredSchoolProfile();
+      const guru = getStoredGuru();
+      const samplePegawai = guru[0];
+      const seeded = samplePegawai
+        ? [createBlankCutiRecord(profile, 1, { ...samplePegawai, _category: 'guru' })]
+        : [];
+      if (seeded.length > 0) {
+        localStorage.setItem(STORAGE_KEYS.CUTI_RECORDS, JSON.stringify(seeded));
+      }
+      return seeded;
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+export const saveStoredCutiRecords = (records: CutiPegawaiRecord[]): void => {
+  try {
+    localStorage.setItem(STORAGE_KEYS.CUTI_RECORDS, JSON.stringify(records));
+  } catch {
+    // ignore quota fallback
+  }
+  emitRepositoryMutation('cuti_sk_records');
+};
+
+export const getStoredSkRecords = (): SkKeputusanRecord[] => {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.SK_RECORDS);
+    if (!raw) {
+      if (isModuleDummyPurged('cuti_sk')) return [];
+      const seeded = [
+        createSkRecordFromPreset(
+          'pembagian_tugas_mengajar',
+          getStoredSchoolProfile(),
+          1,
+          getStoredGuru(),
+          getStoredTendik()
+        )
+      ];
+      localStorage.setItem(STORAGE_KEYS.SK_RECORDS, JSON.stringify(seeded));
+      return seeded;
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+export const saveStoredSkRecords = (records: SkKeputusanRecord[]): void => {
+  try {
+    localStorage.setItem(STORAGE_KEYS.SK_RECORDS, JSON.stringify(records));
+  } catch {
+    // ignore quota fallback
+  }
+  emitRepositoryMutation('cuti_sk_records');
+};
+
 export interface RepositoryModuleExportItem {
   moduleKey: string;
   recordCount: number;
@@ -6349,6 +6428,8 @@ export const exportAllRepositoryModulesBundle = (overrides?: {
   const suratMasuk = getStoredSuratMasuk();
   const suratKeluar = getStoredSuratKeluar();
   const skp = getStoredSkpRecords();
+  const cutiList = getStoredCutiRecords();
+  const skList = getStoredSkRecords();
   const panitia = getStoredPanitiaPengawas();
   const auditLogs = getStoredAuditLogs();
   const backupHistory = getStoredBackupHistory();
@@ -6476,6 +6557,11 @@ export const exportAllRepositoryModulesBundle = (overrides?: {
       moduleKey: 'skp_records',
       recordCount: skp.length,
       payload: { items: skp }
+    },
+    {
+      moduleKey: 'cuti_sk_records',
+      recordCount: cutiList.length + skList.length,
+      payload: { cutiList, skList }
     },
     {
       moduleKey: 'audit_logs',
@@ -6663,6 +6749,19 @@ export const applyAllRepositoryModulesBundle = (
         JSON.stringify(modulesByKey.skp_records.items)
       );
     }
+    if (modulesByKey.cuti_sk_records) {
+      const cutiArr = Array.isArray(modulesByKey.cuti_sk_records.cutiList)
+        ? (modulesByKey.cuti_sk_records.cutiList as CutiPegawaiRecord[])
+        : [];
+      const skArr = Array.isArray(modulesByKey.cuti_sk_records.skList)
+        ? (modulesByKey.cuti_sk_records.skList as SkKeputusanRecord[])
+        : [];
+      if (cutiArr.length === 0 && skArr.length === 0) {
+        markModulesDummyPurged(['cuti_sk']);
+      }
+      localStorage.setItem(STORAGE_KEYS.CUTI_RECORDS, JSON.stringify(cutiArr));
+      localStorage.setItem(STORAGE_KEYS.SK_RECORDS, JSON.stringify(skArr));
+    }
     if (modulesByKey.audit_logs && Array.isArray(modulesByKey.audit_logs.items)) {
       if (modulesByKey.audit_logs.items.length === 0) markModulesDummyPurged(['audit']);
       localStorage.setItem(
@@ -6699,6 +6798,7 @@ export const clearEntireDatabaseToZero = (): { clearedCount: number } => {
       'surat_keluar',
       'presensi',
       'skp',
+      'cuti_sk',
       'panitia',
       'backup',
       'audit'
