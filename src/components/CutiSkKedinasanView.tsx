@@ -257,6 +257,27 @@ export const CutiSkKedinasanView: React.FC<CutiSkKedinasanViewProps> = ({
     });
   };
 
+  const CUTI_PEJABAT_DEFAULT_KEY = 'sman9_cuti_pejabat_default';
+
+  const handleSaveDefaultPejabatCuti = () => {
+    try {
+      localStorage.setItem(
+        CUTI_PEJABAT_DEFAULT_KEY,
+        JSON.stringify({
+          atasanJabatan: cutiDraft.atasanJabatan,
+          atasanNama: cutiDraft.atasanNama,
+          atasanNip: cutiDraft.atasanNip,
+          pejabatJabatan: cutiDraft.pejabatJabatan,
+          pejabatNama: cutiDraft.pejabatNama,
+          pejabatNip: cutiDraft.pejabatNip
+        })
+      );
+      showToast('success', 'Nama & NIP Pejabat Yang Berwenang disimpan sebagai default form cuti baru.');
+    } catch {
+      showToast('error', 'Gagal menyimpan default pejabat.');
+    }
+  };
+
   const handleNewCutiDraft = () => {
     const nextSeq = cutiRecords.length + 1;
     const fresh = createBlankCutiRecord(
@@ -265,6 +286,22 @@ export const CutiSkKedinasanView: React.FC<CutiSkKedinasanViewProps> = ({
       allGtk[0],
       holidays
     );
+    try {
+      const savedRaw = localStorage.getItem(CUTI_PEJABAT_DEFAULT_KEY);
+      if (savedRaw) {
+        const parsed = JSON.parse(savedRaw);
+        if (parsed && typeof parsed === 'object') {
+          if (typeof parsed.atasanJabatan === 'string') fresh.atasanJabatan = parsed.atasanJabatan;
+          if (typeof parsed.atasanNama === 'string') fresh.atasanNama = parsed.atasanNama;
+          if (typeof parsed.atasanNip === 'string') fresh.atasanNip = parsed.atasanNip;
+          if (typeof parsed.pejabatJabatan === 'string') fresh.pejabatJabatan = parsed.pejabatJabatan;
+          if (typeof parsed.pejabatNama === 'string') fresh.pejabatNama = parsed.pejabatNama;
+          if (typeof parsed.pejabatNip === 'string') fresh.pejabatNip = parsed.pejabatNip;
+        }
+      }
+    } catch {
+      // ignore storage fallback
+    }
     setActiveCutiId('');
     setCutiDraft(fresh);
     showToast('info', 'Formulir pengajuan cuti baru siap diisi.');
@@ -1233,101 +1270,269 @@ export const CutiSkKedinasanView: React.FC<CutiSkKedinasanViewProps> = ({
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                          VII. Pertimbangan Atasan Langsung
-                        </label>
-                        <select
-                          value={cutiDraft.pertimbanganAtasan}
-                          onChange={e =>
-                            setCutiDraft(p => ({
-                              ...p,
-                              pertimbanganAtasan: e.target.value as CutiKeputusanStatus
-                            }))
-                          }
-                          className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-                        >
-                          {Object.entries(CUTI_STATUS_LABELS).map(([val, lbl]) => (
-                            <option key={val} value={val}>
-                              {lbl}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          type="text"
-                          value={cutiDraft.atasanNama}
-                          placeholder="Nama Atasan Langsung (Kepala Sekolah)"
-                          onChange={e =>
-                            setCutiDraft(p => ({ ...p, atasanNama: e.target.value }))
-                          }
-                          className="w-full px-2.5 py-1 text-[11px] border border-slate-300 rounded-lg mt-1.5"
-                        />
-                        <input
-                          type="text"
-                          value={cutiDraft.atasanNip}
-                          placeholder="NIP Atasan Langsung"
-                          onChange={e =>
-                            setCutiDraft(p => ({ ...p, atasanNip: e.target.value }))
-                          }
-                          className="w-full px-2.5 py-1 text-[11px] font-mono border border-slate-300 rounded-lg mt-1"
-                        />
-                        <input
-                          type="text"
-                          value={cutiDraft.catatanAtasan || ''}
-                          placeholder="Alasan ditangguhkan / tidak disetujui (opsional)"
-                          onChange={e =>
-                            setCutiDraft(p => ({ ...p, catatanAtasan: e.target.value }))
-                          }
-                          className="w-full px-2.5 py-1 text-[11px] border border-slate-300 rounded-lg mt-1"
-                        />
+                      <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-[11px] font-bold text-slate-800">
+                            VII. Pertimbangan Atasan Langsung
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCutiDraft(p => ({
+                                ...p,
+                                atasanNama: profile.kepalaSekolah || p.atasanNama,
+                                atasanNip: profile.nipKepalaSekolah || p.atasanNip
+                              }))
+                            }
+                            className="text-[10px] font-semibold text-blue-700 hover:underline cursor-pointer"
+                          >
+                            Isi Profil KS
+                          </button>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                            Status Pertimbangan
+                          </label>
+                          <select
+                            value={cutiDraft.pertimbanganAtasan}
+                            onChange={e =>
+                              setCutiDraft(p => ({
+                                ...p,
+                                pertimbanganAtasan: e.target.value as CutiKeputusanStatus
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                          >
+                            {Object.entries(CUTI_STATUS_LABELS).map(([val, lbl]) => (
+                              <option key={val} value={val}>
+                                {lbl}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                            Pilih Cepat dari GTK (Opsional)
+                          </label>
+                          <select
+                            value=""
+                            onChange={e => {
+                              const [cat, id] = e.target.value.split('::');
+                              const found = allGtk.find(g => g._category === cat && g.id === id);
+                              if (!found) return;
+                              setCutiDraft(p => ({
+                                ...p,
+                                atasanNama: `${found.nama}${found.gelar ? `, ${found.gelar}` : ''}`,
+                                atasanNip: found.nip || '-'
+                              }));
+                            }}
+                            className="w-full px-2 py-1 text-[11px] border border-slate-300 rounded-lg bg-white"
+                          >
+                            <option value="">-- Ambil Nama &amp; NIP Atasan dari GTK --</option>
+                            {allGtk.map(item => (
+                              <option
+                                key={`ats-${item._category}-${item.id}`}
+                                value={`${item._category}::${item.id}`}
+                              >
+                                {item.nama}
+                                {item.gelar ? `, ${item.gelar}` : ''} ({item.nip || 'Non-NIP'})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                            Jabatan TTD
+                          </label>
+                          <input
+                            type="text"
+                            value={cutiDraft.atasanJabatan}
+                            placeholder="Atasan Langsung"
+                            onChange={e =>
+                              setCutiDraft(p => ({ ...p, atasanJabatan: e.target.value }))
+                            }
+                            className="w-full px-2.5 py-1 text-[11px] border border-slate-300 rounded-lg bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                            Nama Atasan Langsung
+                          </label>
+                          <input
+                            type="text"
+                            value={cutiDraft.atasanNama}
+                            placeholder="Nama Atasan Langsung"
+                            onChange={e =>
+                              setCutiDraft(p => ({ ...p, atasanNama: e.target.value }))
+                            }
+                            className="w-full px-2.5 py-1 text-[11px] border border-slate-300 rounded-lg bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                            NIP Atasan Langsung
+                          </label>
+                          <input
+                            type="text"
+                            value={cutiDraft.atasanNip}
+                            placeholder="NIP Atasan Langsung"
+                            onChange={e =>
+                              setCutiDraft(p => ({ ...p, atasanNip: e.target.value }))
+                            }
+                            className="w-full px-2.5 py-1 text-[11px] font-mono border border-slate-300 rounded-lg bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                            Alasan Ditangguhkan / Tidak Disetujui
+                          </label>
+                          <input
+                            type="text"
+                            value={cutiDraft.catatanAtasan || ''}
+                            placeholder="Kosongkan jika disetujui"
+                            onChange={e =>
+                              setCutiDraft(p => ({ ...p, catatanAtasan: e.target.value }))
+                            }
+                            className="w-full px-2.5 py-1 text-[11px] border border-slate-300 rounded-lg bg-white"
+                          />
+                        </div>
                       </div>
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                          VIII. Keputusan Pejabat Berwenang
-                        </label>
-                        <select
-                          value={cutiDraft.keputusanPejabat}
-                          onChange={e =>
-                            setCutiDraft(p => ({
-                              ...p,
-                              keputusanPejabat: e.target.value as CutiKeputusanStatus
-                            }))
-                          }
-                          className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-                        >
-                          {Object.entries(CUTI_STATUS_LABELS).map(([val, lbl]) => (
-                            <option key={val} value={val}>
-                              {lbl}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          type="text"
-                          value={cutiDraft.pejabatNama}
-                          placeholder="Nama Pejabat Berwenang (Cabdin / KS)"
-                          onChange={e =>
-                            setCutiDraft(p => ({ ...p, pejabatNama: e.target.value }))
-                          }
-                          className="w-full px-2.5 py-1 text-[11px] border border-slate-300 rounded-lg mt-1.5"
-                        />
-                        <input
-                          type="text"
-                          value={cutiDraft.pejabatNip}
-                          placeholder="NIP Pejabat Berwenang"
-                          onChange={e =>
-                            setCutiDraft(p => ({ ...p, pejabatNip: e.target.value }))
-                          }
-                          className="w-full px-2.5 py-1 text-[11px] font-mono border border-slate-300 rounded-lg mt-1"
-                        />
-                        <input
-                          type="text"
-                          value={cutiDraft.catatanPejabat || ''}
-                          placeholder="Alasan ditangguhkan / tidak disetujui (opsional)"
-                          onChange={e =>
-                            setCutiDraft(p => ({ ...p, catatanPejabat: e.target.value }))
-                          }
-                          className="w-full px-2.5 py-1 text-[11px] border border-slate-300 rounded-lg mt-1"
-                        />
+
+                      <div className="p-2.5 rounded-lg border border-blue-200 bg-blue-50/40 space-y-2">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <label className="text-[11px] font-bold text-slate-800">
+                            VIII. Pejabat Yang Berwenang
+                          </label>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCutiDraft(p => ({
+                                  ...p,
+                                  pejabatNama: profile.kepalaSekolah || p.pejabatNama,
+                                  pejabatNip: profile.nipKepalaSekolah || p.pejabatNip
+                                }))
+                              }
+                              className="text-[10px] font-semibold text-blue-700 hover:underline cursor-pointer"
+                            >
+                              Isi Profil KS
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleSaveDefaultPejabatCuti}
+                              className="text-[10px] font-semibold text-emerald-700 hover:underline cursor-pointer"
+                            >
+                              Jadikan Default
+                            </button>
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                            Status Keputusan
+                          </label>
+                          <select
+                            value={cutiDraft.keputusanPejabat}
+                            onChange={e =>
+                              setCutiDraft(p => ({
+                                ...p,
+                                keputusanPejabat: e.target.value as CutiKeputusanStatus
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                          >
+                            {Object.entries(CUTI_STATUS_LABELS).map(([val, lbl]) => (
+                              <option key={val} value={val}>
+                                {lbl}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                            Pilih Cepat dari GTK (Opsional)
+                          </label>
+                          <select
+                            value=""
+                            onChange={e => {
+                              const [cat, id] = e.target.value.split('::');
+                              const found = allGtk.find(g => g._category === cat && g.id === id);
+                              if (!found) return;
+                              setCutiDraft(p => ({
+                                ...p,
+                                pejabatNama: `${found.nama}${found.gelar ? `, ${found.gelar}` : ''}`,
+                                pejabatNip: found.nip || '-'
+                              }));
+                            }}
+                            className="w-full px-2 py-1 text-[11px] border border-slate-300 rounded-lg bg-white"
+                          >
+                            <option value="">-- Ambil Nama &amp; NIP Pejabat dari GTK --</option>
+                            {allGtk.map(item => (
+                              <option
+                                key={`pjb-${item._category}-${item.id}`}
+                                value={`${item._category}::${item.id}`}
+                              >
+                                {item.nama}
+                                {item.gelar ? `, ${item.gelar}` : ''} ({item.nip || 'Non-NIP'})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                            Jabatan TTD
+                          </label>
+                          <input
+                            type="text"
+                            value={cutiDraft.pejabatJabatan}
+                            placeholder="Pejabat Yang Berwenang"
+                            onChange={e =>
+                              setCutiDraft(p => ({ ...p, pejabatJabatan: e.target.value }))
+                            }
+                            className="w-full px-2.5 py-1 text-[11px] border border-slate-300 rounded-lg bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                            Nama Pejabat Yang Berwenang
+                          </label>
+                          <input
+                            type="text"
+                            value={cutiDraft.pejabatNama}
+                            placeholder="Contoh: Dr. KISWANTO, S.Pd., M.Pd."
+                            onChange={e =>
+                              setCutiDraft(p => ({ ...p, pejabatNama: e.target.value }))
+                            }
+                            className="w-full px-2.5 py-1 text-[11px] border border-slate-300 rounded-lg bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                            NIP Pejabat Yang Berwenang
+                          </label>
+                          <input
+                            type="text"
+                            value={cutiDraft.pejabatNip}
+                            placeholder="Contoh: 19690711 199304 1 001"
+                            onChange={e =>
+                              setCutiDraft(p => ({ ...p, pejabatNip: e.target.value }))
+                            }
+                            className="w-full px-2.5 py-1 text-[11px] font-mono border border-slate-300 rounded-lg bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                            Alasan Ditangguhkan / Tidak Disetujui
+                          </label>
+                          <input
+                            type="text"
+                            value={cutiDraft.catatanPejabat || ''}
+                            placeholder="Kosongkan jika disetujui"
+                            onChange={e =>
+                              setCutiDraft(p => ({ ...p, catatanPejabat: e.target.value }))
+                            }
+                            className="w-full px-2.5 py-1 text-[11px] border border-slate-300 rounded-lg bg-white"
+                          />
+                        </div>
                       </div>
                     </div>
 
