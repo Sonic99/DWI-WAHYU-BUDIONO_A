@@ -31,6 +31,7 @@ import {
   CUTI_REGULATION_META,
   CUTI_STATUS_LABELS,
   evaluateCutiCompliance,
+  formatPegawaiTempatTanggalLahir,
   formatTanggalIndoPanjang,
   mapGtkToSkPersonel,
   SK_PRESETS
@@ -62,8 +63,10 @@ import {
   Search,
   Send,
   Trash2,
+  Upload,
   UserCheck,
-  Users
+  Users,
+  X
 } from 'lucide-react';
 
 interface CutiSkKedinasanViewProps {
@@ -136,13 +139,13 @@ export const CutiSkKedinasanView: React.FC<CutiSkKedinasanViewProps> = ({
   });
 
   // Preview / Print Preferences
-  const [cutiSheetMode, setCutiSheetMode] = useState<CutiSheetMode>('keduanya');
+  const [cutiSheetMode, setCutiSheetMode] = useState<CutiSheetMode>('formulir_bkn');
   const [paperSize, setPaperSize] = useState<PaperSizeOption>('F4');
   const [previewZoomPct, setPreviewZoomPct] = useState<number>(82);
   const [isFullscreenPreview, setIsFullscreenPreview] = useState<boolean>(false);
   const [typography, setTypography] = useState<PrintTypographySettings>(() =>
     getStoredPrintTypography('sman9_cuti_sk_print_typo', {
-      fontFamily: 'times',
+      fontFamily: 'arial',
       lineSpacing: 'nyaman',
       fontScalePct: 100
     })
@@ -201,6 +204,8 @@ export const CutiSkKedinasanView: React.FC<CutiSkKedinasanViewProps> = ({
       pegawaiSourceType: found._category,
       pegawaiSourceId: found.id,
       pegawaiNama: `${found.nama}${found.gelar ? `, ${found.gelar}` : ''}`,
+      pegawaiTempatTanggalLahir: formatPegawaiTempatTanggalLahir(found),
+      pegawaiFotoUrl: found.fotoUrl || prev.pegawaiFotoUrl || '',
       pegawaiNip: found.nip || '-',
       pegawaiPangkatGol: found.pangkatGolongan || '-',
       pegawaiJabatan: found.jabatan || (found._category === 'guru' ? 'Guru' : 'Tendik'),
@@ -215,12 +220,25 @@ export const CutiSkKedinasanView: React.FC<CutiSkKedinasanViewProps> = ({
     }));
   };
 
+  const handleUploadCutiPegawaiFoto = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setCutiDraft(prev => ({ ...prev, pegawaiFotoUrl: reader.result as string }));
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleChangeJenisCuti = (jenis: CutiJenis) => {
     const reg = CUTI_REGULATION_META[jenis];
     setCutiDraft(prev => {
       const next: CutiPegawaiRecord = {
         ...prev,
         jenisCuti: jenis,
+        halSurat: reg.shortLabel,
         modeHitungHari: reg.modeDefault,
         satuanLamaCuti: reg.satuanDefault
       };
@@ -711,7 +729,60 @@ export const CutiSkKedinasanView: React.FC<CutiSkKedinasanViewProps> = ({
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                        Jabatan
+                        Tempat / Tanggal Lahir
+                      </label>
+                      <input
+                        type="text"
+                        value={cutiDraft.pegawaiTempatTanggalLahir || ''}
+                        placeholder="Contoh: Surabaya, 06 Desember 1989"
+                        onChange={e =>
+                          setCutiDraft(p => ({
+                            ...p,
+                            pegawaiTempatTanggalLahir: e.target.value
+                          }))
+                        }
+                        className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Pas Foto Pegawai (3 × 4)
+                      </label>
+                      <div className="flex items-center gap-2">
+                        {cutiDraft.pegawaiFotoUrl && (
+                          <img
+                            src={cutiDraft.pegawaiFotoUrl}
+                            alt="Foto Pegawai"
+                            className="w-8 h-10 object-cover rounded border border-slate-300 shrink-0"
+                          />
+                        )}
+                        <label className="flex-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-lg flex items-center justify-center gap-1.5 cursor-pointer">
+                          <Upload className="w-3.5 h-3.5 text-blue-700" />
+                          <span>{cutiDraft.pegawaiFotoUrl ? 'Ganti Foto' : 'Unggah Foto'}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={handleUploadCutiPegawaiFoto}
+                            className="hidden"
+                          />
+                        </label>
+                        {cutiDraft.pegawaiFotoUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCutiDraft(p => ({ ...p, pegawaiFotoUrl: '' }))
+                            }
+                            title="Hapus Foto"
+                            className="p-1.5 text-rose-600 hover:bg-rose-50 border border-slate-200 rounded-lg cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Jabatan Terakhir
                       </label>
                       <input
                         type="text"
@@ -725,7 +796,7 @@ export const CutiSkKedinasanView: React.FC<CutiSkKedinasanViewProps> = ({
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                          Masa Kerja (Thn)
+                          MKG (Thn)
                         </label>
                         <input
                           type="number"
@@ -762,6 +833,20 @@ export const CutiSkKedinasanView: React.FC<CutiSkKedinasanViewProps> = ({
                           className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums border border-slate-300 rounded-lg"
                         />
                       </div>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Unit Kerja Lengkap (Format BKD Jatim)
+                      </label>
+                      <input
+                        type="text"
+                        value={cutiDraft.cabdinUnitKerja || ''}
+                        placeholder="DINAS PENDIDIKAN - CABANG DINAS ... - SMAN 9 SURABAYA"
+                        onChange={e =>
+                          setCutiDraft(p => ({ ...p, cabdinUnitKerja: e.target.value }))
+                        }
+                        className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg"
+                      />
                     </div>
                   </div>
 
@@ -1101,10 +1186,56 @@ export const CutiSkKedinasanView: React.FC<CutiSkKedinasanViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <div>
                         <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                          Pertimbangan Atasan Langsung
+                          Sifat
+                        </label>
+                        <select
+                          value={cutiDraft.sifatSurat || 'Terbatas'}
+                          onChange={e =>
+                            setCutiDraft(p => ({ ...p, sifatSurat: e.target.value }))
+                          }
+                          className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                        >
+                          <option value="Terbatas">Terbatas</option>
+                          <option value="Biasa">Biasa</option>
+                          <option value="Penting">Penting</option>
+                          <option value="Segera">Segera</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          Lampiran
+                        </label>
+                        <input
+                          type="text"
+                          value={cutiDraft.lampiranSurat || '-'}
+                          onChange={e =>
+                            setCutiDraft(p => ({ ...p, lampiranSurat: e.target.value }))
+                          }
+                          className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded-lg"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          Hal
+                        </label>
+                        <input
+                          type="text"
+                          value={cutiDraft.halSurat || cutiMeta.shortLabel}
+                          onChange={e =>
+                            setCutiDraft(p => ({ ...p, halSurat: e.target.value }))
+                          }
+                          className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded-lg"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          VII. Pertimbangan Atasan Langsung
                         </label>
                         <select
                           value={cutiDraft.pertimbanganAtasan}
@@ -1122,10 +1253,37 @@ export const CutiSkKedinasanView: React.FC<CutiSkKedinasanViewProps> = ({
                             </option>
                           ))}
                         </select>
+                        <input
+                          type="text"
+                          value={cutiDraft.atasanNama}
+                          placeholder="Nama Atasan Langsung (Kepala Sekolah)"
+                          onChange={e =>
+                            setCutiDraft(p => ({ ...p, atasanNama: e.target.value }))
+                          }
+                          className="w-full px-2.5 py-1 text-[11px] border border-slate-300 rounded-lg mt-1.5"
+                        />
+                        <input
+                          type="text"
+                          value={cutiDraft.atasanNip}
+                          placeholder="NIP Atasan Langsung"
+                          onChange={e =>
+                            setCutiDraft(p => ({ ...p, atasanNip: e.target.value }))
+                          }
+                          className="w-full px-2.5 py-1 text-[11px] font-mono border border-slate-300 rounded-lg mt-1"
+                        />
+                        <input
+                          type="text"
+                          value={cutiDraft.catatanAtasan || ''}
+                          placeholder="Alasan ditangguhkan / tidak disetujui (opsional)"
+                          onChange={e =>
+                            setCutiDraft(p => ({ ...p, catatanAtasan: e.target.value }))
+                          }
+                          className="w-full px-2.5 py-1 text-[11px] border border-slate-300 rounded-lg mt-1"
+                        />
                       </div>
                       <div>
                         <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                          Keputusan Pejabat Berwenang
+                          VIII. Keputusan Pejabat Berwenang
                         </label>
                         <select
                           value={cutiDraft.keputusanPejabat}
@@ -1143,6 +1301,33 @@ export const CutiSkKedinasanView: React.FC<CutiSkKedinasanViewProps> = ({
                             </option>
                           ))}
                         </select>
+                        <input
+                          type="text"
+                          value={cutiDraft.pejabatNama}
+                          placeholder="Nama Pejabat Berwenang (Cabdin / KS)"
+                          onChange={e =>
+                            setCutiDraft(p => ({ ...p, pejabatNama: e.target.value }))
+                          }
+                          className="w-full px-2.5 py-1 text-[11px] border border-slate-300 rounded-lg mt-1.5"
+                        />
+                        <input
+                          type="text"
+                          value={cutiDraft.pejabatNip}
+                          placeholder="NIP Pejabat Berwenang"
+                          onChange={e =>
+                            setCutiDraft(p => ({ ...p, pejabatNip: e.target.value }))
+                          }
+                          className="w-full px-2.5 py-1 text-[11px] font-mono border border-slate-300 rounded-lg mt-1"
+                        />
+                        <input
+                          type="text"
+                          value={cutiDraft.catatanPejabat || ''}
+                          placeholder="Alasan ditangguhkan / tidak disetujui (opsional)"
+                          onChange={e =>
+                            setCutiDraft(p => ({ ...p, catatanPejabat: e.target.value }))
+                          }
+                          className="w-full px-2.5 py-1 text-[11px] border border-slate-300 rounded-lg mt-1"
+                        />
                       </div>
                     </div>
 
@@ -1704,7 +1889,7 @@ export const CutiSkKedinasanView: React.FC<CutiSkKedinasanViewProps> = ({
                             : 'text-slate-600'
                         }`}
                       >
-                        Formulir BKN
+                        Formulir Cuti BKD
                       </button>
                       <button
                         type="button"

@@ -32,8 +32,23 @@ export const formatTanggalIndoPanjang = (isoDate?: string): string => {
   const parts = isoDate.split('-').map(Number);
   if (parts.length !== 3 || parts.some(Number.isNaN)) return isoDate;
   const [y, m, d] = parts;
+  const dayStr = String(d).padStart(2, '0');
   const monthName = NAMA_BULAN_RESMI[(m || 1) - 1] || '';
-  return `${d} ${monthName} ${y}`;
+  return `${dayStr} ${monthName} ${y}`;
+};
+
+export const formatPegawaiTempatTanggalLahir = (
+  person?: Pick<Guru, 'tempatLahir' | 'tanggalLahir'> | null
+): string => {
+  if (!person) return '-';
+  const tempat = (person.tempatLahir || '').trim();
+  const tglRaw = (person.tanggalLahir || '').trim();
+  if (!tempat && !tglRaw) return '-';
+  const formattedDate = /^\d{4}-\d{2}-\d{2}$/.test(tglRaw)
+    ? formatTanggalIndoPanjang(tglRaw)
+    : tglRaw;
+  if (tempat && formattedDate) return `${tempat}, ${formattedDate}`;
+  return tempat || formattedDate || '-';
 };
 
 export interface CutiRegulationInfo {
@@ -275,7 +290,7 @@ export const evaluateCutiCompliance = (record: CutiPegawaiRecord): CutiComplianc
 export const buildCutiNomorSurat = (sequence: number, dateIso?: string): string => {
   const year = dateIso ? dateIso.slice(0, 4) : String(new Date().getFullYear());
   const seqStr = String(Math.max(1, sequence)).padStart(3, '0');
-  return `800.1.11.4/${seqStr}/101.6.1.9/${year}`;
+  return `800.1.11.4 / ${seqStr} / 101.6.1.9/${year}`;
 };
 
 export const buildSkNomorSurat = (
@@ -319,21 +334,29 @@ export const createBlankCutiRecord = (
   const masaKerja = computeMasaKerjaApproximate(pegawai);
 
   const nomor = buildCutiNomorSurat(sequence, todayIso);
+  const schoolUpper = (profile.namaSekolah || 'SMA NEGERI 9 SURABAYA').toUpperCase();
+  const cityUpper = (profile.kota || 'SURABAYA').toUpperCase();
+  const shortSchool = schoolUpper.replace(/^SMA NEGERI\s+/i, 'SMAN ');
 
   return {
     id: `cuti-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     nomorSuratPermohonan: nomor,
     nomorSuratIzinCuti: nomor,
+    sifatSurat: 'Terbatas',
+    lampiranSurat: '-',
+    halSurat: 'Cuti Tahunan',
     tanggalSurat: todayIso,
     tempatSurat: profile.kota || 'Surabaya',
-    kepadaYth: 'Kepala Cabang Dinas Pendidikan Wilayah Sidoarjo - Surabaya',
-    diTujuan: profile.kota || 'Surabaya',
+    kepadaYth: 'Kepala Dinas Pendidikan Provinsi Jawa Timur',
+    diTujuan: 'Tempat',
 
     pegawaiSourceType: pegawai?._category || (pegawai ? 'guru' : 'manual'),
     pegawaiSourceId: pegawai?.id,
     pegawaiNama: pegawai
       ? `${pegawai.nama}${pegawai.gelar ? `, ${pegawai.gelar}` : ''}`
       : '',
+    pegawaiTempatTanggalLahir: formatPegawaiTempatTanggalLahir(pegawai),
+    pegawaiFotoUrl: pegawai?.fotoUrl || '',
     pegawaiNip: pegawai?.nip || '',
     pegawaiPangkatGol: pegawai?.pangkatGolongan || 'Penata Muda Tk. I (III/b)',
     pegawaiJabatan: pegawai?.jabatan || 'Guru Ahli Pertama',
@@ -342,9 +365,10 @@ export const createBlankCutiRecord = (
     pegawaiMasaKerjaTahun: masaKerja.tahun,
     pegawaiMasaKerjaBulan: masaKerja.bulan,
     pegawaiUnitKerja: profile.namaSekolah || 'SMA NEGERI 9 SURABAYA',
+    cabdinUnitKerja: `DINAS PENDIDIKAN - CABANG DINAS PENDIDIKAN WILAYAH SIDOARJO - UPT SATUAN PENDIDIKAN - KOTA ${cityUpper} - ${shortSchool}`,
 
     jenisCuti: 'cuti_tahunan',
-    alasanCuti: 'Kepentingan keluarga / urusan pribadi mendesak.',
+    alasanCuti: 'Keperluan Keluarga / Pribadi',
     tanggalMulai: todayIso,
     tanggalSelesai: endIso,
     modeHitungHari: '5_hari_kerja',
@@ -352,30 +376,30 @@ export const createBlankCutiRecord = (
     satuanLamaCuti: 'hari',
 
     sisaN2: 0,
-    ketN2: '-',
-    sisaN1: 6,
-    ketN1: 'Sisa Tahun Lalu',
+    ketN2: '',
+    sisaN1: 0,
+    ketN1: '',
     sisaN: 12,
-    ketN: 'Hak Tahun Berjalan',
+    ketN: '',
 
     alamatSelamaCuti: pegawai?.alamatJalan
       ? `${pegawai.alamatJalan}, ${profile.kota || 'Surabaya'}`
       : `${profile.kota || 'Surabaya'}, Jawa Timur`,
     teleponSelamaCuti: pegawai?.noHp || pegawai?.hp || '',
-    dokumenPendukung: 'Formulir Permintaan Cuti & Jadwal Pengganti Mengajar/Tugas',
+    dokumenPendukung: '',
 
     atasanNama: profile.kepalaSekolah || 'Dr. Kasminah, M.Pd.',
     atasanNip: profile.nipKepalaSekolah || '196803151992032004',
-    atasanJabatan: `Kepala ${profile.namaSekolah || 'SMA Negeri 9 Surabaya'}`,
-    pertimbanganAtasan: 'disetujui',
-    catatanAtasan: 'Dapat dilaksanakan dengan tetap berkoordinasi terkait tugas kedinasan.',
+    atasanJabatan: 'Atasan Langsung',
+    pertimbanganAtasan: 'menunggu',
+    catatanAtasan: '',
 
-    pejabatNama: profile.kepalaSekolah || 'Dr. Kasminah, M.Pd.',
-    pejabatNip: profile.nipKepalaSekolah || '196803151992032004',
-    pejabatPangkatGol: profile.pangkatKepsek || 'Pembina Utama Muda (IV/c)',
-    pejabatJabatan: `Kepala ${profile.namaSekolah || 'SMA Negeri 9 Surabaya'}`,
-    keputusanPejabat: 'disetujui',
-    catatanPejabat: 'Disetujui sesuai peraturan perundang-undangan kepegawaian yang berlaku.',
+    pejabatNama: 'Dr. KISWANTO, S.Pd., M.Pd.',
+    pejabatNip: '19690711 199304 1 001',
+    pejabatPangkatGol: 'Pembina Tingkat I (IV/b)',
+    pejabatJabatan: 'Pejabat Yang Berwenang',
+    keputusanPejabat: 'menunggu',
+    catatanPejabat: '',
 
     tembusan: [
       'Kepala Dinas Pendidikan Provinsi Jawa Timur (sebagai laporan)',

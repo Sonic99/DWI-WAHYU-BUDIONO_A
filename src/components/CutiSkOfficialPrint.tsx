@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  CutiJenis,
   CutiKeputusanStatus,
   CutiPegawaiRecord,
   SchoolProfile,
@@ -12,37 +11,42 @@ import {
 } from '../utils/cutiSkPresets';
 import { OfficialKopSurat } from './OfficialKopSurat';
 import { OfficialQrStamp } from './OfficialQrStamp';
+import {
+  KepalaSekolahSignatureSvg,
+  PemprovJatimLogo,
+  SchoolStampSvg
+} from './OfficialStamps';
 import { OfficialMergedSignatureBlock } from './PresensiIndividualReportModal';
 import { resolveDirectImageUrl } from './ExamCardBarcode';
-
-const CheckMarkBox: React.FC<{ checked: boolean }> = ({ checked }) => (
-  <span className="inline-flex items-center justify-center w-5 h-4 border border-black font-bold text-[11px] leading-none bg-white">
-    {checked ? '✓' : ''}
-  </span>
-);
 
 const alphaPrefix = (idx: number): string => {
   const letters = 'abcdefghijklmnopqrstuvwxyz';
   return letters[idx] ? `${letters[idx]}.` : `${idx + 1}.`;
 };
 
-const renderDecisionCells = (status: CutiKeputusanStatus) => {
-  const cols: { id: CutiKeputusanStatus; label: string }[] = [
-    { id: 'disetujui', label: 'DISETUJUI' },
-    { id: 'perubahan', label: 'PERUBAHAN****' },
-    { id: 'ditangguhkan', label: 'DITANGGUHKAN****' },
-    { id: 'tidak_disetujui', label: 'TIDAK DISETUJUI****' }
+const renderBkdDecisionRow = (status: CutiKeputusanStatus) => {
+  const items: { id: CutiKeputusanStatus; label: string }[] = [
+    { id: 'disetujui', label: 'Disetujui' },
+    { id: 'perubahan', label: 'Perubahan' },
+    { id: 'ditangguhkan', label: 'Ditangguhkan' },
+    { id: 'tidak_disetujui', label: 'Tidak disetujui' }
   ];
-  return cols.map(c => (
-    <td key={c.id} className="border border-black px-1.5 py-1 text-center font-semibold w-1/4">
-      <div className="flex items-center justify-center gap-1">
-        <span className="inline-flex items-center justify-center w-3.5 h-3.5 border border-black text-[9px] font-bold">
-          {status === c.id ? '✓' : ''}
-        </span>
-        <span className="text-[9.5px]">{c.label}</span>
-      </div>
-    </td>
-  ));
+
+  return (
+    <tr>
+      <td className="border border-black w-7 py-1 text-center">&nbsp;</td>
+      {items.map(item => (
+        <React.Fragment key={item.id}>
+          <td className="border border-black px-2 py-1 w-[17%] text-[10px]">
+            {item.label}
+          </td>
+          <td className="border border-black w-[6.5%] text-center font-bold text-[11px]">
+            {status === item.id ? '✓' : ''}
+          </td>
+        </React.Fragment>
+      ))}
+    </tr>
+  );
 };
 
 export interface CutiFormPrintProps {
@@ -62,7 +66,11 @@ export const CutiOfficialPrintSheet: React.FC<CutiFormPrintProps> = ({
 }) => {
   const resolvedTtd = resolveDirectImageUrl(fallbackTtdKsUrl);
   const resolvedStempel = resolveDirectImageUrl(fallbackStempelUrl);
+  const resolvedFoto = resolveDirectImageUrl(record.pegawaiFotoUrl);
   const isKepalaPenandatangan = record.pejabatNama
+    .toLowerCase()
+    .includes((profile.kepalaSekolah || '').split(',')[0].trim().toLowerCase());
+  const isAtasanKepalaSekolah = record.atasanNama
     .toLowerCase()
     .includes((profile.kepalaSekolah || '').split(',')[0].trim().toLowerCase());
 
@@ -70,278 +78,370 @@ export const CutiOfficialPrintSheet: React.FC<CutiFormPrintProps> = ({
   const showSuratIzin = sheetMode === 'surat_izin_cuti' || sheetMode === 'keduanya';
 
   const jenisCutiMeta = CUTI_REGULATION_META[record.jenisCuti];
+  const leaveYear =
+    Number((record.tanggalMulai || record.tanggalSurat || '').slice(0, 4)) ||
+    new Date().getFullYear();
 
-  const renderJenisBox = (jenis: CutiJenis, label: string) => (
-    <div className="flex items-center justify-between gap-2">
-      <span>{label}</span>
-      <CheckMarkBox checked={record.jenisCuti === jenis} />
-    </div>
-  );
+  const unitKerjaLengkap =
+    record.cabdinUnitKerja?.trim() ||
+    `DINAS PENDIDIKAN - CABANG DINAS PENDIDIKAN WILAYAH SIDOARJO - UPT SATUAN PENDIDIKAN - KOTA ${(
+      profile.kota || 'SURABAYA'
+    ).toUpperCase()} - ${(profile.namaSekolah || 'SMAN 9 SURABAYA')
+      .toUpperCase()
+      .replace(/^SMA NEGERI\s+/i, 'SMAN ')}`;
+
+  const pangkatMkgDisplay = `${
+    record.pegawaiPangkatGol?.trim() || '-'
+  } (MKG : ${record.pegawaiMasaKerjaTahun || 0} Tahun ${
+    record.pegawaiMasaKerjaBulan || 0
+  } Bulan)`;
 
   return (
-    <div className="text-black leading-snug">
-      {/* SHEET 1: FORMULIR PERMINTAAN DAN PEMBERIAN CUTI (LAMPIRAN II PERBAN BKN) */}
+    <div className="text-black leading-snug font-sans">
+      {/* SHEET 1: FORMULIR PERMINTAAN DAN PEMBERIAN CUTI (FORMAT BKD PROVINSI JAWA TIMUR) */}
       {showForm && (
-        <div className={showSuratIzin ? 'print-page-break pb-4' : ''}>
-          {/* Sudut Kanan Atas Tujuan Surat */}
-          <div className="flex justify-between items-start mb-2 text-[10.5px]">
-            <div className="text-[9px] text-slate-600 leading-tight max-w-[52%]">
-              <p className="font-bold uppercase tracking-wide text-black">
-                LAMPIRAN II PERATURAN BKN NOMOR 24 TAHUN 2017
-              </p>
-              <p>jo. PERATURAN BKN NOMOR 7 TAHUN 2021 / NOMOR 7 TAHUN 2022</p>
-              {record.nomorSuratPermohonan && (
-                <p className="font-mono text-black mt-0.5">
-                  No. Agenda: {record.nomorSuratPermohonan}
-                </p>
-              )}
+        <div className={showSuratIzin ? 'print-page-break pb-3' : ''}>
+          {/* Header Pemprov Jatim (Kiri) */}
+          <div className="flex items-center gap-3 mb-2">
+            <div className="w-11 h-12 shrink-0 flex items-center justify-center">
+              <PemprovJatimLogo customUrl={profile.pemprovLogoUrl} className="w-10 h-12" />
             </div>
-            <div className="w-[46%] text-[10.5px] leading-snug">
-              <p>
-                {record.tempatSurat || profile.kota || 'Surabaya'},{' '}
-                {formatTanggalIndoPanjang(record.tanggalSurat)}
-              </p>
-              <p className="mt-1">Kepada</p>
-              <p className="font-semibold">Yth. {record.kepadaYth}</p>
-              <p>di {record.diTujuan || profile.kota || 'Surabaya'}</p>
+            <div className="leading-tight text-black">
+              <div className="text-[12.5px] font-bold uppercase tracking-wide">
+                DINAS PENDIDIKAN
+              </div>
+              <div className="text-[13px] font-bold uppercase tracking-wide">
+                PROVINSI JAWA TIMUR
+              </div>
             </div>
           </div>
 
-          <h2 className="text-center font-bold text-[12.5px] uppercase underline tracking-wide my-2">
+          {/* Tanggal Surat Kanan Atas */}
+          <div className="text-right text-[10px] mb-1">
+            {record.tempatSurat || profile.kota || 'Surabaya'},{' '}
+            {formatTanggalIndoPanjang(record.tanggalSurat)}
+          </div>
+
+          {/* Blok Nomor / Sifat / Lampiran / Hal */}
+          <table className="text-[10px] leading-snug mb-2.5">
+            <tbody>
+              <tr>
+                <td className="w-18 py-0.2">Nomor</td>
+                <td className="w-3 text-center">:</td>
+                <td className="font-mono tabular-nums">
+                  {record.nomorSuratPermohonan || record.nomorSuratIzinCuti}
+                </td>
+              </tr>
+              <tr>
+                <td className="py-0.2">Sifat</td>
+                <td className="text-center">:</td>
+                <td>{record.sifatSurat || 'Terbatas'}</td>
+              </tr>
+              <tr>
+                <td className="py-0.2">Lampiran</td>
+                <td className="text-center">:</td>
+                <td>{record.lampiranSurat || '-'}</td>
+              </tr>
+              <tr>
+                <td className="py-0.2">Hal</td>
+                <td className="text-center">:</td>
+                <td>{record.halSurat || jenisCutiMeta.shortLabel}</td>
+              </tr>
+            </tbody>
+          </table>
+
+          {/* Tujuan Surat */}
+          <div className="text-[10px] leading-snug mb-2.5">
+            <p>Kepada Yth.</p>
+            <p className="mt-2.5">{record.kepadaYth}</p>
+            <p>Di</p>
+            <p className="pl-3">{record.diTujuan || 'Tempat'}</p>
+          </div>
+
+          {/* Judul Tengah Tebal */}
+          <h2 className="text-center font-bold text-[11.5px] uppercase tracking-wide my-2">
             FORMULIR PERMINTAAN DAN PEMBERIAN CUTI
           </h2>
 
           {/* I. DATA PEGAWAI */}
-          <table className="w-full border-collapse border border-black text-[10px] mb-1.5">
-            <thead>
-              <tr className="bg-slate-100">
-                <th colSpan={4} className="border border-black px-2 py-1 text-left font-bold">
-                  I. DATA PEGAWAI
-                </th>
-              </tr>
-            </thead>
+          <table className="w-full border-collapse border border-black text-[9.5px] mb-2">
             <tbody>
               <tr>
-                <td className="border border-black px-2 py-1 w-[14%]">Nama</td>
-                <td className="border border-black px-2 py-1 w-[38%] font-semibold">
+                <td className="border border-black w-7 py-0.5 text-center font-bold">I.</td>
+                <td colSpan={4} className="border border-black px-2 py-0.5 font-bold uppercase">
+                  DATA PEGAWAI
+                </td>
+              </tr>
+              <tr>
+                <td className="border border-black w-7 py-0.5 text-center">1.</td>
+                <td className="border border-black px-2 py-0.5 w-[22%]">Nama Lengkap</td>
+                <td className="border border-black w-4 text-center">:</td>
+                <td className="border border-black px-2 py-0.5 font-semibold">
                   {record.pegawaiNama || '-'}
                 </td>
-                <td className="border border-black px-2 py-1 w-[14%]">NIP / NI PPPK</td>
-                <td className="border border-black px-2 py-1 w-[34%] font-mono tabular-nums">
+                <td
+                  rowSpan={6}
+                  className="border border-black w-[92px] p-1.5 text-center align-middle bg-white"
+                >
+                  {resolvedFoto ? (
+                    <img
+                      src={resolvedFoto}
+                      alt={record.pegawaiNama || 'Foto Pegawai'}
+                      className="w-[74px] h-[94px] object-cover mx-auto border border-slate-300"
+                    />
+                  ) : (
+                    <div className="w-[74px] h-[94px] mx-auto border border-dashed border-slate-400 flex flex-col items-center justify-center text-[8px] text-slate-500 leading-tight px-1">
+                      <span>Pas Foto</span>
+                      <span>3 × 4</span>
+                    </div>
+                  )}
+                </td>
+              </tr>
+              <tr>
+                <td className="border border-black py-0.5 text-center">2.</td>
+                <td className="border border-black px-2 py-0.5">Tempat / Tanggal Lahir</td>
+                <td className="border border-black text-center">:</td>
+                <td className="border border-black px-2 py-0.5">
+                  {record.pegawaiTempatTanggalLahir || '-'}
+                </td>
+              </tr>
+              <tr>
+                <td className="border border-black py-0.5 text-center">3.</td>
+                <td className="border border-black px-2 py-0.5">NIP</td>
+                <td className="border border-black text-center">:</td>
+                <td className="border border-black px-2 py-0.5 font-mono tabular-nums">
                   {record.pegawaiNip || '-'}
                 </td>
               </tr>
               <tr>
-                <td className="border border-black px-2 py-1">Jabatan</td>
-                <td className="border border-black px-2 py-1">
-                  {record.pegawaiJabatan || '-'}{' '}
-                  {record.pegawaiPangkatGol ? `(${record.pegawaiPangkatGol})` : ''}
-                </td>
-                <td className="border border-black px-2 py-1">Masa Kerja</td>
-                <td className="border border-black px-2 py-1 tabular-nums">
-                  {record.pegawaiMasaKerjaTahun} Tahun {record.pegawaiMasaKerjaBulan} Bulan (
-                  {record.pegawaiStatusKepegawaian})
+                <td className="border border-black py-0.5 text-center">4.</td>
+                <td className="border border-black px-2 py-0.5">Pangkat / Gol. Terakhir</td>
+                <td className="border border-black text-center">:</td>
+                <td className="border border-black px-2 py-0.5">{pangkatMkgDisplay}</td>
+              </tr>
+              <tr>
+                <td className="border border-black py-0.5 text-center">5.</td>
+                <td className="border border-black px-2 py-0.5">Jabatan Terakhir</td>
+                <td className="border border-black text-center">:</td>
+                <td className="border border-black px-2 py-0.5">
+                  {record.pegawaiJabatan || '-'}
                 </td>
               </tr>
               <tr>
-                <td className="border border-black px-2 py-1">Unit Kerja</td>
-                <td colSpan={3} className="border border-black px-2 py-1 font-medium">
-                  {record.pegawaiUnitKerja || profile.namaSekolah} · Dinas Pendidikan Provinsi Jawa Timur
+                <td className="border border-black py-0.5 text-center">6.</td>
+                <td className="border border-black px-2 py-0.5">Unit Kerja</td>
+                <td className="border border-black text-center">:</td>
+                <td className="border border-black px-2 py-0.5 leading-tight">
+                  {unitKerjaLengkap}
                 </td>
               </tr>
             </tbody>
           </table>
 
           {/* II. JENIS CUTI YANG DIAMBIL */}
-          <table className="w-full border-collapse border border-black text-[10px] mb-1.5">
-            <thead>
-              <tr className="bg-slate-100">
-                <th colSpan={2} className="border border-black px-2 py-1 text-left font-bold">
-                  II. JENIS CUTI YANG DIAMBIL**
-                </th>
-              </tr>
-            </thead>
+          <table className="w-full border-collapse border border-black text-[9.5px] mb-2">
             <tbody>
               <tr>
-                <td className="border border-black px-2 py-1 w-1/2">
-                  {renderJenisBox('cuti_tahunan', '1. Cuti Tahunan')}
-                </td>
-                <td className="border border-black px-2 py-1 w-1/2">
-                  {renderJenisBox('cuti_besar', '2. Cuti Besar')}
+                <td className="border border-black w-7 py-0.5 text-center font-bold">II.</td>
+                <td colSpan={5} className="border border-black px-2 py-0.5 font-bold uppercase">
+                  JENIS CUTI YANG DIAMBIL
                 </td>
               </tr>
               <tr>
-                <td className="border border-black px-2 py-1">
-                  {renderJenisBox('cuti_sakit', '3. Cuti Sakit')}
+                <td className="border border-black w-7 py-0.5 text-center">1.</td>
+                <td className="border border-black px-2 py-0.5 w-[38%]">Cuti Tahunan</td>
+                <td className="border border-black w-[7%] text-center font-bold text-[11px]">
+                  {record.jenisCuti === 'cuti_tahunan' ? '✓' : ''}
                 </td>
-                <td className="border border-black px-2 py-1">
-                  {renderJenisBox('cuti_melahirkan', '4. Cuti Melahirkan')}
+                <td className="border border-black w-7 py-0.5 text-center">4.</td>
+                <td className="border border-black px-2 py-0.5 w-[36%]">Cuti Besar</td>
+                <td className="border border-black w-[7%] text-center font-bold text-[11px]">
+                  {record.jenisCuti === 'cuti_besar' ? '✓' : ''}
                 </td>
               </tr>
               <tr>
-                <td className="border border-black px-2 py-1">
-                  {renderJenisBox('cuti_alasan_penting', '5. Cuti Karena Alasan Penting')}
+                <td className="border border-black py-0.5 text-center">2.</td>
+                <td className="border border-black px-2 py-0.5">Cuti Sakit</td>
+                <td className="border border-black text-center font-bold text-[11px]">
+                  {record.jenisCuti === 'cuti_sakit' ? '✓' : ''}
                 </td>
-                <td className="border border-black px-2 py-1">
-                  {renderJenisBox('cuti_diluar_tanggungan', '6. Cuti di Luar Tanggungan Negara')}
+                <td className="border border-black py-0.5 text-center">5.</td>
+                <td className="border border-black px-2 py-0.5">Cuti Melahirkan</td>
+                <td className="border border-black text-center font-bold text-[11px]">
+                  {record.jenisCuti === 'cuti_melahirkan' ? '✓' : ''}
+                </td>
+              </tr>
+              <tr>
+                <td className="border border-black py-0.5 text-center">3.</td>
+                <td className="border border-black px-2 py-0.5">Cuti Karena Alasan Penting</td>
+                <td className="border border-black text-center font-bold text-[11px]">
+                  {record.jenisCuti === 'cuti_alasan_penting' ? '✓' : ''}
+                </td>
+                <td className="border border-black py-0.5 text-center">6.</td>
+                <td className="border border-black px-2 py-0.5">
+                  Cuti Diluar Tanggungan Negara
+                </td>
+                <td className="border border-black text-center font-bold text-[11px]">
+                  {record.jenisCuti === 'cuti_diluar_tanggungan' ? '✓' : ''}
                 </td>
               </tr>
             </tbody>
           </table>
 
           {/* III. ALASAN CUTI */}
-          <table className="w-full border-collapse border border-black text-[10px] mb-1.5">
-            <thead>
-              <tr className="bg-slate-100">
-                <th className="border border-black px-2 py-1 text-left font-bold">
-                  III. ALASAN CUTI
-                </th>
-              </tr>
-            </thead>
+          <table className="w-full border-collapse border border-black text-[9.5px] mb-2">
             <tbody>
               <tr>
-                <td className="border border-black px-2 py-1.5 min-h-[28px]">
-                  <p>{record.alasanCuti || '-'}</p>
-                  {record.dokumenPendukung && (
-                    <p className="text-[9px] text-slate-700 mt-0.5">
-                      Dokumen Pendukung: {record.dokumenPendukung}
-                    </p>
-                  )}
+                <td className="border border-black w-7 py-0.5 text-center font-bold">III.</td>
+                <td className="border border-black px-2 py-0.5 font-bold uppercase">
+                  ALASAN CUTI
+                </td>
+              </tr>
+              <tr>
+                <td colSpan={2} className="border border-black px-2 py-1">
+                  <span>{record.alasanCuti || '-'}</span>
+                  {record.dokumenPendukung ? (
+                    <span className="text-[8.5px] text-slate-700 ml-2">
+                      (Lampiran: {record.dokumenPendukung})
+                    </span>
+                  ) : null}
                 </td>
               </tr>
             </tbody>
           </table>
 
           {/* IV. LAMANYA CUTI */}
-          <table className="w-full border-collapse border border-black text-[10px] mb-1.5">
-            <thead>
-              <tr className="bg-slate-100">
-                <th colSpan={6} className="border border-black px-2 py-1 text-left font-bold">
-                  IV. LAMANYA CUTI
-                </th>
-              </tr>
-            </thead>
+          <table className="w-full border-collapse border border-black text-[9.5px] mb-2">
             <tbody>
               <tr>
-                <td className="border border-black px-2 py-1 w-[12%]">Selama</td>
-                <td className="border border-black px-2 py-1 w-[20%] font-bold tabular-nums">
-                  {record.lamaCutiHari}{' '}
-                  {record.satuanLamaCuti === 'bulan'
-                    ? 'Bulan'
-                    : record.modeHitungHari === 'hari_kalender'
-                    ? 'Hari Kalender'
-                    : 'Hari Kerja'}
+                <td className="border border-black w-7 py-0.5 text-center font-bold">IV.</td>
+                <td colSpan={2} className="border border-black px-2 py-0.5 font-bold uppercase">
+                  LAMANYA CUTI
                 </td>
-                <td className="border border-black px-2 py-1 w-[16%] text-center">mulai tanggal</td>
-                <td className="border border-black px-2 py-1 w-[22%] text-center font-semibold">
-                  {formatTanggalIndoPanjang(record.tanggalMulai)}
+              </tr>
+              <tr>
+                <td colSpan={2} className="border border-black px-2 py-1 w-[21%]">
+                  Selama :{' '}
+                  <span className="tabular-nums">
+                    {record.lamaCutiHari}{' '}
+                    {record.satuanLamaCuti === 'bulan' ? 'Bulan' : 'Hari'}
+                  </span>
                 </td>
-                <td className="border border-black px-2 py-1 w-[8%] text-center">s.d.</td>
-                <td className="border border-black px-2 py-1 w-[22%] text-center font-semibold">
+                <td className="border border-black px-2 py-1">
+                  Mulai Tanggal : {formatTanggalIndoPanjang(record.tanggalMulai)} s/d{' '}
                   {formatTanggalIndoPanjang(record.tanggalSelesai)}
                 </td>
               </tr>
             </tbody>
           </table>
 
-          {/* V. CATATAN CUTI */}
-          <table className="w-full border-collapse border border-black text-[10px] mb-1.5">
-            <thead>
-              <tr className="bg-slate-100">
-                <th colSpan={5} className="border border-black px-2 py-1 text-left font-bold">
-                  V. CATATAN CUTI***
-                </th>
-              </tr>
-            </thead>
+          {/* V. CATATAN CUTI - TAHUN YYYY */}
+          <table className="w-full border-collapse border border-black text-[9.5px] mb-2">
             <tbody>
               <tr>
-                <td colSpan={3} className="border border-black px-2 py-1 font-bold w-1/2">
-                  1. CUTI TAHUNAN
-                </td>
-                <td className="border border-black px-2 py-1 w-[34%]">2. CUTI BESAR</td>
-                <td className="border border-black px-2 py-1 w-[16%] text-center">
-                  {record.jenisCuti === 'cuti_besar' ? 'Diambil' : '-'}
+                <td className="border border-black w-7 py-0.5 text-center font-bold">V.</td>
+                <td colSpan={6} className="border border-black px-2 py-0.5 font-bold uppercase">
+                  CATATAN CUTI - TAHUN {leaveYear}
                 </td>
               </tr>
               <tr>
-                <td className="border border-black px-2 py-1 text-center font-semibold w-[13%]">
-                  Tahun
+                <td className="border border-black w-7 py-0.5 text-center">1.</td>
+                <td colSpan={3} className="border border-black px-2 py-0.5 w-[45%]">
+                  Cuti Tahunan
                 </td>
-                <td className="border border-black px-2 py-1 text-center font-semibold w-[12%]">
-                  Sisa
+                <td className="border border-black w-7 py-0.5 text-center">2.</td>
+                <td className="border border-black px-2 py-0.5 w-[36%]">Cuti Sakit</td>
+                <td className="border border-black w-[7%] text-center font-bold text-[11px]">
+                  {record.jenisCuti === 'cuti_sakit' ? '✓' : ''}
                 </td>
-                <td className="border border-black px-2 py-1 text-center font-semibold w-[25%]">
+              </tr>
+              <tr>
+                <td className="border border-black py-0.5 text-center">&nbsp;</td>
+                <td className="border border-black px-2 py-0.5 w-[14%]">Tahun</td>
+                <td className="border border-black px-2 py-0.5 w-[10%] text-center">Sisa</td>
+                <td className="border border-black px-2 py-0.5 w-[21%] text-center">
                   Keterangan
                 </td>
-                <td className="border border-black px-2 py-1">3. CUTI SAKIT</td>
-                <td className="border border-black px-2 py-1 text-center">
-                  {record.jenisCuti === 'cuti_sakit' ? 'Diambil' : '-'}
+                <td className="border border-black py-0.5 text-center">3.</td>
+                <td className="border border-black px-2 py-0.5">
+                  Cuti Karena Alasan Penting
+                </td>
+                <td className="border border-black text-center font-bold text-[11px]">
+                  {record.jenisCuti === 'cuti_alasan_penting' ? '✓' : ''}
                 </td>
               </tr>
               <tr>
-                <td className="border border-black px-2 py-1 text-center">N-2</td>
-                <td className="border border-black px-2 py-1 text-center font-mono tabular-nums">
-                  {record.sisaN2} hr
+                <td className="border border-black py-0.5 text-center">&nbsp;</td>
+                <td className="border border-black px-2 py-0.5 font-mono tabular-nums">
+                  {leaveYear - 2}
                 </td>
-                <td className="border border-black px-2 py-1">{record.ketN2 || '-'}</td>
-                <td className="border border-black px-2 py-1">4. CUTI MELAHIRKAN</td>
-                <td className="border border-black px-2 py-1 text-center">
-                  {record.jenisCuti === 'cuti_melahirkan' ? 'Diambil' : '-'}
+                <td className="border border-black px-2 py-0.5 text-center font-mono tabular-nums">
+                  {record.sisaN2}
                 </td>
-              </tr>
-              <tr>
-                <td className="border border-black px-2 py-1 text-center">N-1</td>
-                <td className="border border-black px-2 py-1 text-center font-mono tabular-nums">
-                  {record.sisaN1} hr
-                </td>
-                <td className="border border-black px-2 py-1">{record.ketN1 || '-'}</td>
-                <td className="border border-black px-2 py-1">
-                  5. CUTI KARENA ALASAN PENTING
-                </td>
-                <td className="border border-black px-2 py-1 text-center">
-                  {record.jenisCuti === 'cuti_alasan_penting' ? 'Diambil' : '-'}
+                <td className="border border-black px-2 py-0.5">{record.ketN2}</td>
+                <td className="border border-black py-0.5 text-center">4.</td>
+                <td className="border border-black px-2 py-0.5">Cuti Besar</td>
+                <td className="border border-black text-center font-bold text-[11px]">
+                  {record.jenisCuti === 'cuti_besar' ? '✓' : ''}
                 </td>
               </tr>
               <tr>
-                <td className="border border-black px-2 py-1 text-center font-bold">N</td>
-                <td className="border border-black px-2 py-1 text-center font-mono font-bold tabular-nums">
-                  {record.sisaN} hr
+                <td className="border border-black py-0.5 text-center">&nbsp;</td>
+                <td className="border border-black px-2 py-0.5 font-mono tabular-nums">
+                  {leaveYear - 1}
                 </td>
-                <td className="border border-black px-2 py-1">{record.ketN || '-'}</td>
-                <td className="border border-black px-2 py-1">
-                  6. CUTI DI LUAR TANGGUNGAN NEGARA
+                <td className="border border-black px-2 py-0.5 text-center font-mono tabular-nums">
+                  {record.sisaN1}
                 </td>
-                <td className="border border-black px-2 py-1 text-center">
-                  {record.jenisCuti === 'cuti_diluar_tanggungan' ? 'Diambil' : '-'}
+                <td className="border border-black px-2 py-0.5">{record.ketN1}</td>
+                <td className="border border-black py-0.5 text-center">5.</td>
+                <td className="border border-black px-2 py-0.5">Cuti Melahirkan</td>
+                <td className="border border-black text-center font-bold text-[11px]">
+                  {record.jenisCuti === 'cuti_melahirkan' ? '✓' : ''}
+                </td>
+              </tr>
+              <tr>
+                <td className="border border-black py-0.5 text-center">&nbsp;</td>
+                <td className="border border-black px-2 py-0.5 font-mono tabular-nums">
+                  {leaveYear}
+                </td>
+                <td className="border border-black px-2 py-0.5 text-center font-mono tabular-nums">
+                  {record.sisaN}
+                </td>
+                <td className="border border-black px-2 py-0.5">{record.ketN}</td>
+                <td className="border border-black py-0.5 text-center">6.</td>
+                <td className="border border-black px-2 py-0.5">
+                  Cuti Diluar Tanggungan Negara
+                </td>
+                <td className="border border-black text-center font-bold text-[11px]">
+                  {record.jenisCuti === 'cuti_diluar_tanggungan' ? '✓' : ''}
                 </td>
               </tr>
             </tbody>
           </table>
 
           {/* VI. ALAMAT SELAMA MENJALANKAN CUTI */}
-          <table className="w-full border-collapse border border-black text-[10px] mb-1.5">
-            <thead>
-              <tr className="bg-slate-100">
-                <th colSpan={3} className="border border-black px-2 py-1 text-left font-bold">
-                  VI. ALAMAT SELAMA MENJALANKAN CUTI
-                </th>
-              </tr>
-            </thead>
+          <table className="w-full border-collapse border border-black text-[9.5px] mb-2">
             <tbody>
               <tr>
-                <td className="border border-black px-2 py-1.5 w-[50%] align-top">
-                  <p>{record.alamatSelamaCuti || '-'}</p>
+                <td className="border border-black w-7 py-0.5 text-center font-bold">VI.</td>
+                <td colSpan={2} className="border border-black px-2 py-0.5 font-bold uppercase">
+                  ALAMAT SELAMA MENJALANKAN CUTI
                 </td>
-                <td className="border border-black px-2 py-1.5 w-[20%] align-top">
-                  <div className="font-semibold">TELEPON / HP</div>
-                  <div className="font-mono tabular-nums mt-1">
-                    {record.teleponSelamaCuti || '-'}
+              </tr>
+              <tr>
+                <td colSpan={2} className="border border-black px-2 py-1.5 w-[57%] align-top">
+                  <div className="min-h-[34px]">{record.alamatSelamaCuti || '-'}</div>
+                  <div className="mt-2 font-mono tabular-nums">
+                    No. HP : {record.teleponSelamaCuti || '-'}
                   </div>
                 </td>
-                <td className="border border-black px-2 py-1.5 w-[30%] text-center align-top">
-                  <div>Hormat saya,</div>
-                  <div className="h-10" />
-                  <div className="font-bold underline">{record.pegawaiNama || '...................'}</div>
+                <td className="border border-black px-2 py-1.5 w-[43%] text-center align-top">
+                  <div className="font-semibold">Yang Bersangkutan</div>
+                  <div className="h-11" />
+                  <div className="font-semibold uppercase">
+                    {record.pegawaiNama || '...................'}
+                  </div>
                   <div className="font-mono text-[9px] tabular-nums">
                     NIP. {record.pegawaiNip || '-'}
                   </div>
@@ -350,81 +450,153 @@ export const CutiOfficialPrintSheet: React.FC<CutiFormPrintProps> = ({
             </tbody>
           </table>
 
-          {/* VII. PERTIMBANGAN ATASAN LANGSUNG */}
-          <table className="w-full border-collapse border border-black text-[10px] mb-1.5">
-            <thead>
-              <tr className="bg-slate-100">
-                <th colSpan={4} className="border border-black px-2 py-1 text-left font-bold">
-                  VII. PERTIMBANGAN ATASAN LANGSUNG**
-                </th>
-              </tr>
-            </thead>
+          {/* VII. Pertimbangan Atasan Langsung */}
+          <table className="w-full border-collapse border border-black text-[9.5px] mb-2">
             <tbody>
-              <tr>{renderDecisionCells(record.pertimbanganAtasan)}</tr>
               <tr>
-                <td colSpan={2} className="border border-black px-2 py-1.5 align-top">
-                  <div className="text-[9px] text-slate-600">Catatan Atasan Langsung:</div>
-                  <p className="mt-0.5">{record.catatanAtasan || '-'}</p>
+                <td className="border border-black w-7 py-0.5 text-center font-bold">VII.</td>
+                <td colSpan={8} className="border border-black px-2 py-0.5 font-bold">
+                  Pertimbangan Atasan Langsung
                 </td>
-                <td colSpan={2} className="border border-black px-2 py-1.5 text-center align-top">
-                  <div className="font-semibold">{record.atasanJabatan}</div>
-                  <div className="h-10" />
-                  <div className="font-bold underline">{record.atasanNama}</div>
-                  <div className="font-mono text-[9px] tabular-nums">
-                    NIP. {record.atasanNip || '-'}
+              </tr>
+              {renderBkdDecisionRow(record.pertimbanganAtasan)}
+              <tr>
+                <td colSpan={9} className="border border-black px-2 py-1.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="w-[54%] text-[9.5px]">
+                      <div>Alasan ditangguhkan/tidak disetujui :</div>
+                      {record.catatanAtasan && (
+                        <p className="mt-1 text-slate-800">{record.catatanAtasan}</p>
+                      )}
+                    </div>
+                    <div className="w-[44%] text-center relative select-none">
+                      <div className="font-bold text-[9.5px]">
+                        {record.atasanJabatan || 'Atasan Langsung'}
+                      </div>
+                      <div className="relative h-14 flex items-center justify-center">
+                        {record.tampilkanTtdStempel && isAtasanKepalaSekolah && (
+                          <>
+                            <div
+                              className="pointer-events-none select-none opacity-85 mix-blend-multiply"
+                              style={{
+                                position: 'absolute',
+                                left: '14%',
+                                top: '-12px',
+                                transform: 'rotate(-8deg)',
+                                zIndex: 1
+                              }}
+                            >
+                              {resolvedStempel ? (
+                                <img
+                                  src={resolvedStempel}
+                                  alt="Stempel Sekolah"
+                                  className="w-20 h-20 object-contain"
+                                />
+                              ) : (
+                                <SchoolStampSvg
+                                  schoolName={profile.namaSekolah}
+                                  className="w-20 h-20"
+                                />
+                              )}
+                            </div>
+                            <div className="relative z-10 mix-blend-multiply">
+                              {resolvedTtd ? (
+                                <img
+                                  src={resolvedTtd}
+                                  alt="TTD Atasan"
+                                  className="h-12 object-contain mx-auto"
+                                />
+                              ) : (
+                                <KepalaSekolahSignatureSvg className="w-28 h-12 mx-auto" />
+                              )}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                      <div className="font-semibold relative z-10">{record.atasanNama}</div>
+                      <div className="font-mono text-[9px] tabular-nums relative z-10">
+                        NIP. {record.atasanNip || '-'}
+                      </div>
+                    </div>
                   </div>
                 </td>
               </tr>
             </tbody>
           </table>
 
-          {/* VIII. KEPUTUSAN PEJABAT YANG BERWENANG MEMBERIKAN CUTI */}
-          <table className="w-full border-collapse border border-black text-[10px] mb-1.5">
-            <thead>
-              <tr className="bg-slate-100">
-                <th colSpan={4} className="border border-black px-2 py-1 text-left font-bold">
-                  VIII. KEPUTUSAN PEJABAT YANG BERWENANG MEMBERIKAN CUTI**
-                </th>
-              </tr>
-            </thead>
+          {/* VIII. Pertimbangan Pejabat Yang Berwenang Memberikan Cuti */}
+          <table className="w-full border-collapse border border-black text-[9.5px]">
             <tbody>
-              <tr>{renderDecisionCells(record.keputusanPejabat)}</tr>
               <tr>
-                <td colSpan={2} className="border border-black px-2 py-1.5 align-top">
-                  <div className="text-[9px] text-slate-600">Catatan Pejabat Berwenang:</div>
-                  <p className="mt-0.5">{record.catatanPejabat || '-'}</p>
+                <td className="border border-black w-7 py-0.5 text-center font-bold">VIII.</td>
+                <td colSpan={8} className="border border-black px-2 py-0.5 font-bold">
+                  Pertimbangan Pejabat Yang Berwenang Memberikan Cuti
                 </td>
-                <td colSpan={2} className="border border-black px-2 py-1.5 text-center align-top">
-                  <OfficialMergedSignatureBlock
-                    topLabel="Pejabat Yang Berwenang,"
-                    jabatan={record.pejabatJabatan}
-                    nama={record.pejabatNama}
-                    nip={record.pejabatNip}
-                    schoolName={profile.namaSekolah}
-                    includeStampAndTtd={record.tampilkanTtdStempel && isKepalaPenandatangan}
-                    resolvedTtdUrl={resolvedTtd}
-                    resolvedStempelUrl={resolvedStempel}
-                    compact
-                  />
+              </tr>
+              {renderBkdDecisionRow(record.keputusanPejabat)}
+              <tr>
+                <td colSpan={9} className="border border-black px-2 py-1.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="w-[54%] text-[9.5px]">
+                      <div>Alasan ditangguhkan/tidak disetujui :</div>
+                      {record.catatanPejabat && (
+                        <p className="mt-1 text-slate-800">{record.catatanPejabat}</p>
+                      )}
+                    </div>
+                    <div className="w-[44%] text-center relative select-none">
+                      <div className="font-bold text-[9.5px]">
+                        {record.pejabatJabatan || 'Pejabat Yang Berwenang'}
+                      </div>
+                      <div className="relative h-14 flex items-center justify-center">
+                        {record.tampilkanTtdStempel && isKepalaPenandatangan && (
+                          <>
+                            <div
+                              className="pointer-events-none select-none opacity-85 mix-blend-multiply"
+                              style={{
+                                position: 'absolute',
+                                left: '14%',
+                                top: '-12px',
+                                transform: 'rotate(-8deg)',
+                                zIndex: 1
+                              }}
+                            >
+                              {resolvedStempel ? (
+                                <img
+                                  src={resolvedStempel}
+                                  alt="Stempel Sekolah"
+                                  className="w-20 h-20 object-contain"
+                                />
+                              ) : (
+                                <SchoolStampSvg
+                                  schoolName={profile.namaSekolah}
+                                  className="w-20 h-20"
+                                />
+                              )}
+                            </div>
+                            <div className="relative z-10 mix-blend-multiply">
+                              {resolvedTtd ? (
+                                <img
+                                  src={resolvedTtd}
+                                  alt="TTD Pejabat"
+                                  className="h-12 object-contain mx-auto"
+                                />
+                              ) : (
+                                <KepalaSekolahSignatureSvg className="w-28 h-12 mx-auto" />
+                              )}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                      <div className="font-semibold relative z-10">{record.pejabatNama}</div>
+                      <div className="font-mono text-[9px] tabular-nums relative z-10">
+                        NIP. {record.pejabatNip || '-'}
+                      </div>
+                    </div>
+                  </div>
                 </td>
               </tr>
             </tbody>
           </table>
-
-          {/* Catatan Kaki Baku BKN */}
-          <div className="text-[8.5px] text-slate-700 leading-tight mt-1 space-y-0.5">
-            <p>* Coret yang tidak perlu.</p>
-            <p>** Pilih salah satu dengan memberi tanda centang (✓).</p>
-            <p>
-              *** Diisi oleh pejabat yang menangani bidang kepegawaian sebelum PNS/PPPK mengajukan
-              cuti.
-            </p>
-            <p>
-              **** Diberi tanda centang dan alasannya. Pengambilan &amp; pelaksanaan cuti berpedoman
-              pada PP No. 11/2017 jo. PP No. 17/2020 dan Peraturan BKN No. 24/2017 jo. No. 7/2021
-              serta Perban BKN No. 7/2022.
-            </p>
-          </div>
         </div>
       )}
 

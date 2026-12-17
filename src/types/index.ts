@@ -1285,6 +1285,9 @@ export interface CutiPegawaiRecord {
   id: string;
   nomorSuratPermohonan: string;
   nomorSuratIzinCuti: string;
+  sifatSurat?: string;
+  lampiranSurat?: string;
+  halSurat?: string;
   tanggalSurat: string;
   tempatSurat: string;
   kepadaYth: string;
@@ -1293,6 +1296,8 @@ export interface CutiPegawaiRecord {
   pegawaiSourceType: 'guru' | 'tendik' | 'manual';
   pegawaiSourceId?: string;
   pegawaiNama: string;
+  pegawaiTempatTanggalLahir?: string;
+  pegawaiFotoUrl?: string;
   pegawaiNip: string;
   pegawaiPangkatGol: string;
   pegawaiJabatan: string;
@@ -1300,6 +1305,7 @@ export interface CutiPegawaiRecord {
   pegawaiMasaKerjaTahun: number;
   pegawaiMasaKerjaBulan: number;
   pegawaiUnitKerja: string;
+  cabdinUnitKerja?: string;
 
   jenisCuti: CutiJenis;
   alasanCuti: string;
