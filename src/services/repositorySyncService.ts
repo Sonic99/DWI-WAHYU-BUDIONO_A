@@ -82,6 +82,7 @@ const MODULE_GROUP_MAP: Record<string, ModuleGroupType> = {
   panitia_pengawas: 'kepegawaian',
   skp_records: 'kepegawaian',
   cuti_sk_records: 'kepegawaian',
+  program_kerja_tu: 'kepegawaian',
   presensi_core: 'presensi',
   presensi_map: 'presensi',
   presensi_monthly_repo: 'presensi',
@@ -164,6 +165,7 @@ const OPERATIONAL_MODULE_KEYS = new Set([
   'panitia_pengawas',
   'skp_records',
   'cuti_sk_records',
+  'program_kerja_tu',
   'audit_logs',
   'backup_history'
 ]);

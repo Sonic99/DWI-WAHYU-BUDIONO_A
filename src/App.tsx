@@ -98,6 +98,7 @@ import { KartuMasterGtkView } from './components/KartuMasterGtkView';
 import { DenahRuangView } from './components/DenahRuangView';
 import { SkpPegawaiView } from './components/SkpPegawaiView';
 import { CutiSkKedinasanView } from './components/CutiSkKedinasanView';
+import { ProgramKerjaTuView } from './components/ProgramKerjaTuView';
 import {
   JadwalPengawasScanPortal,
   resolveScannedProctorFromQuery
@@ -1243,6 +1244,20 @@ export default function App() {
             {currentTab === 'cuti-sk' && (
               <CutiSkKedinasanView
                 key={`cuti-sk-${dbRevision}`}
+                profile={schoolProfile}
+                currentUser={currentUser}
+                guruList={guruList}
+                tendikList={tendikList}
+                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
+                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                onSaveToSuratKeluar={handleSaveSuratKeluar}
+              />
+            )}
+
+            {/* View: Program Kerja Tata Usaha Tahun 2026 */}
+            {currentTab === 'program-kerja-tu' && (
+              <ProgramKerjaTuView
+                key={`proker-tu-${dbRevision}`}
                 profile={schoolProfile}
                 currentUser={currentUser}
                 guruList={guruList}

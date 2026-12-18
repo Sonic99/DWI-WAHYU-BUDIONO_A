@@ -1408,6 +1408,130 @@ export interface SkKeputusanRecord {
   updatedAt: string;
 }
 
+// ================= PROGRAM KERJA TATA USAHA TAHUNAN =================
+
+export interface ProgramKerjaTuStafItem {
+  id: string;
+  sourceId?: string;
+  nama: string;
+  gelar?: string;
+  nip: string;
+  statusKepegawaian: string;
+  jabatanTu: string;
+  urusanUtama: string;
+  rincianTugas: string;
+}
+
+export interface ProgramKerjaTuKoordinasiItem {
+  id: string;
+  unsurTerkait: string;
+  mekanismeFrekuensi: string;
+  fokusKoordinasi: string;
+  outputDokumen: string;
+  penanggungJawab: string;
+}
+
+export interface ProgramKerjaTuRapatAgendaItem {
+  id: string;
+  waktu: string;
+  acara: string;
+  penyaji: string;
+}
+
+export interface ProgramKerjaTuRapatPeserta {
+  id: string;
+  nama: string;
+  jabatan: string;
+  unsur: string;
+  hadir: boolean;
+  keterangan: string;
+}
+
+export interface ProgramKerjaTuRapatAwal {
+  nomorUndangan: string;
+  tanggalRapat: string;
+  waktuMulai: string;
+  waktuSelesai: string;
+  tempat: string;
+  pimpinanRapat: string;
+  notulis: string;
+  agendaPokok: string;
+  susunanAcara: ProgramKerjaTuRapatAgendaItem[];
+  pokokBahasan: string[];
+  keputusanRapat: string[];
+  tindakLanjut: string[];
+  pesertaList: ProgramKerjaTuRapatPeserta[];
+  catatanTambahan: string;
+}
+
+export interface ProgramKerjaTuBidangItem {
+  id: string;
+  kode: string;
+  bidangUrusan: string;
+  tujuanProgram: string;
+  kegiatanPokok: string;
+  indikatorKeberhasilan: string;
+  targetOutput: string;
+  waktuPelaksanaan: string;
+  sumberDana: string;
+  penanggungJawab: string;
+  statusPelaksanaan: 'Terjadwal' | 'Berjalan' | 'Selesai';
+}
+
+export type ProgramKerjaTuAgendaStatus = 'Terjadwal' | 'Proses' | 'Terlaksana' | 'Tertunda';
+
+export interface ProgramKerjaTuAgendaBulanItem {
+  id: string;
+  bulanIndex: number; // 1..12
+  bulanNama: string;
+  mingguTanggal: string;
+  bidangUrusan: string;
+  uraianKegiatan: string;
+  penanggungJawab: string;
+  targetDokumen: string;
+  anggaranSumber: string;
+  status: ProgramKerjaTuAgendaStatus;
+  realisasiPersen: number;
+  keterangan: string;
+}
+
+export interface ProgramKerjaTuBundle {
+  id: string;
+  tahun: number;
+  kodeDokumen: string;
+  judulDokumen: string;
+  subJudul: string;
+  unitKerja: string;
+  tanggalPenetapan: string;
+  tempatPenetapan: string;
+  koordinatorNama: string;
+  koordinatorGelar?: string;
+  koordinatorNip: string;
+  koordinatorPangkatGol: string;
+  koordinatorJabatan: string;
+  kepalaSekolahNama: string;
+  kepalaSekolahNip: string;
+  kepalaSekolahJabatan: string;
+  kataPengantar: string;
+  latarBelakang: string;
+  dasarHukum: string[];
+  visiTu: string;
+  misiTu: string[];
+  tujuanSasaran: string[];
+  ruangLingkup: string[];
+  stafTuList: ProgramKerjaTuStafItem[];
+  koordinasiList: ProgramKerjaTuKoordinasiItem[];
+  rapatAwal: ProgramKerjaTuRapatAwal;
+  bidangProgramList: ProgramKerjaTuBidangItem[];
+  agendaTahunanList: ProgramKerjaTuAgendaBulanItem[];
+  mekanismeMonev: string[];
+  kesimpulanPenutup: string;
+  tampilkanTtdStempel: boolean;
+  tampilkanQrVerifikasi: boolean;
+  recordedToSuratKeluar?: boolean;
+  updatedAt: string;
+}
+
 export interface DatabaseSnapshot {
   version: string;
   exportedAt: string;
@@ -1442,6 +1566,7 @@ export interface DatabaseSnapshot {
   skpRecords?: SkpDocumentRecord[];
   cutiRecords?: CutiPegawaiRecord[];
   skRecords?: SkKeputusanRecord[];
+  programKerjaTu?: ProgramKerjaTuBundle;
   auditLogs: AuditLog[];
   backupHistory: BackupRecord[];
 }
