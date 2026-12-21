@@ -5,6 +5,9 @@ import {
   ProgramKerjaTuKoordinasiItem,
   ProgramKerjaTuRapatPeserta,
   ProgramKerjaTuStafItem,
+  ProgramKerjaTuStafTupoksiDetailItem,
+  ProgramKerjaTuStafTupoksiFrekuensi,
+  ProgramKerjaTuTupoksiBidangItem,
   SchoolProfile,
   Tendik
 } from '../types';
@@ -35,6 +38,222 @@ export const URUSAN_TU_LABELS = [
   'Humas, Layanan Publik & 7K'
 ];
 
+export const FREKUENSI_TUPOKSI_OPTIONS: ProgramKerjaTuStafTupoksiFrekuensi[] = [
+  'Harian',
+  'Mingguan',
+  'Bulanan',
+  'Semesteran',
+  'Tahunan',
+  'Insidental'
+];
+
+export interface StafTupoksiTemplatePreset {
+  id: string;
+  kategoriPeran: string;
+  bidangTerkait: string;
+  namaTugas: string;
+  frekuensi: ProgramKerjaTuStafTupoksiFrekuensi;
+  uraianPelaksanaan: string;
+  indikatorKinerja: string;
+  outputDokumen: string;
+  targetWaktu: string;
+}
+
+export const STAF_TUPOKSI_TEMPLATE_BANK: StafTupoksiTemplatePreset[] = [
+  {
+    id: 'tpl-koord-1',
+    kategoriPeran: 'Koordinator Tata Usaha',
+    bidangTerkait: 'Koordinasi & Manajemen TU',
+    namaTugas: 'Pengawasan Disiplin Harian & Pembagian Piket Layanan Staf TU',
+    frekuensi: 'Harian',
+    uraianPelaksanaan:
+      'Memastikan seluruh staf TU hadir tepat waktu, meja layanan PTSP terisi, serta mendistribusikan pekerjaan mendesak sesuai beban kerja tiap pelaksana.',
+    indikatorKinerja: 'Tingkat kesiapan layanan front office 100% setiap hari kerja pukul 07.00 WIB.',
+    outputDokumen: 'Daftar Ceklis Piket Harian & Jurnal Pengawasan Koordinator TU',
+    targetWaktu: 'Setiap hari kerja (07.00 – 15.30 WIB)'
+  },
+  {
+    id: 'tpl-koord-2',
+    kategoriPeran: 'Koordinator Tata Usaha',
+    bidangTerkait: 'Koordinasi & Manajemen TU',
+    namaTugas: 'Penelaahan Draf Naskah Dinas & Evaluasi Bulanan TU',
+    frekuensi: 'Bulanan',
+    uraianPelaksanaan:
+      'Memeriksa draf SK Kepala Sekolah, surat dinas penting, dan memimpin rapat evaluasi bulanan capaian program kerja staf TU.',
+    indikatorKinerja: 'Zero kesalahan format Tata Naskah Dinas; rapat evaluasi terlaksana 1x tiap akhir bulan.',
+    outputDokumen: 'Paraf Telaah Naskah Dinas & Notulen Rapat Evaluasi Bulanan',
+    targetWaktu: 'Minggu ke-4 setiap bulan'
+  },
+  {
+    id: 'tpl-kepeg-1',
+    kategoriPeran: 'Kepegawaian & e-Kinerja',
+    bidangTerkait: 'Kepegawaian & e-Kinerja (GTK)',
+    namaTugas: 'Rekapitulasi E-Presensi BKD & Analisis Kehadiran GTK',
+    frekuensi: 'Bulanan',
+    uraianPelaksanaan:
+      'Mengunduh data absensi elektronik, memverifikasi surat izin/sakit/dinas luar, menghitung persentase kedisiplinan, dan menyusun laporan analisis untuk Kepala Sekolah.',
+    indikatorKinerja: 'Rekap E-Presensi & Analisis Kepala Sekolah terbit paling lambat tanggal 3 bulan berikutnya.',
+    outputDokumen: 'Buku Rekap & Analisis E-Presensi BKD Bulanan SMAN 9 Surabaya',
+    targetWaktu: 'Tanggal 1 – 3 setiap bulan'
+  },
+  {
+    id: 'tpl-kepeg-2',
+    kategoriPeran: 'Kepegawaian & e-Kinerja',
+    bidangTerkait: 'Kepegawaian & e-Kinerja (GTK)',
+    namaTugas: 'Pemrosesan Formulir Cuti Dinas (e-Master BKD) & Penerbitan SK',
+    frekuensi: 'Insidental',
+    uraianPelaksanaan:
+      'Menyiapkan Form Permintaan dan Pemberian Cuti sesuai format e-Master BKD Prov. Jatim, mengecek sisa cuti tahunan, serta menyusun draf SK Pembagian Tugas/Panitia.',
+    indikatorKinerja: 'Berkas cuti dan draf SK selesai diproses maksimal 1x24 jam setelah disetujui pimpinan.',
+    outputDokumen: 'Form Cuti e-Master BKD, SK Kepala Sekolah & Register Surat Keluar',
+    targetWaktu: 'Maksimal 1 hari kerja per pengajuan'
+  },
+  {
+    id: 'tpl-kepeg-3',
+    kategoriPeran: 'Kepegawaian & e-Kinerja',
+    bidangTerkait: 'Kepegawaian & e-Kinerja (GTK)',
+    namaTugas: 'Pengendalian SKP / e-Kinerja, DUK & Usulan KGB/Pangkat GTK',
+    frekuensi: 'Semesteran',
+    uraianPelaksanaan:
+      'Memantau penyusunan kontrak SKP awal tahun, bukti dukung periodik, pemutakhiran DUK/Bezzeting, dan mengingatkan pegawai yang jatuh tempo KGB.',
+    indikatorKinerja: '100% ASN PNS & PPPK SMAN 9 Surabaya melengkapi target dan evaluasi SKP tepat waktu.',
+    outputDokumen: 'Bundel Dokumen SKP/e-Kinerja, Daftar Urut Kepangkatan (DUK) & Berkas KGB',
+    targetWaktu: 'Januari, Juli & Desember'
+  },
+  {
+    id: 'tpl-keu-1',
+    kategoriPeran: 'Keuangan BOSP / BPOPP',
+    bidangTerkait: 'Keuangan, RKAS & BOSP/BPOPP',
+    namaTugas: 'Verifikasi Bukti Transaksi Belanja & Pemungutan/Penyetoran Pajak',
+    frekuensi: 'Harian',
+    uraianPelaksanaan:
+      'Memeriksa keabsahan nota/kuitansi, faktur, berita acara serah terima barang, serta menghitung PPh/PPN/Pajak Daerah sebelum pencairan dana kegiatan.',
+    indikatorKinerja: '100% transaksi memiliki bukti sah dan setoran pajak nihil denda keterlambatan.',
+    outputDokumen: 'Kuitansi Terverifikasi, SSP/NTPN Setor Pajak & Lembar Kontrol Belanja',
+    targetWaktu: 'Setiap transaksi pencairan & setor pajak tgl 10 bulan berikutnya'
+  },
+  {
+    id: 'tpl-keu-2',
+    kategoriPeran: 'Keuangan BOSP / BPOPP',
+    bidangTerkait: 'Keuangan, RKAS & BOSP/BPOPP',
+    namaTugas: 'Penutupan Buku Kas Umum (BKU) & Sinkronisasi ARKAS Bulanan',
+    frekuensi: 'Bulanan',
+    uraianPelaksanaan:
+      'Merekonsiliasi saldo kas tunai, rekening bank, buku pembantu pajak, serta menginput realisasi belanja pada aplikasi ARKAS untuk menyusun SPJ bulanan.',
+    indikatorKinerja: 'BKU dan SPJ bulanan ditutup rapi paling lambat tanggal 5 bulan berikutnya.',
+    outputDokumen: 'BKU, Buku Pembantu Bank/Tunai/Pajak & Laporan SPJ BOSP/BPOPP',
+    targetWaktu: 'Akhir bulan s.d. tanggal 5 bulan berikutnya'
+  },
+  {
+    id: 'tpl-dap-1',
+    kategoriPeran: 'Kesiswaan & Dapodik',
+    bidangTerkait: 'Kesiswaan & Dapodik',
+    namaTugas: 'Pemutakhiran & Sinkronisasi Data Dapodik (Peserta Didik, PTK, Rombel)',
+    frekuensi: 'Mingguan',
+    uraianPelaksanaan:
+      'Memperbarui perubahan data siswa mutasi, kelengkapan NISN/NIK, jam mengajar guru, rombongan belajar, dan melakukan sinkronisasi berkala ke server Dapodik.',
+    indikatorKinerja: '0 residu data invalid menjelang cut-off BOSP, PIP, SNBP, dan ANBK.',
+    outputDokumen: 'Profil Sekolah Dapodik Valid & Berita Acara Sinkronisasi',
+    targetWaktu: 'Pembaruan mingguan & sebelum cut-off 31 Agustus / 31 Maret'
+  },
+  {
+    id: 'tpl-dap-2',
+    kategoriPeran: 'Kesiswaan & Dapodik',
+    bidangTerkait: 'Kesiswaan & Dapodik',
+    namaTugas: 'Pengelolaan Buku Induk Siswa, Rapor Semester 1–6 & Legalisasi Alumni',
+    frekuensi: 'Semesteran',
+    uraianPelaksanaan:
+      'Mencatat siswa baru kelas X, memperbarui status mutasi, memindahkan rekap nilai rapor semester 1–6 ke Buku Induk, serta melayani legalisasi ijazah/SKL.',
+    indikatorKinerja: '100% peserta didik aktif tercatat rapi di Buku Induk lengkap dengan foto dan nilai.',
+    outputDokumen: 'Buku Induk Siswa SMAN 9 Surabaya, Register Mutasi & Buku Legalisasi',
+    targetWaktu: 'Awal tahun pelajaran & pasca pembagian rapor'
+  },
+  {
+    id: 'tpl-srt-1',
+    kategoriPeran: 'Persuratan & Kearsipan',
+    bidangTerkait: 'Persuratan & Kearsipan Dinamis',
+    namaTugas: 'Registrasi Surat Masuk, Lembar Disposisi & Penomoran Surat Keluar',
+    frekuensi: 'Harian',
+    uraianPelaksanaan:
+      'Mencatat setiap surat masuk fisik/email, melampirkan lembar disposisi ke Kepala Sekolah, memberi kode klasifikasi Permendagri pada surat keluar, dan memindai arsip PDF.',
+    indikatorKinerja: 'Surat masuk teragenda dan naik disposisi maks. 1x24 jam; nol nomor surat ganda.',
+    outputDokumen: 'Buku Agenda Surat Masuk/Keluar Digital, Lembar Disposisi & Arsip PDF',
+    targetWaktu: 'Setiap hari kerja (maks. 1x24 jam)'
+  },
+  {
+    id: 'tpl-srt-2',
+    kategoriPeran: 'Persuratan & Kearsipan',
+    bidangTerkait: 'Persuratan & Kearsipan Dinamis',
+    namaTugas: 'Penataan Ordner Arsip Aktif & Pemilahan Arsip Inaktif (JRA)',
+    frekuensi: 'Tahunan',
+    uraianPelaksanaan:
+      'Menyusun map ordner berdasarkan kode klasifikasi dan triwulan, serta memilah arsip inaktif sesuai Jadwal Retensi Arsip di akhir tahun.',
+    indikatorKinerja: 'Waktu temu balik arsip fisik maupun digital di bawah 3 menit.',
+    outputDokumen: 'Daftar Pertelaan Arsip & Ordner Arsip Terindeks',
+    targetWaktu: 'Rekap triwulanan & pemilahan Desember'
+  },
+  {
+    id: 'tpl-sar-1',
+    kategoriPeran: 'Sarana Prasarana & BMD',
+    bidangTerkait: 'Sarana Prasarana & Aset (BMD)',
+    namaTugas: 'Pemutakhiran KIB & Kartu Inventaris Ruangan (KIR) R-1 s.d. R-22',
+    frekuensi: 'Semesteran',
+    uraianPelaksanaan:
+      'Melakukan sensus penempelan label kode barang daerah pada mebelair dan perangkat TIK di seluruh ruang kelas, lab, guru, dan TU serta memperbarui kartu KIR.',
+    indikatorKinerja: '100% ruangan (R-1 s.d. R-22 + ruang penunjang) terpasang KIR versi mutakhir.',
+    outputDokumen: 'Daftar KIR Per Ruangan, KIB A–E & Berita Acara Stock Opname BMD',
+    targetWaktu: 'Juni & Desember 2026'
+  },
+  {
+    id: 'tpl-sar-2',
+    kategoriPeran: 'Sarana Prasarana & BMD',
+    bidangTerkait: 'Sarana Prasarana & Aset (BMD)',
+    namaTugas: 'Kontrol Pemeliharaan Fasilitas Ruang Belajar & Persediaan ATK',
+    frekuensi: 'Mingguan',
+    uraianPelaksanaan:
+      'Mengecek kelayakan AC, proyektor, kelistrikan, kunci pintu, sanitasi, serta mencatat distribusi pemakaian barang habis pakai (kertas, tinta, alat kebersihan).',
+    indikatorKinerja: 'Laporan kerusakan ditindaklanjuti dalam 1x24 jam; stok ATK terkendali.',
+    outputDokumen: 'Kartu Kendali Pemeliharaan Sarpras & Buku Persediaan Barang Habis Pakai',
+    targetWaktu: 'Pengecekan rutin setiap pekan'
+  },
+  {
+    id: 'tpl-kur-1',
+    kategoriPeran: 'Layanan Kurikulum & Ujian',
+    bidangTerkait: 'Layanan Kurikulum & Ujian',
+    namaTugas: 'Penyiapan Perangkat Administrasi Ujian (STS, PSAS, ANBK & Ujian Sekolah)',
+    frekuensi: 'Semesteran',
+    uraianPelaksanaan:
+      'Mencetak kartu peserta ujian berfoto, tempel nomor ruang R-1 s.d. R-22, denah tempat duduk, kartu panitia/pengawas, daftar hadir, dan berita acara ujian.',
+    indikatorKinerja: 'Seluruh dokumen ruang ujian siap didistribusikan paling lambat H-3 ujian.',
+    outputDokumen: 'Paket Administrasi Ruang Ujian & Arsip Berita Acara PSAS/ANBK',
+    targetWaktu: 'Maret, Mei/Juni, September & November/Desember'
+  },
+  {
+    id: 'tpl-pus-1',
+    kategoriPeran: 'Perpustakaan & Laboratorium',
+    bidangTerkait: 'Layanan Kurikulum & Ujian',
+    namaTugas: 'Sirkulasi Buku Paket/Literasi & Kesiapan Alat Praktikum Laboratorium',
+    frekuensi: 'Harian',
+    uraianPelaksanaan:
+      'Melayani peminjaman/pengembalian buku siswa dan guru, menginventarisasi koleksi pustaka atau menyiapkan alat/bahan praktikum IPA/Komputer sesuai jadwal guru.',
+    indikatorKinerja: 'Katalog koleksi dan log peminjaman ruang perpustakaan/lab tercatat tertib 100%.',
+    outputDokumen: 'Buku Sirkulasi Perpustakaan / Log Praktikum & Inventaris Laboratorium',
+    targetWaktu: 'Setiap hari efektif KBM'
+  },
+  {
+    id: 'tpl-7k-1',
+    kategoriPeran: 'Pelayanan Publik, Keamanan & 7K',
+    bidangTerkait: 'Humas, Layanan Publik & 7K',
+    namaTugas: 'Pelayanan Tamu Terpadu (PTSP), Penjagaan Keamanan & Kebersihan 7K',
+    frekuensi: 'Harian',
+    uraianPelaksanaan:
+      'Menyambut tamu kedinasan/wali murid di meja PTSP, mencatat buku tamu, menjaga kebersihan area kerja/kelas/taman sebelum KBM, atau melaksanakan patroli keamanan sif.',
+    indikatorKinerja: 'Lingkungan SMAN 9 Surabaya bersih sebelum pukul 06.45 WIB dan aman 24 jam.',
+    outputDokumen: 'Buku Tamu PTSP / Buku Mutasi Jaga Keamanan & Ceklis Kebersihan 7K',
+    targetWaktu: 'Harian sesuai jadwal piket / sif kerja'
+  }
+];
+
 const formatUpperNama = (raw?: string): string =>
   (raw || '').trim().replace(/\s+/g, ' ').toUpperCase();
 
@@ -43,6 +262,206 @@ export const formatNamaGelarTu = (nama: string, gelar?: string): string => {
   const g = (gelar || '').trim();
   if (!n) return '-';
   return g ? `${n}, ${g}` : n;
+};
+
+const toDetailFromTemplate = (
+  tpl: StafTupoksiTemplatePreset,
+  seedSuffix: string
+): ProgramKerjaTuStafTupoksiDetailItem => ({
+  id: `tup-${seedSuffix}-${tpl.id}`,
+  bidangTerkait: tpl.bidangTerkait,
+  namaTugas: tpl.namaTugas,
+  frekuensi: tpl.frekuensi,
+  uraianPelaksanaan: tpl.uraianPelaksanaan,
+  indikatorKinerja: tpl.indikatorKinerja,
+  outputDokumen: tpl.outputDokumen,
+  targetWaktu: tpl.targetWaktu
+});
+
+export const buildDefaultStafTupoksiDetails = (
+  jabatanTu: string,
+  urusanUtama: string,
+  isKoordinator: boolean,
+  index = 0
+): {
+  kodeJabatan: string;
+  atasanLangsung: string;
+  fungsiSpesifik: string[];
+  tupoksiSpesifikList: ProgramKerjaTuStafTupoksiDetailItem[];
+} => {
+  const kodeJabatan = `TU-STAF-${String(index + 1).padStart(2, '0')}`;
+  const combined = `${jabatanTu} ${urusanUtama}`.toLowerCase();
+  const seedSuffix = `${index + 1}`;
+
+  if (isKoordinator || combined.includes('koordinator')) {
+    return {
+      kodeJabatan: 'TU-KOORD-01',
+      atasanLangsung: 'Kepala SMA Negeri 9 Surabaya',
+      fungsiSpesifik: [
+        'Mengkoordinasikan perencanaan, pembagian tugas, dan pengendalian mutu seluruh staf Tata Usaha.',
+        'Memimpin pengendalian administrasi kepegawaian (e-Presensi BKD, SKP, cuti, KGB, dan SK dinas).',
+        'Menghubungkan kebijakan Kepala Sekolah dengan pelaksanaan teknis di seluruh 8 bidang urusan TU.'
+      ],
+      tupoksiSpesifikList: [
+        toDetailFromTemplate(STAF_TUPOKSI_TEMPLATE_BANK[0], seedSuffix),
+        toDetailFromTemplate(STAF_TUPOKSI_TEMPLATE_BANK[1], seedSuffix),
+        toDetailFromTemplate(STAF_TUPOKSI_TEMPLATE_BANK[2], seedSuffix),
+        toDetailFromTemplate(STAF_TUPOKSI_TEMPLATE_BANK[3], seedSuffix)
+      ]
+    };
+  }
+
+  if (combined.includes('bos') || combined.includes('bendahara') || combined.includes('keuangan')) {
+    return {
+      kodeJabatan,
+      atasanLangsung: 'Koordinator Tata Usaha & Kepala Sekolah',
+      fungsiSpesifik: [
+        'Melaksanakan penatausahaan penerimaan dan belanja dana BOSP/BPOPP sesuai RKAS/ARKAS.',
+        'Memverifikasi keabsahan bukti transaksi, pemungutan pajak, dan pelaporan SPJ berkala.'
+      ],
+      tupoksiSpesifikList: [
+        toDetailFromTemplate(STAF_TUPOKSI_TEMPLATE_BANK[5], seedSuffix),
+        toDetailFromTemplate(STAF_TUPOKSI_TEMPLATE_BANK[6], seedSuffix)
+      ]
+    };
+  }
+
+  if (combined.includes('kesiswaan') || combined.includes('dapodik') || combined.includes('operator')) {
+    return {
+      kodeJabatan,
+      atasanLangsung: 'Koordinator Tata Usaha & Wakasek Kesiswaan/Kurikulum',
+      fungsiSpesifik: [
+        'Mengelola validitas data Dapodik siswa, rombongan belajar, PTK, serta sinkronisasi berkala.',
+        'Menata Buku Induk Siswa, nilai rapor semester 1–6, mutasi, serta perangkat administrasi ujian.'
+      ],
+      tupoksiSpesifikList: [
+        toDetailFromTemplate(STAF_TUPOKSI_TEMPLATE_BANK[7], seedSuffix),
+        toDetailFromTemplate(STAF_TUPOKSI_TEMPLATE_BANK[8], seedSuffix),
+        toDetailFromTemplate(STAF_TUPOKSI_TEMPLATE_BANK[13], seedSuffix)
+      ]
+    };
+  }
+
+  if (combined.includes('surat') || combined.includes('arsip') || combined.includes('agenda')) {
+    return {
+      kodeJabatan,
+      atasanLangsung: 'Koordinator Tata Usaha',
+      fungsiSpesifik: [
+        'Mengendalikan agenda surat masuk, disposisi pimpinan, penomoran dan ekspedisi surat keluar.',
+        'Menata sistem kearsipan aktif/inaktif fisik dan digital sesuai kode klasifikasi kedinasan.'
+      ],
+      tupoksiSpesifikList: [
+        toDetailFromTemplate(STAF_TUPOKSI_TEMPLATE_BANK[9], seedSuffix),
+        toDetailFromTemplate(STAF_TUPOKSI_TEMPLATE_BANK[10], seedSuffix)
+      ]
+    };
+  }
+
+  if (combined.includes('sarpras') || combined.includes('inventaris') || combined.includes('bmd') || combined.includes('aset')) {
+    return {
+      kodeJabatan,
+      atasanLangsung: 'Koordinator Tata Usaha & Wakasek Sarpras',
+      fungsiSpesifik: [
+        'Melakukan pendataan, pelabelan, dan rekonsiliasi Barang Milik Daerah (KIB & KIR R-1 s.d. R-22).',
+        'Memantau kondisi sarana belajar serta mengendalikan distribusi barang habis pakai.'
+      ],
+      tupoksiSpesifikList: [
+        toDetailFromTemplate(STAF_TUPOKSI_TEMPLATE_BANK[11], seedSuffix),
+        toDetailFromTemplate(STAF_TUPOKSI_TEMPLATE_BANK[12], seedSuffix)
+      ]
+    };
+  }
+
+  if (combined.includes('kepegawaian') || combined.includes('sdm')) {
+    return {
+      kodeJabatan,
+      atasanLangsung: 'Koordinator Tata Usaha',
+      fungsiSpesifik: [
+        'Mengelola berkas kepegawaian, presensi E-BKD, cuti dinas, SKP/e-Kinerja, dan penyiapan SK.'
+      ],
+      tupoksiSpesifikList: [
+        toDetailFromTemplate(STAF_TUPOKSI_TEMPLATE_BANK[2], seedSuffix),
+        toDetailFromTemplate(STAF_TUPOKSI_TEMPLATE_BANK[3], seedSuffix),
+        toDetailFromTemplate(STAF_TUPOKSI_TEMPLATE_BANK[4], seedSuffix)
+      ]
+    };
+  }
+
+  if (combined.includes('pustaka') || combined.includes('perpus') || combined.includes('laboran') || combined.includes('lab')) {
+    return {
+      kodeJabatan,
+      atasanLangsung: 'Koordinator Tata Usaha & Kepala Perpustakaan/Lab',
+      fungsiSpesifik: [
+        'Mengelola layanan sirkulasi perpustakaan atau kesiapan alat/bahan praktikum laboratorium serta K3 ruang.'
+      ],
+      tupoksiSpesifikList: [
+        toDetailFromTemplate(STAF_TUPOKSI_TEMPLATE_BANK[14], seedSuffix),
+        toDetailFromTemplate(STAF_TUPOKSI_TEMPLATE_BANK[11], seedSuffix)
+      ]
+    };
+  }
+
+  if (
+    combined.includes('keamanan') ||
+    combined.includes('satpam') ||
+    combined.includes('penjaga') ||
+    combined.includes('kebersihan') ||
+    combined.includes('caraka') ||
+    combined.includes('7k')
+  ) {
+    return {
+      kodeJabatan,
+      atasanLangsung: 'Koordinator Tata Usaha',
+      fungsiSpesifik: [
+        'Menjaga keamanan, kebersihan, ketertiban, dan kesiapan fasilitas lingkungan sekolah (7K) setiap hari kerja.'
+      ],
+      tupoksiSpesifikList: [
+        toDetailFromTemplate(STAF_TUPOKSI_TEMPLATE_BANK[15], seedSuffix)
+      ]
+    };
+  }
+
+  return {
+    kodeJabatan,
+    atasanLangsung: 'Koordinator Tata Usaha',
+    fungsiSpesifik: [
+      'Melaksanakan layanan administrasi umum, dukungan PTSP front office, dan tugas operasional sesuai arahan Koordinator TU.'
+    ],
+    tupoksiSpesifikList: [
+      toDetailFromTemplate(STAF_TUPOKSI_TEMPLATE_BANK[9], seedSuffix),
+      toDetailFromTemplate(STAF_TUPOKSI_TEMPLATE_BANK[15], seedSuffix)
+    ]
+  };
+};
+
+export const resolveStafTupoksiDetails = (
+  staf: ProgramKerjaTuStafItem,
+  index = 0
+): {
+  kodeJabatan: string;
+  atasanLangsung: string;
+  fungsiSpesifik: string[];
+  tupoksiSpesifikList: ProgramKerjaTuStafTupoksiDetailItem[];
+} => {
+  const isKoord = formatUpperNama(staf.nama).includes('DWI WAHYU BUDIONO');
+  const fallback = buildDefaultStafTupoksiDetails(
+    staf.jabatanTu,
+    staf.urusanUtama,
+    isKoord,
+    index
+  );
+  return {
+    kodeJabatan: staf.kodeJabatan?.trim() || fallback.kodeJabatan,
+    atasanLangsung: staf.atasanLangsung?.trim() || fallback.atasanLangsung,
+    fungsiSpesifik:
+      staf.fungsiSpesifik && staf.fungsiSpesifik.length > 0
+        ? staf.fungsiSpesifik
+        : fallback.fungsiSpesifik,
+    tupoksiSpesifikList:
+      staf.tupoksiSpesifikList && staf.tupoksiSpesifikList.length > 0
+        ? staf.tupoksiSpesifikList
+        : fallback.tupoksiSpesifikList
+  };
 };
 
 const inferUrusanDariJabatan = (
@@ -148,9 +567,16 @@ export const buildDefaultStafTuFromTendik = (tendikList: Tendik[]): ProgramKerja
   });
 
   if (sorted.length === 0) {
+    const detail = buildDefaultStafTupoksiDetails(
+      'Koordinator Tata Usaha',
+      'Koordinasi & Manajemen TU / Urusan Kepegawaian',
+      true,
+      0
+    );
     return [
       {
         id: 'staf-koord-dwi',
+        kodeJabatan: detail.kodeJabatan,
         nama: 'DWI WAHYU BUDIONO',
         gelar: 'S.Sos',
         nip: '198009092014121003',
@@ -158,7 +584,10 @@ export const buildDefaultStafTuFromTendik = (tendikList: Tendik[]): ProgramKerja
         jabatanTu: 'Koordinator Tata Usaha',
         urusanUtama: 'Koordinasi & Manajemen TU / Urusan Kepegawaian',
         rincianTugas:
-          'Mengkoordinasikan seluruh urusan ketatausahaan sekolah, menyusun rancangan & agenda kerja tahunan TU, mengendalikan administrasi kepegawaian, dan melaporkan capaian kepada Kepala Sekolah.'
+          'Mengkoordinasikan seluruh urusan ketatausahaan sekolah, menyusun rancangan & agenda kerja tahunan TU, mengendalikan administrasi kepegawaian, dan melaporkan capaian kepada Kepala Sekolah.',
+        atasanLangsung: detail.atasanLangsung,
+        fungsiSpesifik: detail.fungsiSpesifik,
+        tupoksiSpesifikList: detail.tupoksiSpesifikList
       }
     ];
   }
@@ -167,18 +596,37 @@ export const buildDefaultStafTuFromTendik = (tendikList: Tendik[]): ProgramKerja
     const namaUpper = formatUpperNama(t.nama);
     const isKoord = namaUpper.includes(koordinatorToken);
     const inferred = inferUrusanDariJabatan(t.jabatan || '', isKoord);
+    const detail = buildDefaultStafTupoksiDetails(
+      inferred.jabatanTu,
+      inferred.urusanUtama,
+      isKoord,
+      idx
+    );
     return {
       id: `staf-tu-${t.id || idx + 1}`,
       sourceId: t.id,
+      kodeJabatan: detail.kodeJabatan,
       nama: namaUpper,
       gelar: t.gelar?.trim() || undefined,
       nip: (t.nip || '').trim() || '-',
       statusKepegawaian: t.statusKepegawaian || t.status || 'Tenaga Kependidikan',
       jabatanTu: inferred.jabatanTu,
       urusanUtama: inferred.urusanUtama,
-      rincianTugas: inferred.rincianTugas
+      rincianTugas: inferred.rincianTugas,
+      atasanLangsung: detail.atasanLangsung,
+      fungsiSpesifik: detail.fungsiSpesifik,
+      tupoksiSpesifikList: detail.tupoksiSpesifikList
     };
   });
+};
+
+export const computeParafSeed = (key: string, idx = 0): number => {
+  let h = 2166136261 ^ (idx * 7919 + 104729);
+  for (let i = 0; i < key.length; i += 1) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) || 135792468;
 };
 
 export const buildDefaultRapatPesertaFromStaf = (
@@ -192,7 +640,8 @@ export const buildDefaultRapatPesertaFromStaf = (
       jabatan: 'Kepala Sekolah (Pembina / Pengarah)',
       unsur: 'Pimpinan Sekolah',
       hadir: true,
-      keterangan: 'Memberikan arahan kebijakan & pengesahan program kerja TU 2026'
+      keterangan: 'Memberikan arahan kebijakan & pengesahan program kerja TU 2026',
+      parafSeed: computeParafSeed(`peserta-ks-${profile.kepalaSekolah || 'KS'}`, 0)
     }
   ];
 
@@ -205,11 +654,223 @@ export const buildDefaultRapatPesertaFromStaf = (
       hadir: true,
       keterangan: staf.nama.includes('DWI WAHYU BUDIONO')
         ? 'Pemimpin Rapat & Koordinator TU'
-        : 'Peserta Rapat Koordinasi Awal TU'
+        : 'Peserta Rapat Koordinasi Awal TU',
+      parafSeed: computeParafSeed(`${staf.id || idx + 1}|${staf.nama}`, idx + 1)
     });
   });
 
   return rows;
+};
+
+export const DEFAULT_TUPOKSI_BIDANG_LIST: ProgramKerjaTuTupoksiBidangItem[] = [
+  {
+    id: 'tupoksi-01',
+    kodeBidang: 'TU-01',
+    namaBidang: 'Koordinator Tata Usaha & Manajemen Ketatausahaan',
+    penanggungJawab: 'DWI WAHYU BUDIONO, S.Sos',
+    tugasPokok:
+      'Memimpin, mengoordinasikan, membagi beban kerja, dan mengendalikan seluruh pelaksanaan layanan ketatausahaan sekolah agar berjalan tertib, akuntabel, dan mendukung kelancaran manajemen sekolah.',
+    fungsiList: [
+      'Penyusunan program kerja tahunan, rancangan kerja bulanan, dan pembagian tugas staf Tata Usaha.',
+      'Koordinasi strategis bersama Kepala Sekolah, para Wakil Kepala Sekolah, Komite, serta Cabang Dinas Pendidikan.',
+      'Pembinaan disiplin, etika layanan prima, dan evaluasi kinerja berkala tenaga kependidikan.',
+      'Pengawasan keterpaduan pelaporan bulanan, triwulanan, semesteran, dan laporan akhir tahun TU.'
+    ],
+    rincianUraianPekerjaan: [
+      'Menyusun Program Kerja Tata Usaha Tahun 2026 dan memimpin Rapat Koordinasi Awal Permulaan Tahun serta evaluasi bulanan.',
+      'Memantau kehadiran harian, pembagian piket layanan front office, dan kelancaran distribusi tugas seluruh staf TU.',
+      'Menelaah draf naskah dinas, SK Kepala Sekolah, surat keluar penting, dan berkas kepegawaian sebelum diajukan ke Kepala Sekolah.',
+      'Menyiapkan laporan evaluasi kinerja ketatausahaan setiap akhir bulan dan akhir tahun kepada Kepala Sekolah.'
+    ],
+    hasilKerjaDokumen:
+      'Dokumen Program Kerja TU 2026, Uraian Pembagian Tugas Staf, Notulen Rapat Koordinasi Bulanan, dan Laporan Kinerja Tahunan TU.'
+  },
+  {
+    id: 'tupoksi-02',
+    kodeBidang: 'TU-02',
+    namaBidang: 'Bidang Administrasi Kepegawaian & e-Kinerja (GTK)',
+    penanggungJawab: 'DWI WAHYU BUDIONO, S.Sos',
+    tugasPokok:
+      'Melaksanakan pengelolaan administrasi sumber daya manusia (ASN PNS, PPPK, dan GTT/PTT) meliputi presensi elektronik, cuti kedinasan, penilaian kinerja (SKP), mutasi, dan pengarsipan berkas kepegawaian.',
+    fungsiList: [
+      'Pengelolaan presensi harian/bulanan E-Presensi BKD dan penyusunan analisis kedisiplinan untuk Kepala Sekolah.',
+      'Pemrosesan layanan hak cuti pegawai sesuai PP No. 17/2020 dan format resmi e-Master BKD Provinsi Jawa Timur.',
+      'Penyiapan SK Pembagian Tugas Mengajar, SK Panitia Kegiatan Sekolah, SK Tugas Tambahan, dan Kenaikan Gaji Berkala (KGB).',
+      'Pemutakhiran Daftar Urut Kepangkatan (DUK), Bezzeting pegawai, serta pengendalian arsip e-Kinerja / SKP GTK.'
+    ],
+    rincianUraianPekerjaan: [
+      'Melakukan verifikasi data kehadiran, bukti izin/sakit/dinas luar, dan mencetak rekap E-Presensi beserta peringkat & predikat pegawai setiap awal bulan.',
+      'Memproses usulan Form Permintaan dan Pemberian Cuti serta Surat Izin Cuti Pegawai dengan kelengkapan atasan langsung dan pejabat berwenang.',
+      'Memelihara file induk kepegawaian digital/fisik (SK CPNS/PNS/PPPK, SK Pangkat, Karpeg, NPWP, dan sertifikat pendidik).',
+      'Menyusun dan memverifikasi dokumen SKP awal tahun, bukti dukung berkala, dan evaluasi kinerja akhir tahun GTK.'
+    ],
+    hasilKerjaDokumen:
+      'Rekap & Analisis Presensi BKD Bulanan, Form & SK Cuti e-Master, SK Kepala Sekolah, DUK/Bezzeting, dan Bundel SKP Tahunan.'
+  },
+  {
+    id: 'tupoksi-03',
+    kodeBidang: 'TU-03',
+    namaBidang: 'Bidang Kesiswaan, Dapodik & Buku Induk Siswa',
+    penanggungJawab: 'Urusan Kesiswaan & Operator Dapodik',
+    tugasPokok:
+      'Menyelenggarakan pendataan, pencatatan, pemutakhiran sistem Dapodik, serta pelayanan administrasi peserta didik sejak penerimaan siswa baru hingga kelulusan dan legalisasi alumni.',
+    fungsiList: [
+      'Pengelolaan aplikasi Dapodik Kemendikdasmen (data peserta didik, rombel, PTK, sarpras, dan pembelajaran).',
+      'Pencatatan dan pemeliharaan Buku Induk Siswa serta rekap mutasi siswa masuk dan keluar.',
+      'Dukungan administrasi SPMB/PPDB, verifikasi NISN, pengusulan beasiswa (PIP/KIP), dan penerbitan surat keterangan siswa.',
+      'Pengelolaan daftar nilai rapor per semester, penulisan/verifikasi ijazah, serta penerbitan Surat Keterangan Lulus (SKL).'
+    ],
+    rincianUraianPekerjaan: [
+      'Melakukan sinkronisasi Dapodik secara berkala sebelum batas cut-off BOSP, PIP, SNBP, dan Asesmen Nasional.',
+      'Mengisi register Buku Induk Siswa baru kelas X serta memperbarui catatan mutasi dan nilai rapor semester 1–6.',
+      'Melayani permohonan surat keterangan aktif sekolah, legalisasi rapor/ijazah, serta verifikasi berkas siswa peserta SPMB.',
+      'Menyiapkan data nominasi peserta ujian akhir dan mendistribusikan ijazah/SKL lengkap dengan tanda terima resmi.'
+    ],
+    hasilKerjaDokumen:
+      'Database Dapodik Valid, Buku Induk Siswa & Detail Nilai Rapor, Register Mutasi, SKL, dan Tanda Terima Ijazah.'
+  },
+  {
+    id: 'tupoksi-04',
+    kodeBidang: 'TU-04',
+    namaBidang: 'Bidang Persuratan & Kearsipan Dinamis',
+    penanggungJawab: 'Urusan Persuratan & Kearsipan',
+    tugasPokok:
+      'Mengelola tata persuratan kedinasan (surat masuk, lembar disposisi, surat keluar, dan ekspedisi) serta menata sistem kearsipan aktif maupun inaktif agar cepat temu balik.',
+    fungsiList: [
+      'Penerimaan, pencatatan, pengagendaan, dan penyampaian lembar disposisi surat masuk kepada Kepala Sekolah.',
+      'Pengetikan, penomoran sesuai kode klasifikasi Permendagri, pencetakan, dan pengiriman surat keluar resmi.',
+      'Digitalisasi (pemindaian PDF) naskah dinas penting dan pengelolaan ordner arsip berdasarkan tahun dan klasifikasi.',
+      'Penyusutan dan pemilahan arsip inaktif sesuai Jadwal Retensi Arsip (JRA) pada akhir tahun.'
+    ],
+    rincianUraianPekerjaan: [
+      'Meregistrasi seluruh surat masuk fisik maupun elektronik dalam 1x24 jam dan melampirkan lembar disposisi pimpinan.',
+      'Mendistribusikan surat terdisposisi ke Wakasek atau unit terkait serta memantau tanda terima ekspedisi surat keluar.',
+      'Mengelola penomoran surat dinas (surat tugas, undangan, keterangan, SK, berita acara) agar tertib tanpa nomor ganda.',
+      'Melakukan penataan ordner arsip surat masuk/keluar per triwulan dan pemilahan arsip inaktif di akhir Desember.'
+    ],
+    hasilKerjaDokumen:
+      'Buku Agenda Surat Masuk & Keluar, Lembar Disposisi Terarsip, Ordner Klasifikasi Surat, dan Arsip Digital Terindeks.'
+  },
+  {
+    id: 'tupoksi-05',
+    kodeBidang: 'TU-05',
+    namaBidang: 'Bidang Keuangan, RKAS & BOSP / BPOPP',
+    penanggungJawab: 'Bendahara BOSP / BPOPP & Pelaksana Keuangan',
+    tugasPokok:
+      'Melaksanakan perencanaan anggaran sekolah (RKAS/ARKAS), penatausahaan kas, pembayaran kegiatan sah, pemungutan/penyetoran pajak, dan penyusunan SPJ keuangan secara transparan dan akuntabel.',
+    fungsiList: [
+      'Penyusunan rencana kerja anggaran sekolah (RKAS) dan pergeseran/perubahan anggaran melalui aplikasi ARKAS.',
+      'Penatausahaan Buku Kas Umum (BKU), buku pembantu bank, buku pembantu kas tunai, dan buku pembantu pajak.',
+      'Verifikasi keabsahan bukti transaksi belanja barang/jasa serta pemotongan dan penyetoran pajak negara/daerah.',
+      'Penyusunan laporan pertanggungjawaban (SPJ) bulanan, tahap I & II ke Dinas Pendidikan dan Inspektorat.'
+    ],
+    rincianUraianPekerjaan: [
+      'Menyusun kertas kerja RKAS Tahun Anggaran 2026 bersama Kepala Sekolah, Tim Manajemen, dan Bendahara.',
+      'Memeriksa kelengkapan nota/kuitansi, faktur, berita acara serah terima barang, dan dokumen pendukung sebelum pencairan.',
+      'Melakukan tutup buku kas bulanan di akhir setiap bulan dan menyetor pajak tepat waktu guna menghindari denda.',
+      'Menyiapkan dokumen SPJ BOSP dan BPOPP Tahap I (Juni) serta Tahap II (Desember) untuk rekonsiliasi Dinas Pendidikan.'
+    ],
+    hasilKerjaDokumen:
+      'RKAS/ARKAS 2026 Disahkan, BKU & Buku Pembantu Bulanan, Bukti Setor Pajak (SSP/NTPN), dan SPJ BOSP/BPOPP Lengkap.'
+  },
+  {
+    id: 'tupoksi-06',
+    kodeBidang: 'TU-06',
+    namaBidang: 'Bidang Sarana Prasarana, Inventaris & Aset (BMD)',
+    penanggungJawab: 'Urusan Sarpras & Pengurus Barang',
+    tugasPokok:
+      'Melaksanakan inventarisasi, pelabelan, pemeliharaan, pengamanan administrasi Barang Milik Daerah (BMD), serta pengelolaan peminjaman dan penghapusan sarana prasarana sekolah.',
+    fungsiList: [
+      'Pencatatan dan pemutakhiran Kartu Inventaris Barang (KIB A–E) dan Kartu Inventaris Ruangan (KIR) R-1 s.d. R-22.',
+      'Pemeriksaan kondisi fisik ruang belajar, laboratorium, kantor, dan perangkat TIK untuk perencanaan pemeliharaan.',
+      'Pelaksanaan rekonsiliasi aset BMD semesteran dengan Cabang Dinas Pendidikan dan BPKAD Provinsi Jawa Timur.',
+      'Pendataan barang habis pakai (ATK/kebersihan) serta usulan penghapusan aset yang rusak berat atau usang.'
+    ],
+    rincianUraianPekerjaan: [
+      'Menempelkan dan memperbarui daftar KIR pada seluruh ruang kelas, laboratorium, dan ruang guru/TU.',
+      'Mencatat setiap barang masuk dari pengadaan BOSP/BPOPP ke buku penerimaan barang dan register aset daerah.',
+      'Menyusun jadwal pengecekan berkala instalasi listrik, AC, proyektor, dan fasilitas sanitasi sekolah.',
+      'Melaksanakan stock opname persediaan barang habis pakai dan aset BMD pada akhir Semester I dan akhir Tahun 2026.'
+    ],
+    hasilKerjaDokumen:
+      'Buku Inventaris & KIB A–E, Daftar KIR Terpasang di Ruangan, Kartu Kendali Pemeliharaan, dan Berita Acara Stock Opname BMD.'
+  },
+  {
+    id: 'tupoksi-07',
+    kodeBidang: 'TU-07',
+    namaBidang: 'Bidang Layanan Kurikulum, Perpustakaan, Laboratorium & Asesmen',
+    penanggungJawab: 'Tim Layanan Kurikulum, Ujian, Pustakawan & Laboran',
+    tugasPokok:
+      'Memberikan dukungan teknis dan administratif terhadap kegiatan pembelajaran, pengelolaan perpustakaan dan laboratorium, serta seluruh perangkat administrasi asesmen/ujian sekolah.',
+    fungsiList: [
+      'Penyiapan instrumen administrasi ujian (STS, PSAS, Ujian Sekolah, ANBK): kartu peserta, denah ruang, kartu pengawas, daftar hadir, dan berita acara.',
+      'Pengelolaan layanan sirkulasi buku perpustakaan, pengadaan bahan pustaka, dan administrasi gerakan literasi sekolah.',
+      'Penyiapan alat/bahan praktikum laboratorium IPA/Komputer serta pemeliharaan K3 ruang praktikum.',
+      'Koordinasi pengumpulan nilai akhir semester bersama guru mata pelajaran dan wali kelas.'
+    ],
+    rincianUraianPekerjaan: [
+      'Mencetak dan mendistribusikan kartu peserta ujian berfoto, tempel nomor ruang, jadwal pengawas, serta blangko berita acara H-3 sebelum ujian.',
+      'Mendampingi proktor dan teknisi dalam penyiapan administrasi ruang laboratorium komputer menjelang ANBK dan asesmen berbasis TIK.',
+      'Mengelola katalog koleksi buku paket kurikulum merdeka, kartu peminjaman siswa, dan daftar inventaris laboratorium.',
+      'Membantu penataan arsip soal, daftar nilai, dan rekap ketuntasan nilai untuk kelengkapan Buku Induk.'
+    ],
+    hasilKerjaDokumen:
+      'Paket Dokumen Administrasi Ujian (Kartu, Denah, Daftar Hadir, Berita Acara), Katalog Perpustakaan, dan Log Praktikum Laboratorium.'
+  },
+  {
+    id: 'tupoksi-08',
+    kodeBidang: 'TU-08',
+    namaBidang: 'Bidang Pelayanan Publik (PTSP), Humas, Kebersihan & Keamanan (7K)',
+    penanggungJawab: 'Petugas PTSP TU, Caraka, Kebersihan & Keamanan',
+    tugasPokok:
+      'Menyelenggarakan layanan informasi dan tamu terpadu (ramah, cepat, transparan) serta memastikan lingkungan sekolah senantiasa aman, bersih, tertib, asri, dan kondusif sepanjang tahun.',
+    fungsiList: [
+      'Operasional meja pelayanan terpadu satu pintu (PTSP) bagi tamu dinas, wali murid, siswa, alumni, dan masyarakat umum.',
+      'Pengelolaan dokumentasi protokol acara sekolah, papan informasi, serta layanan kehumasan bersama Wakasek Humas.',
+      'Pengamanan lingkungan sekolah 24 jam sesuai jadwal sif jaga, kontrol keluar-masuk tamu/kendaraan, dan keamanan aset.',
+      'Pemeliharaan kebersihan ruang pimpinan, ruang TU, kelas, toilet, halaman, dan pengelolaan taman/kebersihan harian (7K).'
+    ],
+    rincianUraianPekerjaan: [
+      'Menerima, mencatat buku tamu, dan mengarahkan pengunjung sekolah sesuai keperluan dengan standar layanan ramah.',
+      'Menjaga kesiapan dan kebersihan ruang kerja TU, ruang kepala sekolah, aula rapat, serta sanitasi sebelum jam belajar dimulai.',
+      'Melaksanakan patroli keamanan gerbang dan lingkungan sekolah, penguncian ruangan di sore hari, serta pencatatan buku mutasi jaga.',
+      'Membantu distribusi undangan/dokumen kedinasan serta penyiapan logistik rapat internal dan acara resmi sekolah.'
+    ],
+    hasilKerjaDokumen:
+      'Buku Tamu & Log Pelayanan Publik, Jadwal Piket Keamanan & Kebersihan, Buku Mutasi Jaga Satpam, dan Daftar Ceklis 7K Harian.'
+  }
+];
+
+export const buildTupoksiBidangSyncedWithStaf = (
+  stafList: ProgramKerjaTuStafItem[]
+): ProgramKerjaTuTupoksiBidangItem[] => {
+  const findStaffLabel = (matcher: (s: ProgramKerjaTuStafItem) => boolean, fallback: string) => {
+    const found = stafList.find(matcher);
+    return found ? formatNamaGelarTu(found.nama, found.gelar) : fallback;
+  };
+  return DEFAULT_TUPOKSI_BIDANG_LIST.map(item => {
+    if (item.kodeBidang === 'TU-01' || item.kodeBidang === 'TU-02') {
+      return {
+        ...item,
+        penanggungJawab: findStaffLabel(
+          s => s.nama.includes('DWI WAHYU BUDIONO'),
+          item.penanggungJawab
+        )
+      };
+    }
+    if (item.kodeBidang === 'TU-05') {
+      return {
+        ...item,
+        penanggungJawab: findStaffLabel(
+          s =>
+            s.jabatanTu.toLowerCase().includes('keuangan') ||
+            s.urusanUtama.toLowerCase().includes('keuangan'),
+          item.penanggungJawab
+        )
+      };
+    }
+    return { ...item };
+  });
 };
 
 const DEFAULT_KOORDINASI_LIST: ProgramKerjaTuKoordinasiItem[] = [
@@ -812,14 +1473,16 @@ export const createInitialProgramKerjaTuBundle = (
       'Terwujudnya layanan administrasi satu pintu bagi guru, karyawan, siswa, alumni, wali murid, dan tamu kedinasan.'
     ],
     ruangLingkup: [
-      'Rancangan Program Kerja Delapan (8) Bidang Urusan Tata Usaha Tahun 2026.',
       'Struktur Pembagian Tugas Staf Tata Usaha & Mekanisme Koordinasi Lintas Unsur.',
+      'Laporan Tugas Pokok dan Fungsi (Tupoksi) Pekerjaan Masing-Masing Bidang Tata Usaha.',
       'Berita Acara / Notulen & Daftar Hadir Rapat Awal Permulaan Tahun Kerja TU 2026.',
+      'Rancangan Matriks Program Kerja Delapan (8) Bidang Urusan Tata Usaha Tahun 2026.',
       'Agenda Kerja Tahunan Tata Usaha Tahun 2026 (Matriks 12 Bulan Januari–Desember).',
       'Mekanisme Monitoring, Evaluasi, Pelaporan, dan Lembar Pengesahan Resmi.'
     ],
     stafTuList,
     koordinasiList: DEFAULT_KOORDINASI_LIST,
+    tupoksiBidangList: buildTupoksiBidangSyncedWithStaf(stafTuList),
     rapatAwal: {
       nomorUndangan: '005/008/101.6.1.9/2026',
       tanggalRapat: '2026-01-05',

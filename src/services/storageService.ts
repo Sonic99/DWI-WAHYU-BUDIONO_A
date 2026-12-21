@@ -37,7 +37,8 @@ import {
   SkpDocumentRecord,
   CutiPegawaiRecord,
   SkKeputusanRecord,
-  ProgramKerjaTuBundle
+  ProgramKerjaTuBundle,
+  KontrakKerjaRecord
 } from '../types';
 import { createInitialSkpRecords } from '../utils/skpPresets';
 import {
@@ -45,6 +46,7 @@ import {
   createSkRecordFromPreset
 } from '../utils/cutiSkPresets';
 import { createInitialProgramKerjaTuBundle } from '../utils/programKerjaTuPresets';
+import { createInitialKontrakKerjaRecords } from '../utils/kontrakKerjaPresets';
 import {
   INITIAL_KURIKULUM_REPO_SEEDS,
   INITIAL_BUKU_INDUK_CONFIG,
@@ -171,7 +173,8 @@ const STORAGE_KEYS = {
   SKP_RECORDS: 'sip_tu_skp_records_v1',
   CUTI_RECORDS: 'sip_tu_cuti_records_v1',
   SK_RECORDS: 'sip_tu_sk_records_v1',
-  PROGRAM_KERJA_TU: 'sip_tu_program_kerja_tu_v1'
+  PROGRAM_KERJA_TU: 'sip_tu_program_kerja_tu_v1',
+  KONTRAK_KERJA_RECORDS: 'sip_tu_kontrak_kerja_records_v1'
 };
 
 export type PurgableDatabaseModule =
@@ -184,6 +187,7 @@ export type PurgableDatabaseModule =
   | 'skp'
   | 'cuti_sk'
   | 'program_kerja_tu'
+  | 'kontrak_kerja'
   | 'panitia'
   | 'audit'
   | 'backup';
@@ -2177,6 +2181,7 @@ export const generateDatabaseSnapshot = (): DatabaseSnapshot => {
     presensiMonthlyRepo: getStoredPresensiMonthlyRepo(),
     skpRecords: getStoredSkpRecords(),
     programKerjaTu: getStoredProgramKerjaTu() || undefined,
+    kontrakKerjaRecords: getStoredKontrakKerjaRecords(),
     users: getStoredUsers().map(u => ({ ...u, pin: '******' })), // Mask security PIN on export
     auditLogs: getStoredAuditLogs(),
     backupHistory: getStoredBackupHistory()
@@ -5475,6 +5480,10 @@ export const clearDatabaseModules = (
     clearedCounts.program_kerja_tu = getStoredProgramKerjaTu() ? 1 : 0;
     saveStoredProgramKerjaTu(null);
   }
+  if (modules.includes('kontrak_kerja')) {
+    clearedCounts.kontrak_kerja = getStoredKontrakKerjaRecords().length;
+    saveStoredKontrakKerjaRecords([]);
+  }
   if (modules.includes('panitia')) {
     clearedCounts.panitia = getStoredPanitiaPengawas().length;
     saveStoredPanitiaPengawas([]);
@@ -6512,6 +6521,34 @@ export const saveStoredProgramKerjaTu = (bundle: ProgramKerjaTuBundle | null): v
   emitRepositoryMutation('program_kerja_tu');
 };
 
+export const getStoredKontrakKerjaRecords = (): KontrakKerjaRecord[] => {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.KONTRAK_KERJA_RECORDS);
+    if (!raw) {
+      if (isModuleDummyPurged('kontrak_kerja')) return [];
+      const seeded = createInitialKontrakKerjaRecords(getStoredSchoolProfile());
+      localStorage.setItem(STORAGE_KEYS.KONTRAK_KERJA_RECORDS, JSON.stringify(seeded));
+      return seeded;
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as KontrakKerjaRecord[]) : [];
+  } catch {
+    return [];
+  }
+};
+
+export const saveStoredKontrakKerjaRecords = (records: KontrakKerjaRecord[]): void => {
+  try {
+    if (records.length > 0) {
+      unmarkModuleDummyPurged(['kontrak_kerja']);
+    }
+    localStorage.setItem(STORAGE_KEYS.KONTRAK_KERJA_RECORDS, JSON.stringify(records));
+  } catch {
+    // ignore quota fallback
+  }
+  emitRepositoryMutation('kontrak_kerja_records');
+};
+
 export interface RepositoryModuleExportItem {
   moduleKey: string;
   recordCount: number;
@@ -6543,6 +6580,7 @@ export const exportAllRepositoryModulesBundle = (overrides?: {
   const cutiList = getStoredCutiRecords();
   const skList = getStoredSkRecords();
   const programKerjaTu = getStoredProgramKerjaTu();
+  const kontrakKerjaList = getStoredKontrakKerjaRecords();
   const panitia = getStoredPanitiaPengawas();
   const auditLogs = getStoredAuditLogs();
   const backupHistory = getStoredBackupHistory();
@@ -6680,6 +6718,11 @@ export const exportAllRepositoryModulesBundle = (overrides?: {
       moduleKey: 'program_kerja_tu',
       recordCount: programKerjaTu ? 1 : 0,
       payload: { bundle: programKerjaTu }
+    },
+    {
+      moduleKey: 'kontrak_kerja_records',
+      recordCount: kontrakKerjaList.length,
+      payload: { items: kontrakKerjaList }
     },
     {
       moduleKey: 'audit_logs',
@@ -6890,6 +6933,15 @@ export const applyAllRepositoryModulesBundle = (
         localStorage.setItem(STORAGE_KEYS.PROGRAM_KERJA_TU, JSON.stringify(bundle));
       }
     }
+    if (modulesByKey.kontrak_kerja_records && Array.isArray(modulesByKey.kontrak_kerja_records.items)) {
+      const items = modulesByKey.kontrak_kerja_records.items as KontrakKerjaRecord[];
+      if (items.length === 0) {
+        markModulesDummyPurged(['kontrak_kerja']);
+      } else {
+        unmarkModuleDummyPurged(['kontrak_kerja']);
+      }
+      localStorage.setItem(STORAGE_KEYS.KONTRAK_KERJA_RECORDS, JSON.stringify(items));
+    }
     if (modulesByKey.audit_logs && Array.isArray(modulesByKey.audit_logs.items)) {
       if (modulesByKey.audit_logs.items.length === 0) markModulesDummyPurged(['audit']);
       localStorage.setItem(
@@ -6928,6 +6980,7 @@ export const clearEntireDatabaseToZero = (): { clearedCount: number } => {
       'skp',
       'cuti_sk',
       'program_kerja_tu',
+      'kontrak_kerja',
       'panitia',
       'backup',
       'audit'

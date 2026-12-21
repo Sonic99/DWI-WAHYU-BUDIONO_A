@@ -10,6 +10,9 @@ import {
   ProgramKerjaTuRapatAgendaItem,
   ProgramKerjaTuRapatPeserta,
   ProgramKerjaTuStafItem,
+  ProgramKerjaTuStafTupoksiDetailItem,
+  ProgramKerjaTuStafTupoksiFrekuensi,
+  ProgramKerjaTuTupoksiBidangItem,
   SchoolProfile,
   SuratKeluar,
   Tendik,
@@ -24,14 +27,23 @@ import {
   BULAN_INDONESIA_2026,
   buildDefaultRapatPesertaFromStaf,
   buildDefaultStafTuFromTendik,
+  buildDefaultStafTupoksiDetails,
+  buildTupoksiBidangSyncedWithStaf,
+  computeParafSeed,
   createInitialProgramKerjaTuBundle,
+  DEFAULT_TUPOKSI_BIDANG_LIST,
   formatNamaGelarTu,
+  FREKUENSI_TUPOKSI_OPTIONS,
+  resolveStafTupoksiDetails,
+  STAF_TUPOKSI_TEMPLATE_BANK,
   URUSAN_TU_LABELS
 } from '../utils/programKerjaTuPresets';
 import {
   ProgramKerjaTuOfficialPrint,
   ProgramKerjaTuPrintSectionMode
 } from './ProgramKerjaTuOfficialPrint';
+import { RandomParafSignatureSvg } from './RandomParafSignatureSvg';
+import { resolveDirectImageUrl } from './ExamCardBarcode';
 import { PrintTypographyBar } from './PrintTypographyBar';
 import {
   getPrintTypographyStyleVars,
@@ -41,6 +53,10 @@ import {
   saveStoredPrintTypography
 } from '../utils/printTypography';
 import {
+  ArrowDown,
+  ArrowUp,
+  BookOpen,
+  Briefcase,
   CalendarDays,
   CheckCircle2,
   ClipboardList,
@@ -48,6 +64,7 @@ import {
   FileSpreadsheet,
   FileText,
   Layers,
+  ListPlus,
   Network,
   Plus,
   Printer,
@@ -55,7 +72,9 @@ import {
   Save,
   Search,
   Send,
+  Shuffle,
   Trash2,
+  UserCheck,
   Users
 } from 'lucide-react';
 
@@ -67,11 +86,16 @@ interface ProgramKerjaTuViewProps {
   fallbackTtdKsUrl?: string;
   fallbackStempelUrl?: string;
   onSaveToSuratKeluar: (surat: SuratKeluar, isNew: boolean) => void;
+  requestedSubMenu?: {
+    target: 'struktur_tu' | 'tupoksi_bidang' | 'tupoksi_staf';
+    nonce: number;
+  } | null;
 }
 
 type WorkspaceTab =
   | 'rancangan_umum'
   | 'koordinasi_staf'
+  | 'tupoksi_bidang'
   | 'rapat_awal'
   | 'matriks_bidang'
   | 'agenda_tahunan'
@@ -94,17 +118,58 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
   tendikList,
   fallbackTtdKsUrl,
   fallbackStempelUrl,
-  onSaveToSuratKeluar
+  onSaveToSuratKeluar,
+  requestedSubMenu
 }) => {
   const [bundle, setBundle] = useState<ProgramKerjaTuBundle | null>(() =>
     getStoredProgramKerjaTu()
   );
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('rancangan_umum');
+  const [koordinasiSubTab, setKoordinasiSubTab] = useState<'bagan_organisasi' | 'tabel_koordinasi'>(
+    'bagan_organisasi'
+  );
+  const [orgSelectedNodeKey, setOrgSelectedNodeKey] = useState<string>('koordinator_tu');
+  const [orgFilterBidang, setOrgFilterBidang] = useState<string>('all');
+  const [orgSearchQuery, setOrgSearchQuery] = useState<string>('');
+  const [orgShowPhoto, setOrgShowPhoto] = useState<boolean>(true);
+  const [orgShowNipKode, setOrgShowNipKode] = useState<boolean>(true);
+
+  const [tupoksiSubTab, setTupoksiSubTab] = useState<'bidang' | 'staf_spesifik'>('bidang');
+  const [selectedStafId, setSelectedStafId] = useState<string>('');
+  const [searchStafQuery, setSearchStafQuery] = useState<string>('');
+  const [filterStafFrekuensi, setFilterStafFrekuensi] = useState<
+    'all' | ProgramKerjaTuStafTupoksiFrekuensi
+  >('all');
+  const [showNewTupoksiForm, setShowNewTupoksiForm] = useState<boolean>(false);
+  const [showTemplateBank, setShowTemplateBank] = useState<boolean>(false);
+  const [searchTemplateQuery, setSearchTemplateQuery] = useState<string>('');
+  const [draftNewTupoksi, setDraftNewTupoksi] = useState<{
+    namaTugas: string;
+    frekuensi: ProgramKerjaTuStafTupoksiFrekuensi;
+    bidangTerkait: string;
+    targetWaktu: string;
+    uraianPelaksanaan: string;
+    indikatorKinerja: string;
+    outputDokumen: string;
+  }>({
+    namaTugas: '',
+    frekuensi: 'Harian',
+    bidangTerkait: URUSAN_TU_LABELS[0],
+    targetWaktu: 'Setiap hari kerja sesuai jam layanan',
+    uraianPelaksanaan: '',
+    indikatorKinerja: 'Terlaksana tepat waktu sesuai SOP Tata Usaha SMAN 9 Surabaya',
+    outputDokumen: ''
+  });
+
   const [paperSize, setPaperSize] = useState<PaperSizeOption>('A4');
   const [sectionMode, setSectionMode] = useState<ProgramKerjaTuPrintSectionMode>('lengkap');
   const [previewZoomPct, setPreviewZoomPct] = useState<number>(85);
   const [typography, setTypography] = useState<PrintTypographySettings>(() =>
-    getStoredPrintTypography('program_kerja_tu')
+    getStoredPrintTypography('program_kerja_tu', {
+      fontFamily: 'times',
+      lineSpacing: 'nyaman',
+      fontScalePct: 95
+    })
   );
 
   // Filters for Agenda Tahunan 2026
@@ -122,6 +187,26 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
       setToast(prev => (prev?.text === text ? null : prev));
     }, 3400);
   };
+
+  // Sync sub-menu navigation request from Sidebar
+  useEffect(() => {
+    if (!requestedSubMenu) return;
+    if (requestedSubMenu.target === 'struktur_tu') {
+      setActiveTab('koordinasi_staf');
+      setKoordinasiSubTab('bagan_organisasi');
+      return;
+    }
+    setActiveTab('tupoksi_bidang');
+    setTupoksiSubTab(requestedSubMenu.target === 'tupoksi_staf' ? 'staf_spesifik' : 'bidang');
+  }, [requestedSubMenu]);
+
+  // Keep selectedStafId valid when stafTuList loads or changes
+  useEffect(() => {
+    if (!bundle || bundle.stafTuList.length === 0) return;
+    if (!selectedStafId || !bundle.stafTuList.some(s => s.id === selectedStafId)) {
+      setSelectedStafId(bundle.stafTuList[0].id);
+    }
+  }, [bundle, selectedStafId]);
 
   // Auto-persist when bundle changes
   useEffect(() => {
@@ -258,8 +343,78 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
     const wsBidang = XLSX.utils.json_to_sheet(bidangRows);
     XLSX.utils.book_append_sheet(wb, wsBidang, 'Rancangan_8_Urusan');
 
-    XLSX.writeFile(wb, `Program_Kerja_TU_${bundle.tahun}_${bundle.koordinatorNama.replace(/\s+/g, '_')}.xlsx`);
-    showToast('success', 'Matriks Rancangan & Agenda TU 2026 berhasil diekspor ke Excel.');
+    const tupoksiSource =
+      bundle.tupoksiBidangList && bundle.tupoksiBidangList.length > 0
+        ? bundle.tupoksiBidangList
+        : DEFAULT_TUPOKSI_BIDANG_LIST;
+    const tupoksiRows = tupoksiSource.map(tp => ({
+      Kode: tp.kodeBidang,
+      'Nama Bidang': tp.namaBidang,
+      'Penanggung Jawab': tp.penanggungJawab,
+      'Tugas Pokok': tp.tugasPokok,
+      'Fungsi Bidang': tp.fungsiList.join(' | '),
+      'Rincian Uraian Pekerjaan': tp.rincianUraianPekerjaan.join(' | '),
+      'Hasil Kerja / Dokumen': tp.hasilKerjaDokumen
+    }));
+    const wsTupoksi = XLSX.utils.json_to_sheet(tupoksiRows);
+    XLSX.utils.book_append_sheet(wb, wsTupoksi, 'Tupoksi_Per_Bidang');
+
+    const stafTupoksiRows: Record<string, string | number>[] = [];
+    let seqStafTupoksi = 0;
+    bundle.stafTuList.forEach((staf, sIdx) => {
+      const resolved = resolveStafTupoksiDetails(staf, sIdx);
+      resolved.tupoksiSpesifikList.forEach(item => {
+        seqStafTupoksi += 1;
+        stafTupoksiRows.push({
+          No: seqStafTupoksi,
+          'Kode Jabatan': resolved.kodeJabatan,
+          'Nama Staf TU': formatNamaGelarTu(staf.nama, staf.gelar),
+          NIP: staf.nip || '-',
+          'Jabatan TU': staf.jabatanTu,
+          'Atasan Langsung': resolved.atasanLangsung,
+          'Bidang Terkait': item.bidangTerkait,
+          Frekuensi: item.frekuensi,
+          'Uraian Tugas Spesifik': item.namaTugas,
+          'Langkah Pelaksanaan': item.uraianPelaksanaan,
+          'Indikator Kinerja': item.indikatorKinerja,
+          'Target Waktu': item.targetWaktu || '-',
+          'Output Dokumen': item.outputDokumen
+        });
+      });
+    });
+    const wsStafTupoksi = XLSX.utils.json_to_sheet(stafTupoksiRows);
+    XLSX.utils.book_append_sheet(wb, wsStafTupoksi, 'Tupoksi_Spesifik_Staf_TU');
+
+    const strukturRows = bundle.stafTuList.map((staf, sIdx) => {
+      const resolved = resolveStafTupoksiDetails(staf, sIdx);
+      const isKoord =
+        staf.nama.toUpperCase().includes('DWI WAHYU BUDIONO') ||
+        staf.jabatanTu.toLowerCase().includes('koordinator');
+      return {
+        Tingkat: isKoord ? 'Tingkat II · Pimpinan TU' : 'Tingkat III · Pelaksana Urusan TU',
+        'Kode Jabatan': resolved.kodeJabatan,
+        'Nama Lengkap': formatNamaGelarTu(staf.nama, staf.gelar),
+        NIP: staf.nip || '-',
+        'Jabatan TU': staf.jabatanTu,
+        'Atasan Langsung': resolved.atasanLangsung,
+        'Bidang Urusan': staf.urusanUtama,
+        'Fungsi Spesifik': resolved.fungsiSpesifik.join(' | '),
+        'Rincian Tupoksi Masing-Masing': resolved.tupoksiSpesifikList
+          .map((t, i) => `${i + 1}. [${t.frekuensi}] ${t.namaTugas} -> ${t.outputDokumen}`)
+          .join(' | ')
+      };
+    });
+    const wsStruktur = XLSX.utils.json_to_sheet(strukturRows);
+    XLSX.utils.book_append_sheet(wb, wsStruktur, 'Struktur_Organisasi_TU');
+
+    XLSX.writeFile(
+      wb,
+      `Program_Kerja_TU_${bundle.tahun}_${bundle.koordinatorNama.replace(/\s+/g, '_')}.xlsx`
+    );
+    showToast(
+      'success',
+      'Struktur Organisasi TU, Rancangan, Tupoksi & Agenda 2026 berhasil diekspor ke Excel.'
+    );
   };
 
   const handlePrint = (overrideSection?: ProgramKerjaTuPrintSectionMode) => {
@@ -342,23 +497,90 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
     <div className="space-y-4 print:space-y-0">
       <style>{`
         ${getScopedPrintTypographyCss('.proker-tu-sheet-scope')}
+        .proker-tu-paper {
+          box-sizing: border-box;
+        }
+        .proker-tu-sheet-scope .proker-root {
+          font-family: var(--pt-font, 'Times New Roman', Times, serif);
+          line-height: var(--pt-lh, 1.44);
+          font-size: calc(9.5pt * var(--pt-scale, 1));
+        }
+        .proker-tu-sheet-scope .proker-root .pt-prose li,
+        .proker-tu-sheet-scope .proker-root .pt-prose p,
+        .proker-tu-sheet-scope .proker-root .pt-prose div.pt-para {
+          line-height: var(--pt-lh, 1.44);
+        }
+        .proker-tu-sheet-scope .proker-root ol li + li,
+        .proker-tu-sheet-scope .proker-root ul li + li {
+          margin-top: calc(var(--pt-para-gap, 10px) * 0.24);
+        }
+        .proker-tu-sheet-scope table.pt-table-compact > thead > tr > th,
+        .proker-tu-sheet-scope table.pt-table-compact > tbody > tr > td {
+          padding-left: calc(var(--pt-cell-px, 7px) * 0.85);
+          padding-right: calc(var(--pt-cell-px, 7px) * 0.85);
+        }
+        .proker-tu-sheet-scope table {
+          width: 100%;
+          border-collapse: collapse;
+        }
+        .proker-tu-sheet-scope th,
+        .proker-tu-sheet-scope td {
+          overflow-wrap: break-word;
+          word-wrap: break-word;
+        }
+        .proker-tu-sheet-scope thead {
+          display: table-header-group;
+        }
+        .proker-tu-sheet-scope tfoot {
+          display: table-footer-group;
+        }
+        .proker-tu-sheet-scope tr,
+        .proker-tu-sheet-scope .proker-avoid-break {
+          break-inside: avoid;
+          page-break-inside: avoid;
+        }
+        .proker-tu-sheet-scope h1,
+        .proker-tu-sheet-scope h2,
+        .proker-tu-sheet-scope h3,
+        .proker-tu-sheet-scope h4,
+        .proker-tu-sheet-scope .proker-keep-next {
+          break-after: avoid;
+          page-break-after: avoid;
+        }
+        @media screen {
+          .proker-tu-sheet-scope .proker-root > .print-page-break:not(:last-child) {
+            padding-bottom: 9mm;
+            margin-bottom: 9mm;
+            border-bottom: 1.5px dashed #cbd5e1;
+          }
+        }
         @media print {
           @page {
             size: ${printCssSize};
-            margin: 12mm 14mm 14mm 14mm;
+            margin: 13mm 14mm 14mm 17mm;
+          }
+          html,
+          body {
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
           }
           .proker-tu-preview-zoom {
             zoom: 1 !important;
             padding: 0 !important;
             margin: 0 !important;
+            width: 100% !important;
           }
           .proker-tu-paper {
             width: 100% !important;
-            min-height: ${pageHeightMm - 26}mm !important;
+            min-height: ${pageHeightMm - 27}mm !important;
             padding: 0 !important;
             margin: 0 !important;
             border: none !important;
             box-shadow: none !important;
+          }
+          .proker-tu-sheet-scope .proker-root > .print-page-break:last-child {
+            break-after: auto !important;
+            page-break-after: auto !important;
           }
         }
       `}</style>
@@ -427,10 +649,13 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
               className="px-2.5 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg bg-white text-slate-700"
               aria-label="Pilih Bagian Laporan Cetak"
             >
-              <option value="lengkap">Cetak: Laporan Lengkap (Bab I–VI)</option>
+              <option value="lengkap">Cetak: Laporan Lengkap (Bab I–VII)</option>
               <option value="sampul_pengesahan">Cetak: Sampul &amp; Pengesahan</option>
               <option value="rancangan_koordinasi">Cetak: Rancangan &amp; Koordinasi</option>
-              <option value="rapat_awal">Cetak: Notulen Rapat Awal</option>
+              <option value="struktur_tu">Cetak: Struktur Organisasi TU &amp; Tupoksi</option>
+              <option value="tupoksi_bidang">Cetak: Laporan Tupoksi Bidang &amp; Staf</option>
+              <option value="tupoksi_staf">Cetak: Rincian Tupoksi Spesifik Staf TU</option>
+              <option value="rapat_awal">Cetak: Notulen &amp; Daftar Hadir Rapat</option>
               <option value="agenda_tahunan">Cetak: Agenda Tahunan &amp; Penutup</option>
             </select>
 
@@ -476,11 +701,12 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
         <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
           {[
             { id: 'rancangan_umum', label: '1. Rancangan & Pendahuluan', icon: FileText },
-            { id: 'koordinasi_staf', label: '2. Koordinasi & Staf TU', icon: Network },
-            { id: 'rapat_awal', label: '3. Rapat Awal Permulaan', icon: Users },
-            { id: 'matriks_bidang', label: '4. Matriks 8 Urusan', icon: Layers },
-            { id: 'agenda_tahunan', label: '5. Agenda 1 Tahun (2026)', icon: CalendarDays },
-            { id: 'pratinjau_cetak', label: '6. Pratinjau & Cetak Laporan', icon: Eye }
+            { id: 'koordinasi_staf', label: '2. Struktur Organisasi TU & Koordinasi', icon: Network },
+            { id: 'tupoksi_bidang', label: '3. Tupoksi Bidang & Staf', icon: Briefcase },
+            { id: 'rapat_awal', label: '4. Rapat Awal Permulaan', icon: Users },
+            { id: 'matriks_bidang', label: '5. Matriks 8 Urusan', icon: Layers },
+            { id: 'agenda_tahunan', label: '6. Agenda 1 Tahun (2026)', icon: CalendarDays },
+            { id: 'pratinjau_cetak', label: '7. Pratinjau & Cetak Laporan', icon: Eye }
           ].map(tab => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -846,10 +1072,791 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
         </div>
       )}
 
-      {/* TAB 2: KOORDINASI & PEMBAGIAN TUGAS STAF TU */}
-      {activeTab === 'koordinasi_staf' && (
-        <div className="no-print print:hidden space-y-4">
-          {/* Staf TU */}
+      {/* TAB 2: STRUKTUR ORGANISASI TATA USAHA & KOORDINASI */}
+      {activeTab === 'koordinasi_staf' && (() => {
+        const resolvePegawaiPhotoUrl = (
+          namaRaw: string,
+          sourceId?: string,
+          preferGuru?: boolean
+        ): string => {
+          const upper = (namaRaw || '').trim().replace(/\s+/g, ' ').toUpperCase();
+          if (preferGuru) {
+            const matchedGuru = guruList.find(
+              g =>
+                g.nama.trim().replace(/\s+/g, ' ').toUpperCase() === upper ||
+                upper.includes(g.nama.trim().replace(/\s+/g, ' ').toUpperCase())
+            );
+            if (matchedGuru?.fotoUrl) return resolveDirectImageUrl(matchedGuru.fotoUrl);
+          }
+          const matchedTendik =
+            tendikList.find(t => sourceId && t.id === sourceId) ||
+            tendikList.find(t => {
+              const tn = t.nama.trim().replace(/\s+/g, ' ').toUpperCase();
+              return tn === upper || upper.includes(tn) || tn.includes(upper);
+            });
+          if (matchedTendik?.fotoUrl) return resolveDirectImageUrl(matchedTendik.fotoUrl);
+          const matchedGuru = guruList.find(
+            g => g.nama.trim().replace(/\s+/g, ' ').toUpperCase() === upper
+          );
+          return matchedGuru?.fotoUrl ? resolveDirectImageUrl(matchedGuru.fotoUrl) : '';
+        };
+
+        const getPersonInitials = (raw: string): string => {
+          const parts = (raw || '').trim().split(/\s+/).filter(Boolean);
+          if (parts.length === 0) return 'TU';
+          if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+          return (parts[0][0] + parts[1][0]).toUpperCase();
+        };
+
+        const koordIdx = bundle.stafTuList.findIndex(
+          s =>
+            s.nama.toUpperCase().includes('DWI WAHYU BUDIONO') ||
+            s.jabatanTu.toLowerCase().includes('koordinator')
+        );
+        const koordStaf = koordIdx >= 0 ? bundle.stafTuList[koordIdx] : null;
+        const koordDetail = koordStaf
+          ? resolveStafTupoksiDetails(koordStaf, Math.max(0, koordIdx))
+          : null;
+
+        const pelaksanaAll = bundle.stafTuList
+          .map((staf, idx) => ({
+            staf,
+            idx,
+            detail: resolveStafTupoksiDetails(staf, idx)
+          }))
+          .filter(({ idx }) => idx !== koordIdx);
+
+        const qOrg = orgSearchQuery.trim().toLowerCase();
+        const pelaksanaFiltered = pelaksanaAll.filter(({ staf, detail }) => {
+          const matchBidang =
+            orgFilterBidang === 'all' ||
+            staf.urusanUtama.toLowerCase().includes(orgFilterBidang.toLowerCase()) ||
+            detail.tupoksiSpesifikList.some(
+              t => t.bidangTerkait.toLowerCase() === orgFilterBidang.toLowerCase()
+            );
+          if (!matchBidang) return false;
+          if (!qOrg) return true;
+          return (
+            staf.nama.toLowerCase().includes(qOrg) ||
+            staf.jabatanTu.toLowerCase().includes(qOrg) ||
+            staf.urusanUtama.toLowerCase().includes(qOrg) ||
+            detail.kodeJabatan.toLowerCase().includes(qOrg) ||
+            detail.tupoksiSpesifikList.some(
+              t =>
+                t.namaTugas.toLowerCase().includes(qOrg) ||
+                t.outputDokumen.toLowerCase().includes(qOrg)
+            )
+          );
+        });
+
+        const selectedIsKepsek = orgSelectedNodeKey === 'kepala_sekolah';
+        const selectedStafEntry =
+          orgSelectedNodeKey === 'koordinator_tu' && koordStaf
+            ? {
+                staf: koordStaf,
+                idx: Math.max(0, koordIdx),
+                detail: resolveStafTupoksiDetails(koordStaf, Math.max(0, koordIdx))
+              }
+            : bundle.stafTuList
+                .map((staf, idx) => ({
+                  staf,
+                  idx,
+                  detail: resolveStafTupoksiDetails(staf, idx)
+                }))
+                .find(item => item.staf.id === orgSelectedNodeKey) ||
+              (koordStaf
+                ? {
+                    staf: koordStaf,
+                    idx: Math.max(0, koordIdx),
+                    detail: resolveStafTupoksiDetails(koordStaf, Math.max(0, koordIdx))
+                  }
+                : pelaksanaAll[0] || null);
+
+        const totalTupoksiItems = bundle.stafTuList.reduce(
+          (sum, s, i) => sum + resolveStafTupoksiDetails(s, i).tupoksiSpesifikList.length,
+          0
+        );
+
+        return (
+          <div className="no-print print:hidden space-y-4">
+            {/* Sub-Menu Switcher Tab 2 */}
+            <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">
+                  Struktur Organisasi Tata Usaha &amp; Koordinasi {profile.namaSekolah}
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                  1 Kepala Sekolah · 1 Koordinator TU · {pelaksanaAll.length} Staf Pelaksana ·{' '}
+                  {totalTupoksiItems} Rincian Tugas Pokok &amp; Fungsi
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                  <button
+                    type="button"
+                    onClick={() => setKoordinasiSubTab('bagan_organisasi')}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                      koordinasiSubTab === 'bagan_organisasi'
+                        ? 'bg-white text-slate-900 shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Network className="w-3.5 h-3.5" />
+                    2A. Bagan Struktur Organisasi TU &amp; Tupoksi
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setKoordinasiSubTab('tabel_koordinasi')}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                      koordinasiSubTab === 'tabel_koordinasi'
+                        ? 'bg-white text-slate-900 shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    2B. Edit Susunan Staf &amp; Matriks Koordinasi
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handlePrint('struktur_tu')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Cetak Struktur &amp; Tupoksi (A4)
+                </button>
+              </div>
+            </div>
+
+            {koordinasiSubTab === 'bagan_organisasi' && (
+              <div className="space-y-4">
+                {/* Filter & Display Bar */}
+                <div className="bg-white border border-slate-200 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={orgSearchQuery}
+                        onChange={e => setOrgSearchQuery(e.target.value)}
+                        placeholder="Cari nama staf, jabatan, atau uraian tugas..."
+                        className="pl-8 pr-3 py-1.5 border border-slate-200 rounded-lg text-xs w-64"
+                      />
+                    </div>
+                    <select
+                      value={orgFilterBidang}
+                      onChange={e => setOrgFilterBidang(e.target.value)}
+                      className="px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs font-medium bg-white"
+                      aria-label="Filter Bidang Urusan TU"
+                    >
+                      <option value="all">Semua Bidang Urusan TU</option>
+                      {URUSAN_TU_LABELS.map(lbl => (
+                        <option key={lbl} value={lbl}>
+                          {lbl}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-4 text-xs text-slate-700">
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={orgShowPhoto}
+                        onChange={e => setOrgShowPhoto(e.target.checked)}
+                        className="rounded border-slate-300"
+                      />
+                      <span>Foto Master GTK</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={orgShowNipKode}
+                        onChange={e => setOrgShowNipKode(e.target.checked)}
+                        className="rounded border-slate-300"
+                      />
+                      <span>Tampilkan NIP &amp; Kode Jabatan</span>
+                    </label>
+                  </div>
+                </div>
+
+                {/* Main Split: Bagan Organisasi TU (Left 7 cols) + Rincian Tupoksi Inspector (Right 5 cols) */}
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+                  {/* LEFT: Interactive Visual Bagan Struktur Organisasi Tata Usaha */}
+                  <div className="xl:col-span-7 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900">
+                          Bagan Struktur Organisasi Urusan Tata Usaha
+                        </h3>
+                        <p className="text-xs text-slate-500">
+                          Klik kotak personel pada bagan untuk menampilkan rincian tugas pokok dan
+                          fungsinya.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setKoordinasiSubTab('tabel_koordinasi')}
+                        className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+                      >
+                        Ubah Susunan Personel
+                      </button>
+                    </div>
+
+                    {/* Tier 1: Kepala Sekolah + Lateral Coordination */}
+                    <div className="space-y-0">
+                      <div className="grid grid-cols-1 sm:grid-cols-12 items-center gap-2">
+                        <div className="sm:col-span-3 border border-dashed border-slate-300 rounded-lg p-2.5 bg-slate-50 text-center">
+                          <div className="text-[11px] font-semibold text-slate-500">
+                            Mitra &amp; Pembina
+                          </div>
+                          <div className="text-xs font-bold text-slate-800 mt-0.5">
+                            Komite Sekolah &amp; Cabdin
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">
+                            Pengawasan &amp; Pembinaan
+                          </div>
+                        </div>
+                        <div className="hidden sm:flex sm:col-span-1 items-center">
+                          <div className="w-full border-t-2 border-dashed border-slate-300" />
+                        </div>
+
+                        {(() => {
+                          const ksFoto = resolvePegawaiPhotoUrl(
+                            bundle.kepalaSekolahNama,
+                            undefined,
+                            true
+                          );
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => setOrgSelectedNodeKey('kepala_sekolah')}
+                              className={`sm:col-span-4 text-left border rounded-xl p-3 transition-colors cursor-pointer ${
+                                selectedIsKepsek
+                                  ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-600'
+                                  : 'border-slate-300 bg-slate-900 text-white hover:bg-slate-800'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5">
+                                {orgShowPhoto && (
+                                  <div
+                                    className={`w-10 h-10 rounded-lg overflow-hidden shrink-0 flex items-center justify-center text-xs font-bold ${
+                                      selectedIsKepsek
+                                        ? 'bg-slate-200 text-slate-700'
+                                        : 'bg-slate-700 text-slate-100'
+                                    }`}
+                                  >
+                                    {ksFoto ? (
+                                      <img
+                                        src={ksFoto}
+                                        alt={bundle.kepalaSekolahNama}
+                                        referrerPolicy="no-referrer"
+                                        className="w-full h-full object-cover"
+                                      />
+                                    ) : (
+                                      <span>{getPersonInitials(bundle.kepalaSekolahNama)}</span>
+                                    )}
+                                  </div>
+                                )}
+                                <div className="min-w-0 flex-1">
+                                  <div
+                                    className={`text-[11px] font-medium ${
+                                      selectedIsKepsek ? 'text-blue-700' : 'text-slate-300'
+                                    }`}
+                                  >
+                                    Penanggung Jawab Utama
+                                  </div>
+                                  <div className="text-xs font-bold leading-snug truncate">
+                                    {bundle.kepalaSekolahJabatan}
+                                  </div>
+                                  <div className="text-xs font-extrabold uppercase mt-0.5 leading-tight truncate">
+                                    {bundle.kepalaSekolahNama}
+                                  </div>
+                                  {orgShowNipKode && (
+                                    <div
+                                      className={`text-[11px] font-mono tabular-nums mt-0.5 ${
+                                        selectedIsKepsek ? 'text-slate-600' : 'text-slate-300'
+                                      }`}
+                                    >
+                                      NIP. {bundle.kepalaSekolahNip}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })()}
+
+                        <div className="hidden sm:flex sm:col-span-1 items-center">
+                          <div className="w-full border-t-2 border-dashed border-slate-300" />
+                        </div>
+                        <div className="sm:col-span-3 border border-dashed border-slate-300 rounded-lg p-2.5 bg-slate-50 text-center">
+                          <div className="text-[11px] font-semibold text-slate-500">
+                            Koordinasi Lintas Unit
+                          </div>
+                          <div className="text-xs font-bold text-slate-800 mt-0.5">
+                            Para Wakasek
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">
+                            Kurikulum · Kesiswaan · Sarpras · Humas
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Vertical Command Connector */}
+                      <div className="flex justify-center">
+                        <div className="w-0.5 h-6 bg-slate-800" />
+                      </div>
+
+                      {/* Tier 2: Koordinator Tata Usaha */}
+                      {koordStaf && koordDetail && (() => {
+                        const koordFoto = resolvePegawaiPhotoUrl(
+                          koordStaf.nama,
+                          koordStaf.sourceId
+                        );
+                        const isKoordSelected =
+                          !selectedIsKepsek &&
+                          (orgSelectedNodeKey === 'koordinator_tu' ||
+                            selectedStafEntry?.staf.id === koordStaf.id);
+                        return (
+                          <div className="max-w-md mx-auto">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOrgSelectedNodeKey(koordStaf.id);
+                                setSelectedStafId(koordStaf.id);
+                              }}
+                              className={`w-full text-left border rounded-xl p-3.5 transition-colors cursor-pointer ${
+                                isKoordSelected
+                                  ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-600'
+                                  : 'border-slate-300 bg-slate-50 hover:bg-slate-100/80'
+                              }`}
+                            >
+                              <div className="flex items-start gap-3">
+                                {orgShowPhoto && (
+                                  <div className="w-11 h-11 rounded-lg overflow-hidden shrink-0 bg-slate-200 border border-slate-300 flex items-center justify-center text-xs font-bold text-slate-700">
+                                    {koordFoto ? (
+                                      <img
+                                        src={koordFoto}
+                                        alt={koordStaf.nama}
+                                        referrerPolicy="no-referrer"
+                                        className="w-full h-full object-cover"
+                                      />
+                                    ) : (
+                                      <span>{getPersonInitials(koordStaf.nama)}</span>
+                                    )}
+                                  </div>
+                                )}
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-[11px] text-slate-500 font-medium tabular-nums">
+                                    {orgShowNipKode
+                                      ? `${koordDetail.kodeJabatan} · ${koordStaf.statusKepegawaian}`
+                                      : koordStaf.statusKepegawaian}
+                                  </div>
+                                  <div className="text-xs font-bold text-slate-800 mt-0.5">
+                                    {koordStaf.jabatanTu}
+                                  </div>
+                                  <div className="text-sm font-extrabold uppercase text-slate-950 leading-snug">
+                                    {formatNamaGelarTu(koordStaf.nama, koordStaf.gelar)}
+                                  </div>
+                                  {orgShowNipKode && (
+                                    <div className="text-[11px] font-mono text-slate-600 tabular-nums mt-0.5">
+                                      NIP. {koordStaf.nip || '-'} · {bundle.koordinatorPangkatGol}
+                                    </div>
+                                  )}
+                                  <div className="text-[11px] text-slate-600 mt-1 tabular-nums">
+                                    {koordDetail.fungsiSpesifik.length} fungsi ·{' '}
+                                    <strong className="text-slate-900">
+                                      {koordDetail.tupoksiSpesifikList.length} uraian tupoksi
+                                    </strong>
+                                  </div>
+                                </div>
+                              </div>
+                            </button>
+                          </div>
+                        );
+                      })()}
+
+                      {/* Distribution Bus to Staf Pelaksana */}
+                      {pelaksanaFiltered.length > 0 && (
+                        <>
+                          <div className="flex justify-center">
+                            <div className="w-0.5 h-5 bg-slate-800" />
+                          </div>
+                          <div className="mx-8 border-t-2 border-slate-800" />
+                        </>
+                      )}
+                    </div>
+
+                    {/* Tier 3: Grid Kartu Pelaksana Urusan TU */}
+                    {pelaksanaFiltered.length === 0 ? (
+                      <div className="border border-dashed border-slate-300 rounded-xl p-6 text-center text-xs text-slate-500">
+                        Tidak ditemukan personel pelaksana TU pada filter pencarian ini.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
+                        {pelaksanaFiltered.map(({ staf, detail }) => {
+                          const foto = resolvePegawaiPhotoUrl(staf.nama, staf.sourceId);
+                          const isSelected =
+                            !selectedIsKepsek && selectedStafEntry?.staf.id === staf.id;
+                          return (
+                            <button
+                              key={`bagan-card-${staf.id}`}
+                              type="button"
+                              onClick={() => {
+                                setOrgSelectedNodeKey(staf.id);
+                                setSelectedStafId(staf.id);
+                              }}
+                              className={`text-left border rounded-xl p-3 flex flex-col justify-between gap-2 transition-colors cursor-pointer ${
+                                isSelected
+                                  ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-600'
+                                  : 'border-slate-200 bg-white hover:bg-slate-50'
+                              }`}
+                            >
+                              <div className="flex items-start gap-2.5">
+                                {orgShowPhoto && (
+                                  <div className="w-9 h-9 rounded-lg overflow-hidden shrink-0 bg-slate-100 border border-slate-200 flex items-center justify-center text-[11px] font-bold text-slate-700">
+                                    {foto ? (
+                                      <img
+                                        src={foto}
+                                        alt={staf.nama}
+                                        referrerPolicy="no-referrer"
+                                        className="w-full h-full object-cover"
+                                      />
+                                    ) : (
+                                      <span>{getPersonInitials(staf.nama)}</span>
+                                    )}
+                                  </div>
+                                )}
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-[11px] text-slate-500 font-medium tabular-nums truncate">
+                                    {orgShowNipKode
+                                      ? `${detail.kodeJabatan} · ${staf.statusKepegawaian}`
+                                      : staf.statusKepegawaian}
+                                  </div>
+                                  <div className="text-xs font-bold uppercase text-slate-900 leading-tight mt-0.5">
+                                    {formatNamaGelarTu(staf.nama, staf.gelar)}
+                                  </div>
+                                  <div className="text-[11px] font-semibold text-slate-700 leading-snug mt-0.5">
+                                    {staf.jabatanTu}
+                                  </div>
+                                  {orgShowNipKode && (
+                                    <div className="text-[11px] font-mono text-slate-500 tabular-nums mt-0.5">
+                                      NIP. {staf.nip || '-'}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="border-t border-slate-100 pt-2 space-y-1 text-[11px]">
+                                <div className="text-slate-600 font-medium truncate">
+                                  {staf.urusanUtama}
+                                </div>
+                                <div className="text-slate-500 tabular-nums">
+                                  {detail.fungsiSpesifik.length} fungsi ·{' '}
+                                  <strong className={isSelected ? 'text-blue-700' : 'text-slate-800'}>
+                                    {detail.tupoksiSpesifikList.length} uraian tupoksi
+                                  </strong>
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Legend Footer */}
+                    <div className="border-t border-slate-200 pt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                      <div className="flex flex-wrap items-center gap-4">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="inline-block w-5 border-t-2 border-slate-800" />
+                          <span>Garis Komando &amp; Pelaporan</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="inline-block w-5 border-t-2 border-dashed border-slate-400" />
+                          <span>Garis Koordinasi Lintas Unit</span>
+                        </span>
+                      </div>
+                      <span className="tabular-nums">
+                        Menampilkan {pelaksanaFiltered.length} dari {pelaksanaAll.length} Staf
+                        Pelaksana
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* RIGHT: Panel Rincian Tupoksi Tugas Masing-Masing */}
+                  <div className="xl:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+                    {selectedIsKepsek ? (
+                      <>
+                        <div className="border-b border-slate-200 pb-3">
+                          <p className="text-[11px] text-slate-500 font-medium tabular-nums">
+                            Tingkat I · Penanggung Jawab Satuan Pendidikan · NIP.{' '}
+                            {bundle.kepalaSekolahNip}
+                          </p>
+                          <h3 className="text-base font-bold text-slate-900 uppercase mt-0.5">
+                            {bundle.kepalaSekolahNama}
+                          </h3>
+                          <p className="text-xs text-slate-600 mt-0.5">
+                            {bundle.kepalaSekolahJabatan}
+                          </p>
+                        </div>
+
+                        <div className="space-y-3 text-xs">
+                          <div>
+                            <h4 className="font-bold text-slate-900 mb-1.5">
+                              Kewenangan &amp; Tupoksi Pembinaan Ketatausahaan
+                            </h4>
+                            <ol className="list-decimal pl-4 space-y-1.5 text-slate-700 leading-relaxed">
+                              <li>
+                                Menetapkan pembagian tugas, SK kepanitiaan, dan Program Kerja
+                                Tahunan Urusan Tata Usaha bersama Koordinator Tata Usaha.
+                              </li>
+                              <li>
+                                Memberikan disposisi surat masuk penting dan mengesahkan surat
+                                dinas keluar serta dokumen kepegawaian ASN/PPPK dan Non-ASN.
+                              </li>
+                              <li>
+                                Mengesahkan Rencana Kegiatan dan Anggaran Sekolah (RKAS/BOSP/BPOPP)
+                                serta mengevaluasi realisasi SPJ bulanan dan akhir tahun.
+                              </li>
+                              <li>
+                                Melaksanakan supervisi kinerja, pembinaan disiplin E-Presensi BKD,
+                                persetujuan cuti pegawai, dan penilaian SKP/e-Kinerja tenaga
+                                kependidikan.
+                              </li>
+                            </ol>
+                          </div>
+                          <div className="border-t border-slate-200 pt-3 flex items-center justify-between gap-2 text-[11px] text-slate-600">
+                            <span>Garis Komando Langsung ke:</span>
+                            <strong className="text-slate-900">{koordinatorDisplay}</strong>
+                          </div>
+                        </div>
+                      </>
+                    ) : selectedStafEntry ? (
+                      <>
+                        <div className="border-b border-slate-200 pb-3 space-y-2">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                              <p className="text-[11px] text-slate-500 font-medium tabular-nums">
+                                {selectedStafEntry.detail.kodeJabatan} · NIP.{' '}
+                                {selectedStafEntry.staf.nip || '-'} ·{' '}
+                                {selectedStafEntry.staf.statusKepegawaian}
+                              </p>
+                              <h3 className="text-base font-bold text-slate-900 uppercase mt-0.5">
+                                {formatNamaGelarTu(
+                                  selectedStafEntry.staf.nama,
+                                  selectedStafEntry.staf.gelar
+                                )}
+                              </h3>
+                              <p className="text-xs font-semibold text-slate-700 mt-0.5">
+                                {selectedStafEntry.staf.jabatanTu} ·{' '}
+                                {selectedStafEntry.staf.urusanUtama}
+                              </p>
+                              <p className="text-[11px] text-slate-500 mt-0.5">
+                                Atasan Langsung: {selectedStafEntry.detail.atasanLangsung}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedStafId(selectedStafEntry.staf.id);
+                                setActiveTab('tupoksi_bidang');
+                                setTupoksiSubTab('staf_spesifik');
+                                setShowNewTupoksiForm(true);
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors cursor-pointer"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              Tambah / Edit Tupoksi Staf Ini
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handlePrint('struktur_tu')}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg transition-colors cursor-pointer"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                              Cetak A4
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="space-y-3 text-xs">
+                          <div>
+                            <h4 className="font-bold text-slate-900 mb-1">
+                              Fungsi Spesifik Jabatan ({selectedStafEntry.detail.fungsiSpesifik.length})
+                            </h4>
+                            <ol className="list-decimal pl-4 space-y-1 text-slate-700 leading-relaxed">
+                              {selectedStafEntry.detail.fungsiSpesifik.map((fn, fIdx) => (
+                                <li key={`insp-fn-${fIdx}`}>{fn}</li>
+                              ))}
+                            </ol>
+                          </div>
+
+                          <div className="border-t border-slate-200 pt-3 space-y-2.5">
+                            <h4 className="font-bold text-slate-900 tabular-nums">
+                              Rincian Uraian Tugas Pokok (
+                              {selectedStafEntry.detail.tupoksiSpesifikList.length} Butir)
+                            </h4>
+                            <div className="space-y-2.5 max-h-[480px] overflow-y-auto pr-1">
+                              {selectedStafEntry.detail.tupoksiSpesifikList.map((td, tdIdx) => (
+                                <div
+                                  key={`insp-td-${td.id}`}
+                                  className="border border-slate-200 rounded-lg p-3 space-y-1.5 bg-slate-50/50"
+                                >
+                                  <div className="text-[11px] text-slate-500 font-medium tabular-nums">
+                                    #{tdIdx + 1} · {td.frekuensi} · {td.bidangTerkait}
+                                  </div>
+                                  <div className="font-bold text-slate-900 text-xs">
+                                    {td.namaTugas}
+                                  </div>
+                                  <p className="text-[11px] text-slate-600 leading-relaxed">
+                                    {td.uraianPelaksanaan}
+                                  </p>
+                                  <div className="border-t border-slate-200/80 pt-1.5 grid grid-cols-1 gap-0.5 text-[11px] text-slate-700">
+                                    <div>
+                                      <span className="font-semibold text-slate-800">
+                                        Indikator Mutu:
+                                      </span>{' '}
+                                      {td.indikatorKinerja}
+                                    </div>
+                                    {td.targetWaktu && (
+                                      <div>
+                                        <span className="font-semibold text-slate-800">
+                                          Target Waktu:
+                                        </span>{' '}
+                                        {td.targetWaktu}
+                                      </div>
+                                    )}
+                                    <div>
+                                      <span className="font-semibold text-slate-800">
+                                        Output Dokumen:
+                                      </span>{' '}
+                                      {td.outputDokumen}
+                                    </div>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      </>
+                    ) : null}
+                  </div>
+                </div>
+
+                {/* Matriks Ringkasan Seluruh Personel Tata Usaha & Tupoksi Masing-Masing */}
+                <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">
+                        Daftar Lengkap Struktur Organisasi &amp; Rincian Tupoksi Masing-Masing Staf
+                        TU
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        Rekapitulasi seluruh jabatan tata usaha lengkap dengan atasan langsung,
+                        daftar tugas spesifik, frekuensi, dan dokumen output.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleExportAgendaExcel()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg cursor-pointer"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+                      Ekspor Struktur ke Excel
+                    </button>
+                  </div>
+
+                  <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                    <table className="w-full text-xs border-collapse">
+                      <thead className="bg-slate-50 text-slate-700">
+                        <tr>
+                          <th className="border-b border-slate-200 px-2.5 py-2 text-center w-10">
+                            No
+                          </th>
+                          <th className="border-b border-slate-200 px-3 py-2 text-left min-w-[200px]">
+                            Nama, Kode &amp; Jabatan TU
+                          </th>
+                          <th className="border-b border-slate-200 px-3 py-2 text-left min-w-[160px]">
+                            Atasan Langsung &amp; Bidang
+                          </th>
+                          <th className="border-b border-slate-200 px-3 py-2 text-left min-w-[340px]">
+                            Rincian Tupoksi Tugas Masing-Masing
+                          </th>
+                          <th className="border-b border-slate-200 px-3 py-2 text-left w-28">
+                            Aksi
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {bundle.stafTuList.map((staf, idx) => {
+                          const det = resolveStafTupoksiDetails(staf, idx);
+                          return (
+                            <tr key={`matriks-org-${staf.id}`} className="hover:bg-slate-50/70 align-top">
+                              <td className="px-2.5 py-2.5 text-center font-semibold text-slate-500 tabular-nums">
+                                {idx + 1}
+                              </td>
+                              <td className="px-3 py-2.5">
+                                <div className="text-[11px] font-mono text-slate-500 tabular-nums">
+                                  {det.kodeJabatan} · {staf.statusKepegawaian}
+                                </div>
+                                <div className="font-bold uppercase text-slate-900 mt-0.5">
+                                  {formatNamaGelarTu(staf.nama, staf.gelar)}
+                                </div>
+                                <div className="text-[11px] font-semibold text-slate-700">
+                                  {staf.jabatanTu}
+                                </div>
+                                <div className="text-[11px] font-mono text-slate-500 tabular-nums">
+                                  NIP. {staf.nip || '-'}
+                                </div>
+                              </td>
+                              <td className="px-3 py-2.5 text-[11px] space-y-1">
+                                <div className="font-semibold text-slate-800">
+                                  {det.atasanLangsung}
+                                </div>
+                                <div className="text-slate-600">{staf.urusanUtama}</div>
+                              </td>
+                              <td className="px-3 py-2.5">
+                                <ol className="list-decimal pl-4 space-y-1 text-[11px] text-slate-700">
+                                  {det.tupoksiSpesifikList.map(td => (
+                                    <li key={`sum-td-${staf.id}-${td.id}`}>
+                                      <strong className="text-slate-900">{td.namaTugas}</strong>{' '}
+                                      <span className="text-slate-500">
+                                        ({td.frekuensi} · Output: {td.outputDokumen})
+                                      </span>
+                                    </li>
+                                  ))}
+                                </ol>
+                              </td>
+                              <td className="px-3 py-2.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedStafId(staf.id);
+                                    setActiveTab('tupoksi_bidang');
+                                    setTupoksiSubTab('staf_spesifik');
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg cursor-pointer whitespace-nowrap"
+                                >
+                                  Kelola Tupoksi
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {koordinasiSubTab === 'tabel_koordinasi' && (
+              <div className="space-y-4">
+                {/* Staf TU */}
           <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -1016,7 +2023,7 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
                           className="w-full px-2 py-1 border border-slate-200 rounded"
                         />
                       </td>
-                      <td className="px-2.5 py-2">
+                      <td className="px-2.5 py-2 space-y-1.5">
                         <textarea
                           rows={2}
                           value={staf.rincianTugas}
@@ -1030,6 +2037,24 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
                           }
                           className="w-full px-2 py-1 border border-slate-200 rounded"
                         />
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600">
+                          <span className="tabular-nums">
+                            {resolveStafTupoksiDetails(staf, idx).tupoksiSpesifikList.length} uraian
+                            tupoksi spesifik
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedStafId(staf.id);
+                              setActiveTab('tupoksi_bidang');
+                              setTupoksiSubTab('staf_spesifik');
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded transition-colors cursor-pointer"
+                          >
+                            <ListPlus className="w-3 h-3" />
+                            Kelola Tupoksi Spesifik
+                          </button>
+                        </div>
                       </td>
                       <td className="px-2 py-2 text-center">
                         <button
@@ -1211,10 +2236,1227 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
               </table>
             </div>
           </div>
-        </div>
-      )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
-      {/* TAB 3: RAPAT AWAL PERMULAAN TAHUN 2026 */}
+      {/* TAB 3: TUPOKSI BIDANG & DETAIL TUPOKSI SPESIFIK STAF TU */}
+      {activeTab === 'tupoksi_bidang' && (() => {
+        const currentTupoksi =
+          bundle.tupoksiBidangList && bundle.tupoksiBidangList.length > 0
+            ? bundle.tupoksiBidangList
+            : DEFAULT_TUPOKSI_BIDANG_LIST;
+        const patchTupoksi = (
+          fn: (list: ProgramKerjaTuTupoksiBidangItem[]) => ProgramKerjaTuTupoksiBidangItem[]
+        ) => {
+          updateBundle(prev => {
+            const base =
+              prev.tupoksiBidangList && prev.tupoksiBidangList.length > 0
+                ? prev.tupoksiBidangList
+                : DEFAULT_TUPOKSI_BIDANG_LIST;
+            return { ...prev, tupoksiBidangList: fn(base) };
+          });
+        };
+
+        const filteredStafList = bundle.stafTuList.filter(staf => {
+          const q = searchStafQuery.trim().toLowerCase();
+          if (!q) return true;
+          return (
+            staf.nama.toLowerCase().includes(q) ||
+            staf.jabatanTu.toLowerCase().includes(q) ||
+            staf.urusanUtama.toLowerCase().includes(q)
+          );
+        });
+
+        const selectedStafIndex = Math.max(
+          0,
+          bundle.stafTuList.findIndex(s => s.id === selectedStafId)
+        );
+        const activeStaf = bundle.stafTuList[selectedStafIndex] || bundle.stafTuList[0] || null;
+        const activeResolved = activeStaf
+          ? resolveStafTupoksiDetails(activeStaf, selectedStafIndex)
+          : null;
+
+        const patchActiveStaf = (
+          updater: (
+            staf: ProgramKerjaTuStafItem,
+            resolved: ReturnType<typeof resolveStafTupoksiDetails>
+          ) => Partial<ProgramKerjaTuStafItem>
+        ) => {
+          if (!activeStaf) return;
+          updateBundle(prev => ({
+            ...prev,
+            stafTuList: prev.stafTuList.map((s, idx) => {
+              if (s.id !== activeStaf.id) return s;
+              const resolvedNow = resolveStafTupoksiDetails(s, idx);
+              return {
+                ...s,
+                kodeJabatan: resolvedNow.kodeJabatan,
+                atasanLangsung: resolvedNow.atasanLangsung,
+                fungsiSpesifik: resolvedNow.fungsiSpesifik,
+                tupoksiSpesifikList: resolvedNow.tupoksiSpesifikList,
+                ...updater(s, resolvedNow)
+              };
+            })
+          }));
+        };
+
+        const filteredTemplates = STAF_TUPOKSI_TEMPLATE_BANK.filter(tpl => {
+          const q = searchTemplateQuery.trim().toLowerCase();
+          if (!q) return true;
+          return (
+            tpl.namaTugas.toLowerCase().includes(q) ||
+            tpl.kategoriPeran.toLowerCase().includes(q) ||
+            tpl.bidangTerkait.toLowerCase().includes(q) ||
+            tpl.uraianPelaksanaan.toLowerCase().includes(q)
+          );
+        });
+
+        const totalSpesifikCount = bundle.stafTuList.reduce(
+          (acc, s, i) => acc + resolveStafTupoksiDetails(s, i).tupoksiSpesifikList.length,
+          0
+        );
+
+        return (
+          <div className="no-print print:hidden space-y-4 text-xs">
+            {/* Sub-Menu Switcher */}
+            <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">
+                  Sub-Menu Tupoksi Tata Usaha {profile.namaSekolah}
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                  {currentTupoksi.length} Bidang Urusan · {bundle.stafTuList.length} Staf Tata Usaha
+                  · {totalSpesifikCount} Uraian Tugas Spesifik Terdaftar
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setTupoksiSubTab('bidang')}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                    tupoksiSubTab === 'bidang'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Briefcase className="w-3.5 h-3.5" />
+                  3A. Tupoksi Per Bidang ({currentTupoksi.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTupoksiSubTab('staf_spesifik')}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                    tupoksiSubTab === 'staf_spesifik'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <UserCheck className="w-3.5 h-3.5" />
+                  3B. Detail &amp; Tambah Tupoksi Spesifik Staf TU ({bundle.stafTuList.length})
+                </button>
+              </div>
+            </div>
+
+            {tupoksiSubTab === 'bidang' && (
+              <div className="space-y-4">
+                <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Laporan Tupoksi Pekerjaan Masing-Masing Bidang Tata Usaha (
+                      {currentTupoksi.length} Bidang)
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Rincian Tugas Pokok, Fungsi, Uraian Pekerjaan Harian/Berkala, dan Hasil Kerja
+                      per Bidang untuk Bab III Laporan Proker TU {bundle.tahun}.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const synced = buildTupoksiBidangSyncedWithStaf(bundle.stafTuList);
+                        updateBundle(prev => ({ ...prev, tupoksiBidangList: synced }));
+                        showToast(
+                          'info',
+                          'Penanggung jawab Tupoksi disinkronkan dengan data Staf TU.'
+                        );
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-700 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      Sinkron PJ Staf TU
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const baru: ProgramKerjaTuTupoksiBidangItem = {
+                          id: `tupoksi-${Date.now()}`,
+                          kodeBidang: `TU-0${currentTupoksi.length + 1}`,
+                          namaBidang: 'Bidang Pekerjaan Baru',
+                          penanggungJawab: koordinatorDisplay,
+                          tugasPokok: 'Melaksanakan pelayanan administrasi sesuai bidang kerja.',
+                          fungsiList: [
+                            'Perencanaan dan pelaksanaan layanan administrasi bidang terkait.'
+                          ],
+                          rincianUraianPekerjaan: [
+                            'Menjalankan tugas operasional harian dan melaporkan capaian secara berkala.'
+                          ],
+                          hasilKerjaDokumen: 'Laporan Pelaksanaan dan Arsip Dokumen Bidang'
+                        };
+                        patchTupoksi(list => [...list, baru]);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-lg cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Tambah Bidang Tupoksi
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handlePrint('tupoksi_bidang')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white rounded-lg cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      Cetak Laporan Tupoksi
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                  {currentTupoksi.map((tp, idx) => (
+                    <div
+                      key={tp.id}
+                      className="bg-white border border-slate-200 rounded-xl p-4 space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-2.5">
+                        <div className="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <div>
+                            <label className="block font-semibold text-slate-600 mb-0.5">
+                              Kode ({idx + 1})
+                            </label>
+                            <input
+                              type="text"
+                              value={tp.kodeBidang}
+                              onChange={e =>
+                                patchTupoksi(list =>
+                                  list.map(x =>
+                                    x.id === tp.id ? { ...x, kodeBidang: e.target.value } : x
+                                  )
+                                )
+                              }
+                              className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg font-bold"
+                            />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="block font-semibold text-slate-600 mb-0.5">
+                              Nama Bidang
+                            </label>
+                            <input
+                              type="text"
+                              value={tp.namaBidang}
+                              onChange={e =>
+                                patchTupoksi(list =>
+                                  list.map(x =>
+                                    x.id === tp.id ? { ...x, namaBidang: e.target.value } : x
+                                  )
+                                )
+                              }
+                              className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg font-bold"
+                            />
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => patchTupoksi(list => list.filter(x => x.id !== tp.id))}
+                          className="p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer mt-4"
+                          title="Hapus Bidang Tupoksi"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">
+                          Penanggung Jawab Bidang
+                        </label>
+                        <input
+                          type="text"
+                          value={tp.penanggungJawab}
+                          onChange={e =>
+                            patchTupoksi(list =>
+                              list.map(x =>
+                                x.id === tp.id ? { ...x, penanggungJawab: e.target.value } : x
+                              )
+                            )
+                          }
+                          className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg font-medium"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">
+                          Tugas Pokok
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={tp.tugasPokok}
+                          onChange={e =>
+                            patchTupoksi(list =>
+                              list.map(x =>
+                                x.id === tp.id ? { ...x, tugasPokok: e.target.value } : x
+                              )
+                            )
+                          }
+                          className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">
+                            Fungsi Bidang (1 baris = 1 poin)
+                          </label>
+                          <textarea
+                            rows={4}
+                            value={arrayToLines(tp.fungsiList)}
+                            onChange={e =>
+                              patchTupoksi(list =>
+                                list.map(x =>
+                                  x.id === tp.id
+                                    ? { ...x, fungsiList: linesToArray(e.target.value) }
+                                    : x
+                                )
+                              )
+                            }
+                            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">
+                            Rincian Pekerjaan (1 baris = 1 poin)
+                          </label>
+                          <textarea
+                            rows={4}
+                            value={arrayToLines(tp.rincianUraianPekerjaan)}
+                            onChange={e =>
+                              patchTupoksi(list =>
+                                list.map(x =>
+                                  x.id === tp.id
+                                    ? {
+                                        ...x,
+                                        rincianUraianPekerjaan: linesToArray(e.target.value)
+                                      }
+                                    : x
+                                )
+                              )
+                            }
+                            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">
+                          Hasil Kerja / Dokumen Output
+                        </label>
+                        <input
+                          type="text"
+                          value={tp.hasilKerjaDokumen}
+                          onChange={e =>
+                            patchTupoksi(list =>
+                              list.map(x =>
+                                x.id === tp.id ? { ...x, hasilKerjaDokumen: e.target.value } : x
+                              )
+                            )
+                          }
+                          className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {tupoksiSubTab === 'staf_spesifik' && (
+              <div className="space-y-4">
+                <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Detail &amp; Penambahan Uraian Tupoksi Spesifik Staf Tata Usaha
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Kelola uraian tugas pokok, fungsi spesifik, frekuensi pelaksanaan, indikator
+                      mutu, serta bukti output dokumen per individu staf TU {profile.namaSekolah}.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        updateBundle(prev => ({
+                          ...prev,
+                          stafTuList: prev.stafTuList.map((s, idx) => {
+                            const res = resolveStafTupoksiDetails(s, idx);
+                            return {
+                              ...s,
+                              kodeJabatan: res.kodeJabatan,
+                              atasanLangsung: res.atasanLangsung,
+                              fungsiSpesifik: res.fungsiSpesifik,
+                              tupoksiSpesifikList: res.tupoksiSpesifikList
+                            };
+                          })
+                        }));
+                        showToast(
+                          'success',
+                          'Seluruh staf TU dipastikan memiliki rincian tupoksi spesifik sesuai jabatannya.'
+                        );
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-700 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      Lengkapi Default Semua Staf
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handlePrint('tupoksi_staf')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white rounded-lg cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      Cetak Tupoksi Staf TU
+                    </button>
+                  </div>
+                </div>
+
+                {bundle.stafTuList.length === 0 ? (
+                  <div className="bg-white border border-slate-200 rounded-xl p-8 text-center">
+                    <p className="text-sm font-semibold text-slate-800">
+                      Daftar Staf Tata Usaha Masih Kosong
+                    </p>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Tambahkan atau sinkronkan staf pada tab 2. Koordinasi &amp; Staf TU terlebih
+                      dahulu.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('koordinasi_staf')}
+                      className="mt-3 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg cursor-pointer"
+                    >
+                      Buka Daftar Staf TU
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                    {/* Left Panel: Daftar Staf TU */}
+                    <div className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+                      <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
+                        <span className="font-bold text-slate-900">
+                          Daftar Staf TU ({filteredStafList.length})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('koordinasi_staf')}
+                          className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
+                        >
+                          Edit Susunan Staf
+                        </button>
+                      </div>
+
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={searchStafQuery}
+                          onChange={e => setSearchStafQuery(e.target.value)}
+                          placeholder="Cari nama atau jabatan staf..."
+                          className="w-full pl-8 pr-3 py-1.5 border border-slate-200 rounded-lg text-xs"
+                        />
+                      </div>
+
+                      <div className="divide-y divide-slate-100 max-h-[620px] overflow-y-auto border border-slate-200 rounded-lg">
+                        {filteredStafList.map(staf => {
+                          const realIdx = bundle.stafTuList.findIndex(x => x.id === staf.id);
+                          const res = resolveStafTupoksiDetails(staf, Math.max(0, realIdx));
+                          const isSelected = activeStaf?.id === staf.id;
+                          return (
+                            <button
+                              key={staf.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedStafId(staf.id);
+                                setShowNewTupoksiForm(false);
+                              }}
+                              className={`w-full text-left px-3 py-2.5 transition-colors cursor-pointer ${
+                                isSelected
+                                  ? 'bg-blue-50 text-slate-900'
+                                  : 'bg-white hover:bg-slate-50 text-slate-700'
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="font-bold uppercase text-xs leading-snug">
+                                  {formatNamaGelarTu(staf.nama, staf.gelar)}
+                                </div>
+                                <span className="font-mono text-[10px] text-slate-500 shrink-0 tabular-nums">
+                                  {res.kodeJabatan}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-slate-600 mt-0.5">
+                                {staf.jabatanTu}
+                              </div>
+                              <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
+                                {res.fungsiSpesifik.length} fungsi ·{' '}
+                                <strong className={isSelected ? 'text-blue-700' : 'text-slate-700'}>
+                                  {res.tupoksiSpesifikList.length} uraian tupoksi
+                                </strong>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Right Panel: Detail & Form Penambahan Tupoksi Spesifik Staf */}
+                    {activeStaf && activeResolved && (
+                      <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-5 space-y-5">
+                        {/* Identitas Jabatan Staf */}
+                        <div className="border-b border-slate-200 pb-4 space-y-3">
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                              <p className="text-[11px] text-slate-500 font-medium tabular-nums">
+                                {activeResolved.kodeJabatan} · NIP. {activeStaf.nip || '-'} ·{' '}
+                                {activeStaf.statusKepegawaian}
+                              </p>
+                              <h3 className="text-base font-bold text-slate-900 uppercase mt-0.5">
+                                {formatNamaGelarTu(activeStaf.nama, activeStaf.gelar)}
+                              </h3>
+                              <p className="text-xs text-slate-600 mt-0.5">
+                                {activeStaf.jabatanTu} · {activeStaf.urusanUtama}
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const isKoord = activeStaf.nama
+                                    .toUpperCase()
+                                    .includes('DWI WAHYU BUDIONO');
+                                  const fresh = buildDefaultStafTupoksiDetails(
+                                    activeStaf.jabatanTu,
+                                    activeStaf.urusanUtama,
+                                    isKoord,
+                                    selectedStafIndex
+                                  );
+                                  patchActiveStaf(() => ({
+                                    kodeJabatan: fresh.kodeJabatan,
+                                    atasanLangsung: fresh.atasanLangsung,
+                                    fungsiSpesifik: fresh.fungsiSpesifik,
+                                    tupoksiSpesifikList: fresh.tupoksiSpesifikList
+                                  }));
+                                  showToast(
+                                    'info',
+                                    `Tupoksi spesifik ${formatNamaGelarTu(
+                                      activeStaf.nama,
+                                      activeStaf.gelar
+                                    )} dimuat ulang sesuai jabatannya.`
+                                  );
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-700 cursor-pointer"
+                              >
+                                <RefreshCw className="w-3.5 h-3.5" />
+                                Muat Default Jabatan
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const summaryText = activeResolved.tupoksiSpesifikList
+                                    .map((t, i) => `${i + 1}) ${t.namaTugas} (${t.frekuensi})`)
+                                    .join('; ');
+                                  patchActiveStaf(() => ({ rincianTugas: summaryText }));
+                                  showToast(
+                                    'success',
+                                    'Ringkasan uraian tupoksi spesifik disinkronkan ke tabel Bab II.'
+                                  );
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-700 cursor-pointer"
+                              >
+                                Sinkron Ringkasan Bab II
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div>
+                              <label className="block font-semibold text-slate-700 mb-1">
+                                Kode Jabatan Staf
+                              </label>
+                              <input
+                                type="text"
+                                value={activeResolved.kodeJabatan}
+                                onChange={e =>
+                                  patchActiveStaf(() => ({ kodeJabatan: e.target.value }))
+                                }
+                                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg font-mono font-semibold"
+                              />
+                            </div>
+                            <div>
+                              <label className="block font-semibold text-slate-700 mb-1">
+                                Atasan Langsung
+                              </label>
+                              <input
+                                type="text"
+                                value={activeResolved.atasanLangsung}
+                                onChange={e =>
+                                  patchActiveStaf(() => ({ atasanLangsung: e.target.value }))
+                                }
+                                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg"
+                              />
+                            </div>
+                            <div>
+                              <label className="block font-semibold text-slate-700 mb-1">
+                                Bidang Urusan Utama
+                              </label>
+                              <input
+                                type="text"
+                                value={activeStaf.urusanUtama}
+                                onChange={e =>
+                                  patchActiveStaf(() => ({ urusanUtama: e.target.value }))
+                                }
+                                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg"
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block font-semibold text-slate-700 mb-1">
+                              Fungsi Spesifik Staf Ini (1 baris = 1 poin fungsi)
+                            </label>
+                            <textarea
+                              rows={3}
+                              value={arrayToLines(activeResolved.fungsiSpesifik)}
+                              onChange={e =>
+                                patchActiveStaf(() => ({
+                                  fungsiSpesifik: linesToArray(e.target.value)
+                                }))
+                              }
+                              placeholder="Tuliskan fungsi spesifik jabatan staf Tata Usaha (satu poin per baris)..."
+                              className="w-full px-3 py-2 border border-slate-200 rounded-lg leading-relaxed"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Action Bar: Tambah Uraian Tupoksi Baru + Bank Template + Filter Frekuensi */}
+                        <div className="space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h4 className="text-sm font-bold text-slate-900 tabular-nums">
+                              Daftar Uraian Tugas Pokok Spesifik (
+                              {activeResolved.tupoksiSpesifikList.length} Butir)
+                            </h4>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowTemplateBank(prev => !prev);
+                                  setShowNewTupoksiForm(false);
+                                }}
+                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border rounded-lg transition-colors cursor-pointer ${
+                                  showTemplateBank
+                                    ? 'bg-slate-900 text-white border-slate-900'
+                                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                                }`}
+                              >
+                                <BookOpen className="w-3.5 h-3.5" />
+                                Bank Template TU SMAN 9
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowNewTupoksiForm(prev => !prev);
+                                  setShowTemplateBank(false);
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors cursor-pointer"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                Tambah Uraian Tupoksi Baru
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Filter Frekuensi */}
+                          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                            {(['all', ...FREKUENSI_TUPOKSI_OPTIONS] as const).map(freq => (
+                              <button
+                                key={freq}
+                                type="button"
+                                onClick={() => setFilterStafFrekuensi(freq)}
+                                className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                                  filterStafFrekuensi === freq
+                                    ? 'bg-white text-slate-900 shadow-2xs'
+                                    : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                              >
+                                {freq === 'all' ? 'Semua Periode' : freq}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* FORM DETAIL PENAMBAHAN TUPOKSI BARU */}
+                        {showNewTupoksiForm && (
+                          <div className="border border-blue-200 bg-blue-50/40 rounded-xl p-4 space-y-3">
+                            <div className="flex items-center justify-between border-b border-blue-200/70 pb-2">
+                              <span className="font-bold text-slate-900">
+                                Tambah Uraian Tupoksi Baru untuk{' '}
+                                {formatNamaGelarTu(activeStaf.nama, activeStaf.gelar)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setShowNewTupoksiForm(false)}
+                                className="text-xs text-slate-500 hover:text-slate-800 cursor-pointer"
+                              >
+                                Tutup
+                              </button>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div className="sm:col-span-2">
+                                <label className="block font-semibold text-slate-700 mb-1">
+                                  Nama / Judul Uraian Tugas Pokok Spesifik
+                                </label>
+                                <input
+                                  type="text"
+                                  value={draftNewTupoksi.namaTugas}
+                                  onChange={e =>
+                                    setDraftNewTupoksi(prev => ({
+                                      ...prev,
+                                      namaTugas: e.target.value
+                                    }))
+                                  }
+                                  placeholder="Contoh: Pengelolaan Verifikasi Berkas Kenaikan Gaji Berkala (KGB)"
+                                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg font-medium"
+                                />
+                              </div>
+                              <div>
+                                <label className="block font-semibold text-slate-700 mb-1">
+                                  Frekuensi Pelaksanaan
+                                </label>
+                                <select
+                                  value={draftNewTupoksi.frekuensi}
+                                  onChange={e =>
+                                    setDraftNewTupoksi(prev => ({
+                                      ...prev,
+                                      frekuensi: e.target
+                                        .value as ProgramKerjaTuStafTupoksiFrekuensi
+                                    }))
+                                  }
+                                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg"
+                                >
+                                  {FREKUENSI_TUPOKSI_OPTIONS.map(f => (
+                                    <option key={f} value={f}>
+                                      {f}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                              <div>
+                                <label className="block font-semibold text-slate-700 mb-1">
+                                  Bidang Urusan Terkait
+                                </label>
+                                <select
+                                  value={draftNewTupoksi.bidangTerkait}
+                                  onChange={e =>
+                                    setDraftNewTupoksi(prev => ({
+                                      ...prev,
+                                      bidangTerkait: e.target.value
+                                    }))
+                                  }
+                                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg"
+                                >
+                                  {URUSAN_TU_LABELS.map(lbl => (
+                                    <option key={lbl} value={lbl}>
+                                      {lbl}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                              <div className="sm:col-span-2">
+                                <label className="block font-semibold text-slate-700 mb-1">
+                                  Prosedur / Langkah Pelaksanaan Spesifik
+                                </label>
+                                <textarea
+                                  rows={3}
+                                  value={draftNewTupoksi.uraianPelaksanaan}
+                                  onChange={e =>
+                                    setDraftNewTupoksi(prev => ({
+                                      ...prev,
+                                      uraianPelaksanaan: e.target.value
+                                    }))
+                                  }
+                                  placeholder="Jelaskan langkah kerja operasional spesifik yang dilakukan staf..."
+                                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg"
+                                />
+                              </div>
+                              <div>
+                                <label className="block font-semibold text-slate-700 mb-1">
+                                  Indikator Kinerja / Standar Mutu
+                                </label>
+                                <input
+                                  type="text"
+                                  value={draftNewTupoksi.indikatorKinerja}
+                                  onChange={e =>
+                                    setDraftNewTupoksi(prev => ({
+                                      ...prev,
+                                      indikatorKinerja: e.target.value
+                                    }))
+                                  }
+                                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg"
+                                />
+                              </div>
+                              <div>
+                                <label className="block font-semibold text-slate-700 mb-1">
+                                  Target Waktu Penyelesaian
+                                </label>
+                                <input
+                                  type="text"
+                                  value={draftNewTupoksi.targetWaktu}
+                                  onChange={e =>
+                                    setDraftNewTupoksi(prev => ({
+                                      ...prev,
+                                      targetWaktu: e.target.value
+                                    }))
+                                  }
+                                  placeholder="Misal: H-7 sebelum jatuh tempo / Maks 1x24 jam"
+                                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg"
+                                />
+                              </div>
+                              <div className="sm:col-span-2">
+                                <label className="block font-semibold text-slate-700 mb-1">
+                                  Output Dokumen / Bukti Fisik
+                                </label>
+                                <input
+                                  type="text"
+                                  value={draftNewTupoksi.outputDokumen}
+                                  onChange={e =>
+                                    setDraftNewTupoksi(prev => ({
+                                      ...prev,
+                                      outputDokumen: e.target.value
+                                    }))
+                                  }
+                                  placeholder="Contoh: Surat Usul KGB, Daftar Kontrol Jatuh Tempo & Arsip PDF"
+                                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="flex items-center justify-end gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => setShowNewTupoksiForm(false)}
+                                className="px-3 py-1.5 text-xs font-semibold border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-lg cursor-pointer"
+                              >
+                                Batal
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (!draftNewTupoksi.namaTugas.trim()) {
+                                    showToast(
+                                      'error',
+                                      'Judul uraian tugas pokok spesifik wajib diisi.'
+                                    );
+                                    return;
+                                  }
+                                  const newItem: ProgramKerjaTuStafTupoksiDetailItem = {
+                                    id: `tup-custom-${Date.now()}`,
+                                    namaTugas: draftNewTupoksi.namaTugas.trim(),
+                                    frekuensi: draftNewTupoksi.frekuensi,
+                                    bidangTerkait: draftNewTupoksi.bidangTerkait,
+                                    targetWaktu: draftNewTupoksi.targetWaktu.trim(),
+                                    uraianPelaksanaan:
+                                      draftNewTupoksi.uraianPelaksanaan.trim() ||
+                                      'Melaksanakan tugas sesuai petunjuk teknis dan arahan Koordinator Tata Usaha.',
+                                    indikatorKinerja:
+                                      draftNewTupoksi.indikatorKinerja.trim() ||
+                                      'Terlaksana tepat waktu dan terdokumentasi rapi.',
+                                    outputDokumen:
+                                      draftNewTupoksi.outputDokumen.trim() ||
+                                      'Laporan Pelaksanaan & Arsip Dokumen Resmi'
+                                  };
+                                  patchActiveStaf((_, resolvedNow) => ({
+                                    tupoksiSpesifikList: [
+                                      ...resolvedNow.tupoksiSpesifikList,
+                                      newItem
+                                    ]
+                                  }));
+                                  setDraftNewTupoksi({
+                                    namaTugas: '',
+                                    frekuensi: 'Harian',
+                                    bidangTerkait: URUSAN_TU_LABELS[0],
+                                    targetWaktu: 'Setiap hari kerja sesuai jam layanan',
+                                    uraianPelaksanaan: '',
+                                    indikatorKinerja:
+                                      'Terlaksana tepat waktu sesuai SOP Tata Usaha SMAN 9 Surabaya',
+                                    outputDokumen: ''
+                                  });
+                                  setShowNewTupoksiForm(false);
+                                  setFilterStafFrekuensi('all');
+                                  showToast(
+                                    'success',
+                                    `Uraian tupoksi "${newItem.namaTugas}" berhasil ditambahkan.`
+                                  );
+                                }}
+                                className="px-3.5 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-lg cursor-pointer"
+                              >
+                                Simpan ke Daftar Tupoksi Staf
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* BANK TEMPLATE TUPOKSI STAF TU SMAN 9 SURABAYA */}
+                        {showTemplateBank && (
+                          <div className="border border-slate-200 bg-slate-50 rounded-xl p-4 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
+                              <div>
+                                <span className="font-bold text-slate-900">
+                                  Bank Template Tupoksi Spesifik Staf TU SMAN 9 Surabaya
+                                </span>
+                                <p className="text-[11px] text-slate-500">
+                                  Klik Tambahkan untuk menyisipkan butir tugas standar ke daftar
+                                  tupoksi {formatNamaGelarTu(activeStaf.nama, activeStaf.gelar)}.
+                                </p>
+                              </div>
+                              <div className="relative">
+                                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                                <input
+                                  type="text"
+                                  value={searchTemplateQuery}
+                                  onChange={e => setSearchTemplateQuery(e.target.value)}
+                                  placeholder="Filter template tupoksi..."
+                                  className="pl-8 pr-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs w-52"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="divide-y divide-slate-200 max-h-72 overflow-y-auto bg-white border border-slate-200 rounded-lg">
+                              {filteredTemplates.map(tpl => (
+                                <div
+                                  key={tpl.id}
+                                  className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                                >
+                                  <div className="space-y-0.5">
+                                    <div className="text-[11px] text-slate-500">
+                                      {tpl.kategoriPeran} · {tpl.frekuensi} · {tpl.bidangTerkait}
+                                    </div>
+                                    <div className="font-bold text-slate-900 text-xs">
+                                      {tpl.namaTugas}
+                                    </div>
+                                    <div className="text-[11px] text-slate-600">
+                                      {tpl.uraianPelaksanaan}
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const copied: ProgramKerjaTuStafTupoksiDetailItem = {
+                                        id: `tup-tpl-${Date.now()}-${Math.random()
+                                          .toString(36)
+                                          .slice(2, 6)}`,
+                                        bidangTerkait: tpl.bidangTerkait,
+                                        namaTugas: tpl.namaTugas,
+                                        frekuensi: tpl.frekuensi,
+                                        uraianPelaksanaan: tpl.uraianPelaksanaan,
+                                        indikatorKinerja: tpl.indikatorKinerja,
+                                        outputDokumen: tpl.outputDokumen,
+                                        targetWaktu: tpl.targetWaktu
+                                      };
+                                      patchActiveStaf((_, resolvedNow) => ({
+                                        tupoksiSpesifikList: [
+                                          ...resolvedNow.tupoksiSpesifikList,
+                                          copied
+                                        ]
+                                      }));
+                                      showToast(
+                                        'success',
+                                        `Template "${tpl.namaTugas}" ditambahkan.`
+                                      );
+                                    }}
+                                    className="px-2.5 py-1.5 text-[11px] font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-lg shrink-0 cursor-pointer"
+                                  >
+                                    + Tambahkan
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* DAFTAR URAIAN TUPOKSI SPESIFIK YANG SUDAH ADA */}
+                        <div className="space-y-3">
+                          {activeResolved.tupoksiSpesifikList
+                            .map((item, rawIdx) => ({ item, rawIdx }))
+                            .filter(({ item }) =>
+                              filterStafFrekuensi === 'all'
+                                ? true
+                                : item.frekuensi === filterStafFrekuensi
+                            )
+                            .map(({ item, rawIdx }, visibleIdx) => (
+                              <div
+                                key={item.id}
+                                className="border border-slate-200 rounded-xl p-4 space-y-2.5 bg-white"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                                  <div className="text-[11px] text-slate-500 font-medium tabular-nums">
+                                    Uraian #{visibleIdx + 1} · {item.frekuensi} ·{' '}
+                                    {item.bidangTerkait}
+                                  </div>
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      disabled={rawIdx === 0}
+                                      onClick={() => {
+                                        patchActiveStaf((_, resolvedNow) => {
+                                          const arr = [...resolvedNow.tupoksiSpesifikList];
+                                          if (rawIdx <= 0) return {};
+                                          const tmp = arr[rawIdx - 1];
+                                          arr[rawIdx - 1] = arr[rawIdx];
+                                          arr[rawIdx] = tmp;
+                                          return { tupoksiSpesifikList: arr };
+                                        });
+                                      }}
+                                      className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-30 cursor-pointer"
+                                      title="Naikkan urutan"
+                                    >
+                                      <ArrowUp className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={
+                                        rawIdx >= activeResolved.tupoksiSpesifikList.length - 1
+                                      }
+                                      onClick={() => {
+                                        patchActiveStaf((_, resolvedNow) => {
+                                          const arr = [...resolvedNow.tupoksiSpesifikList];
+                                          if (rawIdx >= arr.length - 1) return {};
+                                          const tmp = arr[rawIdx + 1];
+                                          arr[rawIdx + 1] = arr[rawIdx];
+                                          arr[rawIdx] = tmp;
+                                          return { tupoksiSpesifikList: arr };
+                                        });
+                                      }}
+                                      className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-30 cursor-pointer"
+                                      title="Turunkan urutan"
+                                    >
+                                      <ArrowDown className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        patchActiveStaf((_, resolvedNow) => ({
+                                          tupoksiSpesifikList:
+                                            resolvedNow.tupoksiSpesifikList.filter(
+                                              x => x.id !== item.id
+                                            )
+                                        }));
+                                      }}
+                                      className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                                      title="Hapus uraian tupoksi"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                                  <div className="sm:col-span-6">
+                                    <label className="block font-semibold text-slate-600 mb-0.5">
+                                      Nama Tugas Pokok Spesifik
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={item.namaTugas}
+                                      onChange={e =>
+                                        patchActiveStaf((_, resolvedNow) => ({
+                                          tupoksiSpesifikList: resolvedNow.tupoksiSpesifikList.map(
+                                            x =>
+                                              x.id === item.id
+                                                ? { ...x, namaTugas: e.target.value }
+                                                : x
+                                          )
+                                        }))
+                                      }
+                                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg font-bold"
+                                    />
+                                  </div>
+                                  <div className="sm:col-span-3">
+                                    <label className="block font-semibold text-slate-600 mb-0.5">
+                                      Frekuensi
+                                    </label>
+                                    <select
+                                      value={item.frekuensi}
+                                      onChange={e =>
+                                        patchActiveStaf((_, resolvedNow) => ({
+                                          tupoksiSpesifikList: resolvedNow.tupoksiSpesifikList.map(
+                                            x =>
+                                              x.id === item.id
+                                                ? {
+                                                    ...x,
+                                                    frekuensi: e.target
+                                                      .value as ProgramKerjaTuStafTupoksiFrekuensi
+                                                  }
+                                                : x
+                                          )
+                                        }))
+                                      }
+                                      className="w-full px-2 py-1.5 border border-slate-200 rounded-lg"
+                                    >
+                                      {FREKUENSI_TUPOKSI_OPTIONS.map(f => (
+                                        <option key={f} value={f}>
+                                          {f}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                  <div className="sm:col-span-3">
+                                    <label className="block font-semibold text-slate-600 mb-0.5">
+                                      Bidang Terkait
+                                    </label>
+                                    <select
+                                      value={item.bidangTerkait}
+                                      onChange={e =>
+                                        patchActiveStaf((_, resolvedNow) => ({
+                                          tupoksiSpesifikList: resolvedNow.tupoksiSpesifikList.map(
+                                            x =>
+                                              x.id === item.id
+                                                ? { ...x, bidangTerkait: e.target.value }
+                                                : x
+                                          )
+                                        }))
+                                      }
+                                      className="w-full px-2 py-1.5 border border-slate-200 rounded-lg"
+                                    >
+                                      {URUSAN_TU_LABELS.map(lbl => (
+                                        <option key={lbl} value={lbl}>
+                                          {lbl}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                </div>
+
+                                <div>
+                                  <label className="block font-semibold text-slate-600 mb-0.5">
+                                    Prosedur / Langkah Pelaksanaan
+                                  </label>
+                                  <textarea
+                                    rows={2}
+                                    value={item.uraianPelaksanaan}
+                                    onChange={e =>
+                                      patchActiveStaf((_, resolvedNow) => ({
+                                        tupoksiSpesifikList: resolvedNow.tupoksiSpesifikList.map(
+                                          x =>
+                                            x.id === item.id
+                                              ? { ...x, uraianPelaksanaan: e.target.value }
+                                              : x
+                                        )
+                                      }))
+                                    }
+                                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg"
+                                  />
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                                  <div>
+                                    <label className="block font-semibold text-slate-600 mb-0.5">
+                                      Indikator Mutu
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={item.indikatorKinerja}
+                                      onChange={e =>
+                                        patchActiveStaf((_, resolvedNow) => ({
+                                          tupoksiSpesifikList: resolvedNow.tupoksiSpesifikList.map(
+                                            x =>
+                                              x.id === item.id
+                                                ? { ...x, indikatorKinerja: e.target.value }
+                                                : x
+                                          )
+                                        }))
+                                      }
+                                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block font-semibold text-slate-600 mb-0.5">
+                                      Target Waktu
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={item.targetWaktu || ''}
+                                      onChange={e =>
+                                        patchActiveStaf((_, resolvedNow) => ({
+                                          tupoksiSpesifikList: resolvedNow.tupoksiSpesifikList.map(
+                                            x =>
+                                              x.id === item.id
+                                                ? { ...x, targetWaktu: e.target.value }
+                                                : x
+                                          )
+                                        }))
+                                      }
+                                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block font-semibold text-slate-600 mb-0.5">
+                                      Output Dokumen
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={item.outputDokumen}
+                                      onChange={e =>
+                                        patchActiveStaf((_, resolvedNow) => ({
+                                          tupoksiSpesifikList: resolvedNow.tupoksiSpesifikList.map(
+                                            x =>
+                                              x.id === item.id
+                                                ? { ...x, outputDokumen: e.target.value }
+                                                : x
+                                          )
+                                        }))
+                                      }
+                                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg font-medium"
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+                            ))}
+
+                          {activeResolved.tupoksiSpesifikList.filter(item =>
+                            filterStafFrekuensi === 'all'
+                              ? true
+                              : item.frekuensi === filterStafFrekuensi
+                          ).length === 0 && (
+                            <div className="border border-dashed border-slate-300 rounded-xl p-6 text-center text-slate-500">
+                              Belum ada uraian tupoksi pada filter periode{' '}
+                              <strong>
+                                {filterStafFrekuensi === 'all' ? 'ini' : filterStafFrekuensi}
+                              </strong>
+                              . Klik <strong>Tambah Uraian Tupoksi Baru</strong> atau pilih dari{' '}
+                              <strong>Bank Template TU SMAN 9</strong>.
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* TAB 4: RAPAT AWAL PERMULAAN TAHUN 2026 */}
       {activeTab === 'rapat_awal' && (
         <div className="no-print print:hidden space-y-4">
           <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 text-xs">
@@ -1559,7 +3801,11 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
                         jabatan: person.jabatan || (g ? 'Guru / Wakasek' : 'Staf TU'),
                         unsur: g ? 'Pendidik / Wakasek' : 'Tenaga Kependidikan',
                         hadir: true,
-                        keterangan: 'Undangan Tambahan'
+                        keterangan: 'Undangan Tambahan',
+                        parafSeed: computeParafSeed(
+                          `${person.id}|${person.nama}|${Date.now()}`,
+                          bundle.rapatAwal.pesertaList.length + 1
+                        )
                       };
                       updateBundle(prev => ({
                         ...prev,
@@ -1586,6 +3832,33 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
                   <button
                     type="button"
                     onClick={() => {
+                      const salt = Date.now();
+                      updateBundle(prev => ({
+                        ...prev,
+                        rapatAwal: {
+                          ...prev.rapatAwal,
+                          pesertaList: prev.rapatAwal.pesertaList.map((ps, idx) => ({
+                            ...ps,
+                            parafSeed: computeParafSeed(
+                              `${ps.id}|${ps.nama}|${salt}`,
+                              idx + 17
+                            )
+                          }))
+                        }
+                      }));
+                      showToast(
+                        'success',
+                        'Seluruh tanda tangan / paraf peserta diacak ulang (unik tiap orang).'
+                      );
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold border border-blue-200 bg-blue-50 text-blue-700 rounded-lg hover:bg-blue-100 cursor-pointer"
+                  >
+                    <Shuffle className="w-3.5 h-3.5" />
+                    Acak Ulang Semua TTD/Paraf
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
                       const rebuilt = buildDefaultRapatPesertaFromStaf(bundle.stafTuList, profile);
                       updateBundle(prev => ({
                         ...prev,
@@ -1608,8 +3881,9 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
                       <th className="px-2.5 py-2 w-10 text-center">No</th>
                       <th className="px-2.5 py-2 text-left">Nama Peserta</th>
                       <th className="px-2.5 py-2 text-left">Jabatan</th>
-                      <th className="px-2.5 py-2 text-center w-24">Hadir</th>
+                      <th className="px-2.5 py-2 text-center w-20">Hadir</th>
                       <th className="px-2.5 py-2 text-left">Keterangan</th>
+                      <th className="px-2.5 py-2 text-center w-36">Paraf / TTD Unik</th>
                       <th className="px-2 py-2 w-10"></th>
                     </tr>
                   </thead>
@@ -1688,6 +3962,47 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
                             }
                             className="w-full px-2 py-1 border border-slate-200 rounded"
                           />
+                        </td>
+                        <td className="px-2 py-1 text-center">
+                          {p.hadir ? (
+                            <div className="inline-flex items-center gap-1">
+                              <RandomParafSignatureSvg
+                                seedKey={`${p.id}|${p.nama}`}
+                                seedNumber={p.parafSeed}
+                                rowIndex={idx}
+                                compact
+                                className="w-[74px] h-[26px]"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateBundle(prev => ({
+                                    ...prev,
+                                    rapatAwal: {
+                                      ...prev.rapatAwal,
+                                      pesertaList: prev.rapatAwal.pesertaList.map(x =>
+                                        x.id === p.id
+                                          ? {
+                                              ...x,
+                                              parafSeed: computeParafSeed(
+                                                `${x.id}|${Date.now()}|${Math.random()}`,
+                                                idx + 3
+                                              )
+                                            }
+                                          : x
+                                      )
+                                    }
+                                  }))
+                                }
+                                title="Acak ulang paraf baris ini"
+                                className="p-1 text-slate-400 hover:text-blue-600 cursor-pointer"
+                              >
+                                <Shuffle className="w-3 h-3" />
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-slate-400">-</span>
+                          )}
                         </td>
                         <td className="px-2 py-1.5 text-center">
                           <button
@@ -2314,10 +4629,11 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
               onPreviewZoomChange={setPreviewZoomPct}
               zoomPresets={[60, 75, 85, 100]}
             />
-            <div className="flex items-center gap-2 text-xs text-slate-600">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            <div className="flex items-center gap-2 text-xs text-slate-600 tabular-nums">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>
-                Kertas {paperSize} ({pageWidthMm}×{pageHeightMm} mm) · siap cetak atau Simpan PDF
+                Standar Dinas {paperSize} ({pageWidthMm}×{pageHeightMm} mm) · Margin 13/14/14/17 mm ·
+                Presisi Tanpa Halaman Berlebih
               </span>
             </div>
           </div>
@@ -2332,7 +4648,7 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
                 style={{
                   width: `${pageWidthMm}mm`,
                   minHeight: `${pageHeightMm}mm`,
-                  padding: '14mm 15mm',
+                  padding: '13mm 14mm 14mm 17mm',
                   ...typoVars
                 }}
               >
@@ -2340,6 +4656,7 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
                   bundle={bundle}
                   profile={profile}
                   sectionMode={sectionMode}
+                  paperSize={paperSize}
                   fallbackTtdKsUrl={fallbackTtdKsUrl}
                   fallbackStempelUrl={fallbackStempelUrl}
                 />

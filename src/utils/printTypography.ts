@@ -141,7 +141,7 @@ export const getStoredPrintTypography = (
       fontScalePct:
         typeof parsed.fontScalePct === 'number' &&
         parsed.fontScalePct >= 85 &&
-        parsed.fontScalePct <= 125
+        parsed.fontScalePct <= 145
           ? parsed.fontScalePct
           : base.fontScalePct
     };

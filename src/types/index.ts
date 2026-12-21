@@ -1410,9 +1410,29 @@ export interface SkKeputusanRecord {
 
 // ================= PROGRAM KERJA TATA USAHA TAHUNAN =================
 
+export type ProgramKerjaTuStafTupoksiFrekuensi =
+  | 'Harian'
+  | 'Mingguan'
+  | 'Bulanan'
+  | 'Semesteran'
+  | 'Tahunan'
+  | 'Insidental';
+
+export interface ProgramKerjaTuStafTupoksiDetailItem {
+  id: string;
+  bidangTerkait: string;
+  namaTugas: string;
+  frekuensi: ProgramKerjaTuStafTupoksiFrekuensi;
+  uraianPelaksanaan: string;
+  indikatorKinerja: string;
+  outputDokumen: string;
+  targetWaktu?: string;
+}
+
 export interface ProgramKerjaTuStafItem {
   id: string;
   sourceId?: string;
+  kodeJabatan?: string;
   nama: string;
   gelar?: string;
   nip: string;
@@ -1420,6 +1440,9 @@ export interface ProgramKerjaTuStafItem {
   jabatanTu: string;
   urusanUtama: string;
   rincianTugas: string;
+  atasanLangsung?: string;
+  fungsiSpesifik?: string[];
+  tupoksiSpesifikList?: ProgramKerjaTuStafTupoksiDetailItem[];
 }
 
 export interface ProgramKerjaTuKoordinasiItem {
@@ -1445,6 +1468,18 @@ export interface ProgramKerjaTuRapatPeserta {
   unsur: string;
   hadir: boolean;
   keterangan: string;
+  parafSeed?: number;
+}
+
+export interface ProgramKerjaTuTupoksiBidangItem {
+  id: string;
+  kodeBidang: string;
+  namaBidang: string;
+  penanggungJawab: string;
+  tugasPokok: string;
+  fungsiList: string[];
+  rincianUraianPekerjaan: string[];
+  hasilKerjaDokumen: string;
 }
 
 export interface ProgramKerjaTuRapatAwal {
@@ -1521,6 +1556,7 @@ export interface ProgramKerjaTuBundle {
   ruangLingkup: string[];
   stafTuList: ProgramKerjaTuStafItem[];
   koordinasiList: ProgramKerjaTuKoordinasiItem[];
+  tupoksiBidangList?: ProgramKerjaTuTupoksiBidangItem[];
   rapatAwal: ProgramKerjaTuRapatAwal;
   bidangProgramList: ProgramKerjaTuBidangItem[];
   agendaTahunanList: ProgramKerjaTuAgendaBulanItem[];
@@ -1529,6 +1565,85 @@ export interface ProgramKerjaTuBundle {
   tampilkanTtdStempel: boolean;
   tampilkanQrVerifikasi: boolean;
   recordedToSuratKeluar?: boolean;
+  updatedAt: string;
+}
+
+export interface KontrakKerjaPasalPoint {
+  id: string;
+  label?: string; // e.g., '1', '2', 'a', 'b'
+  text: string;
+  subPoints?: KontrakKerjaPasalPoint[];
+}
+
+export interface KontrakKerjaPasal {
+  id: string;
+  nomor: number;
+  judul?: string; // optional subtitle
+  pengantar?: string; // optional lead paragraph before numbered points
+  poinList: KontrakKerjaPasalPoint[];
+}
+
+export interface KontrakKerjaPihakPertama {
+  nama: string;
+  nip: string;
+  pangkatGolongan: string;
+  jabatan: string;
+  unitKerja: string;
+  keteranganKuasa: string;
+}
+
+export interface KontrakKerjaPihakKedua {
+  sourceGtkId?: string;
+  sourceKategori?: 'guru' | 'tendik' | 'manual';
+  nama: string;
+  jenisKelamin: 'Laki - Laki' | 'Perempuan' | string;
+  tempatTanggalLahir: string;
+  jabatan: string;
+  alamatKtp: string;
+  alamatDomisili: string;
+  noHp: string;
+  nik?: string;
+}
+
+export interface KontrakKerjaSaksi {
+  nama: string;
+  nip?: string;
+  jabatan?: string;
+}
+
+export type KontrakKerjaStatus = 'Aktif' | 'Draf' | 'Berakhir' | 'Diperpanjang' | 'Dibatalkan';
+
+export interface KontrakKerjaRecord {
+  id: string;
+  judulDokumen: string;
+  nomorKontrak: string;
+  tahunAnggaran: number;
+  hari: string;
+  tanggalPembuatan: string; // ISO YYYY-MM-DD
+  waktuPukul: string; // e.g., '09.05 WIB'
+  tempatKesepakatan: string; // e.g., 'Ruang Kepala Sekolah'
+  masaMulai: string; // ISO YYYY-MM-DD
+  masaSelesai: string; // ISO YYYY-MM-DD
+  potonganHarianLabel: string; // e.g., '100 rb / hari'
+  status: KontrakKerjaStatus;
+  pihakPertama: KontrakKerjaPihakPertama;
+  pihakKedua: KontrakKerjaPihakKedua;
+  teksPembukaParaPihak: string;
+  pasalList: KontrakKerjaPasal[];
+  teksPenutup: string;
+  kotaTtd: string;
+  tanggalTtd: string; // ISO YYYY-MM-DD
+  tampilkanMeterai: boolean;
+  labelMeterai: string;
+  tampilkanTtdStempelKs: boolean;
+  tampilkanTtdSaksi: boolean;
+  saksi1: KontrakKerjaSaksi;
+  saksi2?: KontrakKerjaSaksi;
+  tampilkanSaksi2?: boolean;
+  tembusanList: string[];
+  modeHalaman: 'dua_halaman_presisi' | 'mengalir';
+  recordedToSuratKeluar?: boolean;
+  catatanInternal?: string;
   updatedAt: string;
 }
 
@@ -1567,6 +1682,7 @@ export interface DatabaseSnapshot {
   cutiRecords?: CutiPegawaiRecord[];
   skRecords?: SkKeputusanRecord[];
   programKerjaTu?: ProgramKerjaTuBundle;
+  kontrakKerjaRecords?: KontrakKerjaRecord[];
   auditLogs: AuditLog[];
   backupHistory: BackupRecord[];
 }

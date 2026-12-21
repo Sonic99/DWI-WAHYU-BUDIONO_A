@@ -34,7 +34,9 @@ import {
   Award,
   FileBadge2,
   ClipboardList,
-  Save
+  Save,
+  UserCheck,
+  FileSignature
 } from 'lucide-react';
 import { UserRole } from '../types';
 import type { RepositorySyncStatus } from '../services/repositorySyncService';
@@ -53,6 +55,7 @@ interface SidebarProps {
   };
   onSaveAllAndOpenRepository?: () => void;
   repoStatus?: RepositorySyncStatus;
+  prokerTuSubActiveTarget?: 'struktur_tu' | 'tupoksi_staf' | null;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -63,7 +66,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggle,
   counts,
   onSaveAllAndOpenRepository,
-  repoStatus
+  repoStatus,
+  prokerTuSubActiveTarget
 }) => {
   const isAllowed = (roles: UserRole[]) => roles.includes(userRole);
 
@@ -151,11 +155,39 @@ export const Sidebar: React.FC<SidebarProps> = ({
       roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf'] as UserRole[]
     },
     {
+      id: 'kontrak-kerja',
+      label: 'Kontrak Kerja (PKWT)',
+      shortLabel: 'Kontrak',
+      icon: FileSignature,
+      badgeFull: 'Meterai & Pasal',
+      roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek'] as UserRole[]
+    },
+    {
       id: 'program-kerja-tu',
       label: 'Program Kerja Tata Usaha 2026',
       shortLabel: 'Proker TU',
       icon: ClipboardList,
       badgeFull: 'Rancangan & Agenda',
+      roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf'] as UserRole[]
+    },
+    {
+      id: 'program-kerja-tu-struktur',
+      label: 'Struktur Organisasi TU',
+      shortLabel: 'Struktur TU',
+      icon: Network,
+      badgeFull: 'Bagan & Tupoksi',
+      isSubMenu: true,
+      parentId: 'program-kerja-tu',
+      roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf'] as UserRole[]
+    },
+    {
+      id: 'program-kerja-tu-tupoksi',
+      label: 'Detail Tupoksi Staf TU',
+      shortLabel: 'Tupoksi Staf',
+      icon: UserCheck,
+      badgeFull: 'Sub-Menu TU',
+      isSubMenu: true,
+      parentId: 'program-kerja-tu',
       roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf'] as UserRole[]
     },
     {
@@ -357,19 +389,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
             )}
             {navItems.filter(item => isAllowed(item.roles)).map(item => {
               const Icon = item.icon;
-              const isActive = currentTab === item.id;
+              const isSub = Boolean((item as { isSubMenu?: boolean }).isSubMenu);
+              const isActive =
+                item.id === 'program-kerja-tu-struktur'
+                  ? currentTab === 'program-kerja-tu' && prokerTuSubActiveTarget === 'struktur_tu'
+                  : item.id === 'program-kerja-tu-tupoksi'
+                    ? currentTab === 'program-kerja-tu' && prokerTuSubActiveTarget === 'tupoksi_staf'
+                    : item.id === 'program-kerja-tu'
+                      ? currentTab === 'program-kerja-tu' && !prokerTuSubActiveTarget
+                      : currentTab === item.id;
               return (
-                <div key={item.id} className="relative group">
+                <div key={item.id} className={`relative group ${isSub && isOpen ? 'pl-4' : ''}`}>
                   <button
                     onClick={() => onNavigate(item.id)}
-                    className={`w-full flex items-center rounded-lg transition-all ${
+                    className={`w-full flex items-center rounded-lg transition-all cursor-pointer ${
                       isOpen
                         ? 'justify-between px-3 py-2 text-xs font-medium'
                         : 'justify-center p-2.5 text-xs'
                     } ${
                       isActive
                         ? 'bg-blue-600 text-white font-semibold shadow-md shadow-blue-600/30'
-                        : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                        : isSub
+                          ? 'text-slate-300/90 hover:bg-slate-800/80 hover:text-white border border-slate-800/80'
+                          : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
                     }`}
                   >
                     <div className="flex items-center gap-3 truncate">

@@ -98,6 +98,7 @@ import { KartuMasterGtkView } from './components/KartuMasterGtkView';
 import { DenahRuangView } from './components/DenahRuangView';
 import { SkpPegawaiView } from './components/SkpPegawaiView';
 import { CutiSkKedinasanView } from './components/CutiSkKedinasanView';
+import { KontrakKerjaView } from './components/KontrakKerjaView';
 import { ProgramKerjaTuView } from './components/ProgramKerjaTuView';
 import {
   JadwalPengawasScanPortal,
@@ -282,6 +283,10 @@ export default function App() {
   // Pre-selection bridge from Master Data to Letter Generator
   const [letterPreSelection, setLetterPreSelection] = useState<{ type: 'siswa' | 'guru' | 'tendik'; data: Siswa | Guru | Tendik } | null>(null);
   const [selectedKartuGtkId, setSelectedKartuGtkId] = useState<string | null>(null);
+  const [prokerTuRequestedSubMenu, setProkerTuRequestedSubMenu] = useState<{
+    target: 'struktur_tu' | 'tupoksi_bidang' | 'tupoksi_staf';
+    nonce: number;
+  } | null>(null);
 
   // Modals
   const [disposisiSurat, setDisposisiSurat] = useState<SuratMasuk | null>(null);
@@ -941,13 +946,35 @@ export default function App() {
         {!isFocusMode && (
           <Sidebar
             currentTab={currentTab}
-            onNavigate={setCurrentTab}
+            onNavigate={tab => {
+              if (tab === 'program-kerja-tu-struktur') {
+                setCurrentTab('program-kerja-tu');
+                setProkerTuRequestedSubMenu({ target: 'struktur_tu', nonce: Date.now() });
+                return;
+              }
+              if (tab === 'program-kerja-tu-tupoksi') {
+                setCurrentTab('program-kerja-tu');
+                setProkerTuRequestedSubMenu({ target: 'tupoksi_staf', nonce: Date.now() });
+                return;
+              }
+              if (tab === 'program-kerja-tu') {
+                setProkerTuRequestedSubMenu(null);
+              }
+              setCurrentTab(tab);
+            }}
             userRole={currentUser.role}
             isOpen={isSidebarOpen}
             onToggle={toggleSidebar}
             counts={counts}
             onSaveAllAndOpenRepository={() => void handleSaveAllToRepositoryAndOpenRepo()}
             repoStatus={repoStatus}
+            prokerTuSubActiveTarget={
+              currentTab === 'program-kerja-tu' &&
+              (prokerTuRequestedSubMenu?.target === 'struktur_tu' ||
+                prokerTuRequestedSubMenu?.target === 'tupoksi_staf')
+                ? prokerTuRequestedSubMenu.target
+                : null
+            }
           />
         )}
 
@@ -1254,6 +1281,20 @@ export default function App() {
               />
             )}
 
+            {/* View: Surat Perjanjian Kontrak Kerja Tertentu (PKWT) */}
+            {currentTab === 'kontrak-kerja' && (
+              <KontrakKerjaView
+                key={`kontrak-kerja-${dbRevision}`}
+                profile={schoolProfile}
+                currentUser={currentUser}
+                guruList={guruList}
+                tendikList={tendikList}
+                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
+                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                onSaveToSuratKeluar={handleSaveSuratKeluar}
+              />
+            )}
+
             {/* View: Program Kerja Tata Usaha Tahun 2026 */}
             {currentTab === 'program-kerja-tu' && (
               <ProgramKerjaTuView
@@ -1265,6 +1306,7 @@ export default function App() {
                 fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
                 fallbackStempelUrl={kartuUjianSettings.stempelUrl}
                 onSaveToSuratKeluar={handleSaveSuratKeluar}
+                requestedSubMenu={prokerTuRequestedSubMenu}
               />
             )}
 
