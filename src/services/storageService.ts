@@ -38,7 +38,8 @@ import {
   CutiPegawaiRecord,
   SkKeputusanRecord,
   ProgramKerjaTuBundle,
-  KontrakKerjaRecord
+  KontrakKerjaRecord,
+  DirektoriKepegawaianBundle
 } from '../types';
 import { createInitialSkpRecords } from '../utils/skpPresets';
 import {
@@ -47,6 +48,8 @@ import {
 } from '../utils/cutiSkPresets';
 import { createInitialProgramKerjaTuBundle } from '../utils/programKerjaTuPresets';
 import { createInitialKontrakKerjaRecords } from '../utils/kontrakKerjaPresets';
+import { createInitialDirektoriBundle } from '../utils/direktoriBerkasPresets';
+import { clearAllBerkasVaultFiles } from './berkasVaultStorage';
 import {
   INITIAL_KURIKULUM_REPO_SEEDS,
   INITIAL_BUKU_INDUK_CONFIG,
@@ -174,7 +177,8 @@ const STORAGE_KEYS = {
   CUTI_RECORDS: 'sip_tu_cuti_records_v1',
   SK_RECORDS: 'sip_tu_sk_records_v1',
   PROGRAM_KERJA_TU: 'sip_tu_program_kerja_tu_v1',
-  KONTRAK_KERJA_RECORDS: 'sip_tu_kontrak_kerja_records_v1'
+  KONTRAK_KERJA_RECORDS: 'sip_tu_kontrak_kerja_records_v1',
+  DIREKTORI_KEPEGAWAIAN: 'sip_tu_direktori_kepegawaian_v1'
 };
 
 export type PurgableDatabaseModule =
@@ -188,6 +192,7 @@ export type PurgableDatabaseModule =
   | 'cuti_sk'
   | 'program_kerja_tu'
   | 'kontrak_kerja'
+  | 'direktori_berkas'
   | 'panitia'
   | 'audit'
   | 'backup';
@@ -2182,6 +2187,7 @@ export const generateDatabaseSnapshot = (): DatabaseSnapshot => {
     skpRecords: getStoredSkpRecords(),
     programKerjaTu: getStoredProgramKerjaTu() || undefined,
     kontrakKerjaRecords: getStoredKontrakKerjaRecords(),
+    direktoriKepegawaian: getStoredDirektoriKepegawaian(),
     users: getStoredUsers().map(u => ({ ...u, pin: '******' })), // Mask security PIN on export
     auditLogs: getStoredAuditLogs(),
     backupHistory: getStoredBackupHistory()
@@ -5484,6 +5490,12 @@ export const clearDatabaseModules = (
     clearedCounts.kontrak_kerja = getStoredKontrakKerjaRecords().length;
     saveStoredKontrakKerjaRecords([]);
   }
+  if (modules.includes('direktori_berkas')) {
+    const dir = getStoredDirektoriKepegawaian();
+    clearedCounts.direktori_berkas = dir.berkasList.length + dir.gajiList.length;
+    saveStoredDirektoriKepegawaian(createInitialDirektoriBundle());
+    void clearAllBerkasVaultFiles();
+  }
   if (modules.includes('panitia')) {
     clearedCounts.panitia = getStoredPanitiaPengawas().length;
     saveStoredPanitiaPengawas([]);
@@ -6549,6 +6561,58 @@ export const saveStoredKontrakKerjaRecords = (records: KontrakKerjaRecord[]): vo
   emitRepositoryMutation('kontrak_kerja_records');
 };
 
+export const getStoredDirektoriKepegawaian = (): DirektoriKepegawaianBundle => {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.DIREKTORI_KEPEGAWAIAN);
+    if (!raw) {
+      const seeded = createInitialDirektoriBundle();
+      localStorage.setItem(STORAGE_KEYS.DIREKTORI_KEPEGAWAIAN, JSON.stringify(seeded));
+      return seeded;
+    }
+    const parsed = JSON.parse(raw) as Partial<DirektoriKepegawaianBundle>;
+    const fallback = createInitialDirektoriBundle();
+    const baseFolders =
+      Array.isArray(parsed.folders) && parsed.folders.length > 0
+        ? [...parsed.folders]
+        : [...fallback.folders];
+    const hasGajiBerkalaFolder = baseFolders.some(f => f.id === 'fld-gaji-berkala');
+    if (!hasGajiBerkalaFolder) {
+      const berkalaFolder = fallback.folders.find(f => f.id === 'fld-gaji-berkala');
+      if (berkalaFolder) {
+        const lastGajiIdx = baseFolders.reduce(
+          (acc, f, idx) => (f.kategori === 'gaji' ? idx : acc),
+          -1
+        );
+        if (lastGajiIdx >= 0) {
+          baseFolders.splice(lastGajiIdx + 1, 0, berkalaFolder);
+        } else {
+          baseFolders.push(berkalaFolder);
+        }
+      }
+    }
+    return {
+      folders: baseFolders,
+      berkasList: Array.isArray(parsed.berkasList) ? parsed.berkasList : [],
+      gajiList: Array.isArray(parsed.gajiList) ? parsed.gajiList : [],
+      kgbRecords: Array.isArray(parsed.kgbRecords) ? parsed.kgbRecords : [],
+      updatedAt: parsed.updatedAt || new Date().toISOString()
+    };
+  } catch {
+    return createInitialDirektoriBundle();
+  }
+};
+
+export const saveStoredDirektoriKepegawaian = (
+  bundle: DirektoriKepegawaianBundle
+): void => {
+  try {
+    localStorage.setItem(STORAGE_KEYS.DIREKTORI_KEPEGAWAIAN, JSON.stringify(bundle));
+  } catch {
+    // ignore quota fallback
+  }
+  emitRepositoryMutation('direktori_kepegawaian');
+};
+
 export interface RepositoryModuleExportItem {
   moduleKey: string;
   recordCount: number;
@@ -6581,6 +6645,7 @@ export const exportAllRepositoryModulesBundle = (overrides?: {
   const skList = getStoredSkRecords();
   const programKerjaTu = getStoredProgramKerjaTu();
   const kontrakKerjaList = getStoredKontrakKerjaRecords();
+  const direktoriKepegawaian = getStoredDirektoriKepegawaian();
   const panitia = getStoredPanitiaPengawas();
   const auditLogs = getStoredAuditLogs();
   const backupHistory = getStoredBackupHistory();
@@ -6723,6 +6788,12 @@ export const exportAllRepositoryModulesBundle = (overrides?: {
       moduleKey: 'kontrak_kerja_records',
       recordCount: kontrakKerjaList.length,
       payload: { items: kontrakKerjaList }
+    },
+    {
+      moduleKey: 'direktori_kepegawaian',
+      recordCount:
+        direktoriKepegawaian.berkasList.length + direktoriKepegawaian.gajiList.length,
+      payload: { bundle: direktoriKepegawaian }
     },
     {
       moduleKey: 'audit_logs',
@@ -6942,6 +7013,10 @@ export const applyAllRepositoryModulesBundle = (
       }
       localStorage.setItem(STORAGE_KEYS.KONTRAK_KERJA_RECORDS, JSON.stringify(items));
     }
+    if (modulesByKey.direktori_kepegawaian && modulesByKey.direktori_kepegawaian.bundle) {
+      const bundle = modulesByKey.direktori_kepegawaian.bundle as DirektoriKepegawaianBundle;
+      localStorage.setItem(STORAGE_KEYS.DIREKTORI_KEPEGAWAIAN, JSON.stringify(bundle));
+    }
     if (modulesByKey.audit_logs && Array.isArray(modulesByKey.audit_logs.items)) {
       if (modulesByKey.audit_logs.items.length === 0) markModulesDummyPurged(['audit']);
       localStorage.setItem(
@@ -6981,6 +7056,7 @@ export const clearEntireDatabaseToZero = (): { clearedCount: number } => {
       'cuti_sk',
       'program_kerja_tu',
       'kontrak_kerja',
+      'direktori_berkas',
       'panitia',
       'backup',
       'audit'

@@ -20,8 +20,12 @@ import {
   PanitiaPengawasItem,
   KartuPanitiaSettings,
   TempelRuangConfigBundle,
-  StrukturOrganisasiBundle
+  StrukturOrganisasiBundle,
+  SkKeputusanRecord,
+  KontrakKerjaRecord
 } from './types';
+import { getStoredSkRecords } from './services/storageService';
+import { createSkIndividuFromKontrak } from './utils/cutiSkPresets';
 import { 
   getStoredSchoolProfile, 
   saveStoredSchoolProfile, 
@@ -99,6 +103,7 @@ import { DenahRuangView } from './components/DenahRuangView';
 import { SkpPegawaiView } from './components/SkpPegawaiView';
 import { CutiSkKedinasanView } from './components/CutiSkKedinasanView';
 import { KontrakKerjaView } from './components/KontrakKerjaView';
+import { DirektoriKepegawaianView } from './components/DirektoriKepegawaianView';
 import { ProgramKerjaTuView } from './components/ProgramKerjaTuView';
 import {
   JadwalPengawasScanPortal,
@@ -287,6 +292,7 @@ export default function App() {
     target: 'struktur_tu' | 'tupoksi_bidang' | 'tupoksi_staf';
     nonce: number;
   } | null>(null);
+  const [pendingSkIndividu, setPendingSkIndividu] = useState<SkKeputusanRecord | null>(null);
 
   // Modals
   const [disposisiSurat, setDisposisiSurat] = useState<SuratMasuk | null>(null);
@@ -795,7 +801,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col text-slate-800 font-sans print:bg-white print:min-h-0">
+    <div className="h-screen overflow-hidden bg-slate-100 flex flex-col text-slate-800 font-sans print:bg-white print:h-auto print:min-h-0 print:overflow-visible">
       {/* Top Header Bar */}
       {!isFocusMode && (
         <Header
@@ -941,7 +947,7 @@ export default function App() {
       </div>
 
       {/* Main Container */}
-      <div className="flex-1 flex overflow-hidden relative print:block print:overflow-visible">
+      <div className="flex-1 min-h-0 flex overflow-hidden relative print:block print:overflow-visible">
         {/* Sidebar with slide toggle */}
         {!isFocusMode && (
           <Sidebar
@@ -979,7 +985,7 @@ export default function App() {
         )}
 
         {/* Content Area */}
-        <main className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8 transition-all duration-300 print:overflow-visible print:p-0 print:bg-white">
+        <main className="flex-1 min-h-0 overflow-y-auto main-scroll p-4 md:p-6 lg:p-8 transition-all duration-300 print:overflow-visible print:p-0 print:bg-white">
           <div className="max-w-7xl mx-auto print:max-w-none print:w-full print:m-0">
             {appBannerMessage && (
               <div
@@ -1278,6 +1284,8 @@ export default function App() {
                 fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
                 fallbackStempelUrl={kartuUjianSettings.stempelUrl}
                 onSaveToSuratKeluar={handleSaveSuratKeluar}
+                initialSkToOpen={pendingSkIndividu}
+                onInitialSkConsumed={() => setPendingSkIndividu(null)}
               />
             )}
 
@@ -1292,6 +1300,23 @@ export default function App() {
                 fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
                 fallbackStempelUrl={kartuUjianSettings.stempelUrl}
                 onSaveToSuratKeluar={handleSaveSuratKeluar}
+                onIssueSkIndividu={(kontrak: KontrakKerjaRecord) => {
+                  const seq = getStoredSkRecords().length + 1;
+                  const skDraft = createSkIndividuFromKontrak(kontrak, schoolProfile, seq);
+                  setPendingSkIndividu(skDraft);
+                  setCurrentTab('cuti-sk');
+                }}
+              />
+            )}
+
+            {/* View: Direktori Kepegawaian, Gaji & Berkas Penting */}
+            {currentTab === 'direktori-berkas' && (
+              <DirektoriKepegawaianView
+                key={`direktori-berkas-${dbRevision}`}
+                profile={schoolProfile}
+                currentUser={currentUser}
+                guruList={guruList}
+                tendikList={tendikList}
               />
             )}
 

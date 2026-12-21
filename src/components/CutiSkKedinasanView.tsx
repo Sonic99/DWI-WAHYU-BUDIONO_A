@@ -6,6 +6,7 @@ import {
   CutiPegawaiRecord,
   Guru,
   SchoolProfile,
+  SkIndividuKontrakDetail,
   SkKategoriPresetId,
   SkKeputusanRecord,
   SkPersonelItem,
@@ -16,9 +17,11 @@ import {
 import {
   appendAuditLog,
   getStoredCutiRecords,
+  getStoredKontrakKerjaRecords,
   getStoredPresensiConfig,
   getStoredSkRecords,
   saveStoredCutiRecords,
+  saveStoredKontrakKerjaRecords,
   saveStoredSkRecords
 } from '../services/storageService';
 import {
@@ -27,14 +30,17 @@ import {
   computeMasaKerjaApproximate,
   computeWorkingDaysBetween,
   createBlankCutiRecord,
+  createSkIndividuFromKontrak,
   createSkRecordFromPreset,
   CUTI_REGULATION_META,
   CUTI_STATUS_LABELS,
+  DEFAULT_SK_INDIVIDU_CHECKLIST,
   evaluateCutiCompliance,
   formatPegawaiTempatTanggalLahir,
   formatTanggalIndoPanjang,
   mapGtkToSkPersonel,
-  SK_PRESETS
+  SK_PRESETS,
+  syncSkIndividuWording
 } from '../utils/cutiSkPresets';
 import { CutiOfficialPrintSheet, SkOfficialPrintSheet } from './CutiSkOfficialPrint';
 import { resolveDirectImageUrl } from './ExamCardBarcode';
@@ -82,6 +88,8 @@ interface CutiSkKedinasanViewProps {
   fallbackTtdKsUrl?: string;
   fallbackStempelUrl?: string;
   onSaveToSuratKeluar: (surat: SuratKeluar, isNew: boolean) => void;
+  initialSkToOpen?: SkKeputusanRecord | null;
+  onInitialSkConsumed?: () => void;
 }
 
 type WorkspaceTab = 'form_cuti' | 'pembuatan_sk' | 'arsip';
@@ -95,9 +103,13 @@ export const CutiSkKedinasanView: React.FC<CutiSkKedinasanViewProps> = ({
   tendikList,
   fallbackTtdKsUrl,
   fallbackStempelUrl,
-  onSaveToSuratKeluar
+  onSaveToSuratKeluar,
+  initialSkToOpen,
+  onInitialSkConsumed
 }) => {
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('form_cuti');
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>(
+    initialSkToOpen ? 'pembuatan_sk' : 'form_cuti'
+  );
   const [cutiRecords, setCutiRecords] = useState<CutiPegawaiRecord[]>(() =>
     getStoredCutiRecords()
   );
@@ -133,15 +145,30 @@ export const CutiSkKedinasanView: React.FC<CutiSkKedinasanViewProps> = ({
   });
 
   const [activeSkId, setActiveSkId] = useState<string>(
-    () => getStoredSkRecords()[0]?.id || ''
+    () => (initialSkToOpen ? '' : getStoredSkRecords()[0]?.id || '')
   );
   const [skDraft, setSkDraft] = useState<SkKeputusanRecord>(() => {
+    if (initialSkToOpen) return initialSkToOpen;
     const existing = getStoredSkRecords()[0];
     return (
       existing ||
       createSkRecordFromPreset('pembagian_tugas_mengajar', profile, 1, guruList, tendikList)
     );
   });
+  const kontrakList = useMemo(() => getStoredKontrakKerjaRecords(), [activeTab, skDraft.presetId]);
+
+  useEffect(() => {
+    if (!initialSkToOpen) return;
+    setActiveTab('pembuatan_sk');
+    setActiveSkId('');
+    setSkDraft(initialSkToOpen);
+    showToast(
+      'info',
+      `Draf SK Individu perpanjangan kontrak untuk ${initialSkToOpen.skIndividuDetail?.pegawaiNama || 'pegawai'} siap diperiksa dan disimpan.`
+    );
+    onInitialSkConsumed?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialSkToOpen]);
 
   // Preview / Print Preferences
   const [cutiSheetMode, setCutiSheetMode] = useState<CutiSheetMode>('formulir_bkn');
@@ -488,11 +515,138 @@ export const CutiSkKedinasanView: React.FC<CutiSkKedinasanViewProps> = ({
     setSkRecords(updatedList);
     setActiveSkId(savedItem.id);
     setSkDraft(savedItem);
+
+    // Sync source PKWT contract status to 'Diperpanjang' when SK Individu is finalized
+    if (
+      savedItem.presetId === 'sk_individu_kontrak' &&
+      savedItem.statusSk === 'Ditetapkan' &&
+      savedItem.skIndividuDetail?.sourceKontrakId
+    ) {
+      const existingKontrak = getStoredKontrakKerjaRecords();
+      const targetId = savedItem.skIndividuDetail.sourceKontrakId;
+      if (existingKontrak.some(k => k.id === targetId && k.status !== 'Diperpanjang')) {
+        saveStoredKontrakKerjaRecords(
+          existingKontrak.map(k =>
+            k.id === targetId
+              ? {
+                  ...k,
+                  status: 'Diperpanjang',
+                  catatanInternal: `Diperpanjang melalui SK Individu Nomor ${savedItem.nomorSk} (TA ${savedItem.skIndividuDetail?.tahunAnggaranBaru}).`,
+                  updatedAt: nowIso
+                }
+              : k
+          )
+        );
+      }
+    }
+
     appendAuditLog(
       exists ? 'EDIT_SK_DINAS' : 'TAMBAH_SK_DINAS',
       `Menyimpan SK Kepala Sekolah Nomor ${savedItem.nomorSk} tentang ${savedItem.tentang}.`
     );
     showToast('success', 'Surat Keputusan (SK) resmi berhasil disimpan ke repositori.');
+  };
+
+  const ensureSkIndividuDetail = (prev: SkKeputusanRecord): SkIndividuKontrakDetail =>
+    prev.skIndividuDetail || {
+      pegawaiNama: '',
+      pegawaiNip: '',
+      pegawaiTempatTanggalLahir: '-',
+      pegawaiJenisKelamin: 'Laki - Laki',
+      pegawaiPendidikan: '',
+      pegawaiJabatan: 'Guru Kontrak Sekolah',
+      pegawaiAlamat: '-',
+      pegawaiNoHp: '-',
+      unitTugas: profile.namaSekolah || 'SMA Negeri 9 Surabaya',
+      tahunAnggaranBaru: new Date().getFullYear() + 1,
+      masaMulaiBaru: `${new Date().getFullYear() + 1}-01-01`,
+      masaSelesaiBaru: `${new Date().getFullYear() + 1}-12-31`,
+      predikatEvaluasi: 'Cakap & Memenuhi Persyaratan (Baik)',
+      dasarEvaluasi: 'Evaluasi Kinerja dan Analisis Kebutuhan Guru/Pegawai',
+      keteranganHonorarium: 'Dibayarkan setiap bulan sesuai anggaran sekolah dan ketentuan perjanjian kerja',
+      checklistPersyaratan: DEFAULT_SK_INDIVIDU_CHECKLIST()
+    };
+
+  const updateSkIndividuDetail = (
+    updater: (detail: SkIndividuKontrakDetail) => SkIndividuKontrakDetail
+  ) => {
+    setSkDraft(prev => ({
+      ...prev,
+      skIndividuDetail: updater(ensureSkIndividuDetail(prev))
+    }));
+  };
+
+  const handleSyncSkIndividuWording = () => {
+    setSkDraft(prev => {
+      const detail = ensureSkIndividuDetail(prev);
+      const synced = syncSkIndividuWording(detail, profile);
+      return {
+        ...prev,
+        ...synced,
+        skIndividuDetail: detail,
+        personelList: detail.pegawaiNama
+          ? [
+              {
+                id: prev.personelList[0]?.id || `skp-ind-${Date.now()}`,
+                sourceType: detail.pegawaiSourceType || 'manual',
+                sourceId: detail.pegawaiSourceId,
+                nama: detail.pegawaiNama.toUpperCase(),
+                nip: detail.pegawaiNip || '-',
+                pangkatGol: '-',
+                jabatanAsal: detail.pegawaiJabatan,
+                jabatanDalamSk: `Perpanjangan ${detail.pegawaiJabatan}`,
+                uraianTugas: `Masa berlaku ${formatTanggalIndoPanjang(detail.masaMulaiBaru)} s.d. ${formatTanggalIndoPanjang(detail.masaSelesaiBaru)}`
+              }
+            ]
+          : prev.personelList
+      };
+    });
+    showToast('success', 'Redaksi Menimbang, Memperhatikan & Diktum SK Individu disinkronkan.');
+  };
+
+  const handlePickKontrakForSkIndividu = (kontrakId: string) => {
+    const found = kontrakList.find(k => k.id === kontrakId);
+    if (!found) return;
+    const built = createSkIndividuFromKontrak(found, profile, skRecords.length + 1);
+    setActiveSkId('');
+    setSkDraft({
+      ...built,
+      nomorSk: skDraft.nomorSk || built.nomorSk
+    });
+    showToast('success', `Data kontrak atas nama ${found.pihakKedua.nama} dimuat ke SK Individu.`);
+  };
+
+  const handlePickGtkForSkIndividu = (val: string) => {
+    if (!val) return;
+    const [cat, id] = val.split('::');
+    const person =
+      cat === 'guru' ? guruList.find(g => g.id === id) : tendikList.find(t => t.id === id);
+    if (!person) return;
+    const fullName = `${person.nama}${person.gelar ? `, ${person.gelar}` : ''}`.toUpperCase();
+    setSkDraft(prev => {
+      const nextDetail: SkIndividuKontrakDetail = {
+        ...ensureSkIndividuDetail(prev),
+        sourceKontrakId: undefined,
+        pegawaiSourceType: cat as 'guru' | 'tendik',
+        pegawaiSourceId: person.id,
+        pegawaiNama: fullName,
+        pegawaiNip: person.nip || person.nuptk || '',
+        pegawaiTempatTanggalLahir: formatPegawaiTempatTanggalLahir(person),
+        pegawaiJenisKelamin: person.jenisKelamin === 'P' ? 'Perempuan' : 'Laki - Laki',
+        pegawaiJabatan:
+          cat === 'tendik'
+            ? person.jabatan || 'Tenaga Kependidikan Kontrak Sekolah'
+            : 'Guru Kontrak Sekolah',
+        pegawaiAlamat:
+          [person.alamatJalan, person.desaKelurahan, person.kecamatan]
+            .filter(Boolean)
+            .join(', ') || `${profile.kota || 'Surabaya'}`,
+        pegawaiNoHp: person.noHp || person.hp || '-'
+      };
+      const synced = syncSkIndividuWording(nextDetail, profile);
+      return { ...prev, ...synced, skIndividuDetail: nextDetail };
+    });
+    showToast('info', `Biodata ${fullName} dimuat dari Master Data.`);
   };
 
   const handleRegisterSkToSuratKeluar = () => {
@@ -1748,6 +1902,300 @@ export const CutiSkKedinasanView: React.FC<CutiSkKedinasanViewProps> = ({
                       ))}
                     </select>
                   </div>
+
+                  {/* Panel Khusus: SK Individu Perpanjangan Kontrak Kerja */}
+                  {skDraft.presetId === 'sk_individu_kontrak' && (() => {
+                    const detail = ensureSkIndividuDetail(skDraft);
+                    const chkList = detail.checklistPersyaratan || [];
+                    const terpenuhiCount = chkList.filter(c => c.terpenuhi).length;
+                    const semuaTerpenuhi = chkList.length > 0 && terpenuhiCount === chkList.length;
+
+                    return (
+                      <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h3 className="text-xs font-bold text-blue-950">
+                              Data Pegawai &amp; Kelayakan Perpanjangan Kontrak (SK Individu)
+                            </h3>
+                            <p className="text-[10.5px] text-blue-800/80">
+                              Dasar perpanjangan PKWT apabila dinyatakan cakap &amp; memenuhi persyaratan (Pasal 2 ayat 4).
+                            </p>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                              semuaTerpenuhi
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}
+                          >
+                            {semuaTerpenuhi
+                              ? `Memenuhi Syarat (${terpenuhiCount}/${chkList.length})`
+                              : `Belum Lengkap (${terpenuhiCount}/${chkList.length})`}
+                          </span>
+                        </div>
+
+                        {/* Quick Auto-fill from PKWT or Master GTK */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <select
+                            value=""
+                            onChange={e => {
+                              if (e.target.value) handlePickKontrakForSkIndividu(e.target.value);
+                            }}
+                            className="w-full px-2.5 py-1.5 text-[11px] font-semibold bg-white border border-blue-300 rounded-lg text-blue-900"
+                          >
+                            <option value="">Tarik dari Arsip Kontrak (PKWT)...</option>
+                            {kontrakList.map(k => (
+                              <option key={k.id} value={k.id}>
+                                {k.pihakKedua.nama} — TA {k.tahunAnggaran} ({k.status})
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            value=""
+                            onChange={e => handlePickGtkForSkIndividu(e.target.value)}
+                            className="w-full px-2.5 py-1.5 text-[11px] font-semibold bg-white border border-slate-300 rounded-lg text-slate-700"
+                          >
+                            <option value="">Atau tarik dari Master Guru/Tendik...</option>
+                            {guruList.map(g => (
+                              <option key={`ind-g-${g.id}`} value={`guru::${g.id}`}>
+                                [GURU] {g.nama}{g.gelar ? `, ${g.gelar}` : ''}
+                              </option>
+                            ))}
+                            {tendikList.map(t => (
+                              <option key={`ind-t-${t.id}`} value={`tendik::${t.id}`}>
+                                [TENDIK] {t.nama}{t.gelar ? `, ${t.gelar}` : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        {/* Individual Biodata Inputs */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10.5px] font-semibold text-slate-700 mb-0.5">
+                              Nama Lengkap &amp; Gelar
+                            </label>
+                            <input
+                              type="text"
+                              value={detail.pegawaiNama}
+                              onChange={e =>
+                                updateSkIndividuDetail(d => ({ ...d, pegawaiNama: e.target.value }))
+                              }
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-semibold uppercase"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10.5px] font-semibold text-slate-700 mb-0.5">
+                              NIP / NUPTK / NIK (opsional)
+                            </label>
+                            <input
+                              type="text"
+                              value={detail.pegawaiNip || ''}
+                              onChange={e =>
+                                updateSkIndividuDetail(d => ({ ...d, pegawaiNip: e.target.value }))
+                              }
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10.5px] font-semibold text-slate-700 mb-0.5">
+                              Pendidikan Terakhir (opsional)
+                            </label>
+                            <input
+                              type="text"
+                              value={detail.pegawaiPendidikan || ''}
+                              onChange={e =>
+                                updateSkIndividuDetail(d => ({
+                                  ...d,
+                                  pegawaiPendidikan: e.target.value
+                                }))
+                              }
+                              placeholder="Contoh: S-2 / M.A."
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10.5px] font-semibold text-slate-700 mb-0.5">
+                              Tempat / Tgl. Lahir
+                            </label>
+                            <input
+                              type="text"
+                              value={detail.pegawaiTempatTanggalLahir}
+                              onChange={e =>
+                                updateSkIndividuDetail(d => ({
+                                  ...d,
+                                  pegawaiTempatTanggalLahir: e.target.value
+                                }))
+                              }
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10.5px] font-semibold text-slate-700 mb-0.5">
+                              Jabatan / Penugasan
+                            </label>
+                            <input
+                              type="text"
+                              value={detail.pegawaiJabatan}
+                              onChange={e =>
+                                updateSkIndividuDetail(d => ({
+                                  ...d,
+                                  pegawaiJabatan: e.target.value
+                                }))
+                              }
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
+                            />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10.5px] font-semibold text-slate-700 mb-0.5">
+                              Alamat Tempat Tinggal
+                            </label>
+                            <input
+                              type="text"
+                              value={detail.pegawaiAlamat}
+                              onChange={e =>
+                                updateSkIndividuDetail(d => ({ ...d, pegawaiAlamat: e.target.value }))
+                              }
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10.5px] font-semibold text-slate-700 mb-0.5">
+                              Tahun Anggaran Perpanjangan
+                            </label>
+                            <input
+                              type="number"
+                              value={detail.tahunAnggaranBaru}
+                              onChange={e => {
+                                const yr = Number(e.target.value) || new Date().getFullYear() + 1;
+                                updateSkIndividuDetail(d => ({
+                                  ...d,
+                                  tahunAnggaranBaru: yr,
+                                  masaMulaiBaru: `${yr}-01-01`,
+                                  masaSelesaiBaru: `${yr}-12-31`
+                                }));
+                              }}
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10.5px] font-semibold text-slate-700 mb-0.5">
+                              Predikat Evaluasi Kinerja
+                            </label>
+                            <select
+                              value={detail.predikatEvaluasi}
+                              onChange={e =>
+                                updateSkIndividuDetail(d => ({
+                                  ...d,
+                                  predikatEvaluasi: e.target.value
+                                }))
+                              }
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-semibold"
+                            >
+                              <option value="Sangat Baik & Sangat Direkomendasikan">
+                                Sangat Baik &amp; Sangat Direkomendasikan
+                              </option>
+                              <option value="Cakap & Memenuhi Persyaratan (Baik)">
+                                Cakap &amp; Memenuhi Persyaratan (Baik)
+                              </option>
+                              <option value="Memenuhi Syarat dengan Pembinaan">
+                                Memenuhi Syarat dengan Pembinaan
+                              </option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-[10.5px] font-semibold text-slate-700 mb-0.5">
+                              Berlaku Mulai
+                            </label>
+                            <input
+                              type="date"
+                              value={detail.masaMulaiBaru}
+                              onChange={e =>
+                                updateSkIndividuDetail(d => ({
+                                  ...d,
+                                  masaMulaiBaru: e.target.value
+                                }))
+                              }
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10.5px] font-semibold text-slate-700 mb-0.5">
+                              Berlaku Sampai
+                            </label>
+                            <input
+                              type="date"
+                              value={detail.masaSelesaiBaru}
+                              onChange={e =>
+                                updateSkIndividuDetail(d => ({
+                                  ...d,
+                                  masaSelesaiBaru: e.target.value
+                                }))
+                              }
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
+                            />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10.5px] font-semibold text-slate-700 mb-0.5">
+                              Nomor Kontrak Sebelumnya (opsional)
+                            </label>
+                            <input
+                              type="text"
+                              value={detail.nomorKontrakRujukan || ''}
+                              onChange={e =>
+                                updateSkIndividuDetail(d => ({
+                                  ...d,
+                                  nomorKontrakRujukan: e.target.value
+                                }))
+                              }
+                              placeholder="Kosongkan jika kontrak sebelumnya tanpa nomor"
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Checklist Persyaratan */}
+                        <div className="space-y-1.5 pt-2 border-t border-blue-200/70">
+                          <div className="text-[10.5px] font-bold text-blue-950 uppercase tracking-wide">
+                            Checklist Persyaratan Kelayakan Perpanjangan
+                          </div>
+                          <div className="space-y-1">
+                            {chkList.map((chk, idx) => (
+                              <label
+                                key={chk.id}
+                                className="flex items-center gap-2 text-[11px] text-slate-800 cursor-pointer"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={chk.terpenuhi}
+                                  onChange={e =>
+                                    updateSkIndividuDetail(d => ({
+                                      ...d,
+                                      checklistPersyaratan: d.checklistPersyaratan.map((c, i) =>
+                                        i === idx ? { ...c, terpenuhi: e.target.checked } : c
+                                      )
+                                    }))
+                                  }
+                                />
+                                <span className={chk.terpenuhi ? 'font-medium' : 'text-slate-500'}>
+                                  {chk.label}
+                                </span>
+                              </label>
+                            ))}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={handleSyncSkIndividuWording}
+                          className="w-full px-3 py-2 text-xs font-bold bg-blue-700 hover:bg-blue-800 text-white rounded-lg flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span>Sinkronkan Data ke Redaksi Menimbang &amp; Diktum SK</span>
+                        </button>
+                      </div>
+                    );
+                  })()}
 
                   {/* Identitas & Nomor SK */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

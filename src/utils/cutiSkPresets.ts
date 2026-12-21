@@ -4,8 +4,11 @@ import {
   CutiModeHitungHari,
   CutiPegawaiRecord,
   Guru,
+  KontrakKerjaRecord,
   PresensiHolidayItem,
   SchoolProfile,
+  SkIndividuChecklistItem,
+  SkIndividuKontrakDetail,
   SkKategoriPresetId,
   SkKeputusanRecord,
   SkPersonelItem,
@@ -718,6 +721,59 @@ export const SK_PRESETS: SkPresetDefinition[] = [
     defaultRolesFilter: 'tendik'
   },
   {
+    id: 'sk_individu_kontrak',
+    nama: 'SK Individu Perpanjangan / Kelanjutan Kontrak Kerja',
+    kodeKlasifikasi: '800.1.2.1',
+    ringkasan:
+      'Keputusan Kepala Sekolah perorangan sebagai dasar perpanjangan atau kelanjutan kontrak kerja (PKWT) setelah evaluasi kinerja cakap dan memenuhi persyaratan.',
+    tentangDefault:
+      'PERPANJANGAN / KELANJUTAN MASA PERJANJIAN KONTRAK KERJA DAN PENUGASAN INDIVIDU TAHUN ANGGARAN 2027',
+    tahunDefault: 'Tahun Anggaran 2027',
+    menimbang: [
+      'bahwa dalam rangka menjamin kesinambungan layanan pembelajaran dan/atau administrasi ketatausahaan pada SMA Negeri 9 Surabaya, perlu menetapkan perpanjangan masa penugasan tenaga kontrak sekolah;',
+      'bahwa berdasarkan hasil Evaluasi Kinerja dan Analisis Kebutuhan Sekolah, pegawai sebagaimana tercantum dalam Diktum KESATU Keputusan ini dinyatakan cakap, berdisiplin, berintegritas, serta memenuhi persyaratan untuk diperpanjang masa kontrak kerjanya;',
+      'bahwa sebagai tindak lanjut ketentuan Pasal 2 ayat (4) Surat Perjanjian Kontrak Kerja Tertentu, perlu menetapkan Keputusan Kepala SMA Negeri 9 Surabaya tentang Perpanjangan / Kelanjutan Masa Kerja Individu dimaksud.'
+    ],
+    mengingat: [
+      'Undang-Undang Nomor 20 Tahun 2003 tentang Sistem Pendidikan Nasional;',
+      'Undang-Undang Nomor 14 Tahun 2005 tentang Guru dan Dosen (sepanjang relevan dengan tugas pendidik);',
+      'Peraturan Pemerintah Nomor 57 Tahun 2021 tentang Standar Nasional Pendidikan sebagaimana telah diubah dengan Peraturan Pemerintah Nomor 4 Tahun 2022;',
+      'Peraturan Menteri Dalam Negeri Nomor 1 Tahun 2023 tentang Tata Naskah Dinas di Lingkungan Pemerintah Daerah;',
+      'Peraturan dan Tata Tertib Kepegawaian yang berlaku di lingkungan SMA Negeri 9 Surabaya.'
+    ],
+    memperhatikan: [
+      'Hasil Evaluasi Kinerja Tahunan dan Analisis Kebutuhan Guru/Tenaga Kependidikan SMA Negeri 9 Surabaya;',
+      'Ketentuan Surat Perjanjian Kontrak Kerja Tertentu sebelumnya beserta hasil verifikasi kelengkapan persyaratan kepegawaian.'
+    ],
+    diktumList: [
+      {
+        label: 'KESATU',
+        isi: 'Menetapkan perpanjangan / kelanjutan masa perjanjian kontrak kerja dan penugasan individu pada SMA Negeri 9 Surabaya kepada pegawai dengan identitas sebagaimana tercantum di bawah ini:'
+      },
+      {
+        label: 'KEDUA',
+        isi: 'Yang bersangkutan wajib melaksanakan tugas secara profesional, berdisiplin, mematuhi jam kerja serta seluruh ketentuan dan tata tertib yang berlaku di SMA Negeri 9 Surabaya, serta menandatangani Surat Perjanjian Kontrak Kerja Tertentu (PKWT) untuk periode perpanjangan dimaksud.'
+      },
+      {
+        label: 'KETIGA',
+        isi: 'Segala hak berupa honorarium/upah dan kewajiban yang timbul sebagai akibat ditetapkannya Keputusan ini dibayarkan setiap bulan sesuai kemampuan anggaran sekolah dan ketentuan peraturan perundang-undangan yang berlaku.'
+      },
+      {
+        label: 'KEEMPAT',
+        isi: 'Keputusan ini mulai berlaku sejak tanggal 01 Januari 2027 sampai dengan 31 Desember 2027, dengan ketentuan apabila di kemudian hari terdapat kekeliruan dalam penetapannya akan diadakan perbaikan sebagaimana mestinya.'
+      }
+    ],
+    judulLampiran: 'LAMPIRAN KEPUTUSAN KEPALA SMA NEGERI 9 SURABAYA',
+    tembusan: [
+      'Kepala Cabang Dinas Pendidikan Wilayah Sidoarjo - Surabaya',
+      'Waka Kurikulum, Waka Kesiswaan, Waka Humas, dan Waka Sarana Prasarana',
+      'Koordinator Tata Usaha SMA Negeri 9 Surabaya',
+      'Yang bersangkutan untuk dilaksanakan sebagaimana mestinya',
+      'Arsip Kepegawaian Sekolah'
+    ],
+    defaultRolesFilter: 'semua'
+  },
+  {
     id: 'sk_kustom',
     nama: 'SK Kustom / Blanko Umum Tata Naskah Dinas',
     kodeKlasifikasi: '400.3.1',
@@ -782,6 +838,154 @@ export const mapGtkToSkPersonel = (
       : (person as Tendik).tugasUtama || 'Melaksanakan layanan administrasi ketatausahaan')
 });
 
+export const DEFAULT_SK_INDIVIDU_CHECKLIST = (): SkIndividuChecklistItem[] => [
+  { id: 'chk-kinerja', label: 'Hasil Evaluasi Kinerja bernilai Baik / Cakap', terpenuhi: true },
+  { id: 'chk-disiplin', label: 'Disiplin kehadiran & jam kerja memenuhi standar', terpenuhi: true },
+  { id: 'chk-etika', label: 'Taat tata tertib, etika profesi & tidak ada pelanggaran berat', terpenuhi: true },
+  { id: 'chk-kebutuhan', label: 'Sesuai Analisis Kebutuhan Guru / Tendik sekolah', terpenuhi: true },
+  { id: 'chk-admin', label: 'Kelengkapan berkas administrasi kepegawaian terpenuhi', terpenuhi: true }
+];
+
+export const syncSkIndividuWording = (
+  detail: SkIndividuKontrakDetail,
+  profile: SchoolProfile
+): Pick<
+  SkKeputusanRecord,
+  'tentang' | 'tahunAnggaranAtauPelajaran' | 'menimbang' | 'memperhatikan' | 'menetapkanJudul' | 'diktumList'
+> => {
+  const schoolName = (detail.unitTugas || profile.namaSekolah || 'SMA Negeri 9 Surabaya').trim();
+  const schoolUpper = schoolName.toUpperCase();
+  const jabatanLabel = (detail.pegawaiJabatan || 'Guru / Tenaga Kontrak Sekolah').trim();
+  const namaLabel = (detail.pegawaiNama || 'Pegawai Bersangkutan').trim().toUpperCase();
+  const mulaiLabel = formatTanggalIndoPanjang(detail.masaMulaiBaru);
+  const selesaiLabel = formatTanggalIndoPanjang(detail.masaSelesaiBaru);
+  const rujukanKontrakText = detail.nomorKontrakRujukan?.trim()
+    ? `Surat Perjanjian Kontrak Kerja Tertentu Nomor ${detail.nomorKontrakRujukan.trim()}`
+    : 'Surat Perjanjian Kontrak Kerja Tertentu sebelumnya';
+
+  const tentang = `PERPANJANGAN / KELANJUTAN MASA KONTRAK KERJA DAN PENUGASAN INDIVIDU SEBAGAI ${jabatanLabel.toUpperCase()} AN. ${namaLabel} TAHUN ANGGARAN ${detail.tahunAnggaranBaru}`;
+
+  return {
+    tentang,
+    tahunAnggaranAtauPelajaran: `Tahun Anggaran ${detail.tahunAnggaranBaru}`,
+    menimbang: [
+      `bahwa dalam rangka menjamin kesinambungan pelaksanaan tugas ${jabatanLabel} pada ${schoolName}, perlu menetapkan perpanjangan / kelanjutan masa kontrak kerja individu bagi pegawai yang bersangkutan;`,
+      `bahwa berdasarkan hasil ${detail.dasarEvaluasi || 'Evaluasi Kinerja dan Analisis Kebutuhan Sekolah'}, Sdr./Sdri. ${namaLabel} memperoleh penilaian "${detail.predikatEvaluasi || 'Cakap & Memenuhi Persyaratan (Baik)'}" sehingga dipandang cakap, berdisiplin, dan memenuhi persyaratan untuk dilanjutkan masa kontrak kerjanya;`,
+      `bahwa sebagai tindak lanjut ketentuan Pasal 2 ayat (4) ${rujukanKontrakText}, perlu menetapkan Keputusan Kepala ${schoolName} tentang Perpanjangan / Kelanjutan Masa Kontrak Kerja Individu dimaksud.`
+    ],
+    memperhatikan: [
+      `Hasil ${detail.dasarEvaluasi || 'Evaluasi Kinerja Pegawai dan Analisis Kebutuhan Formasi'} pada ${schoolName};`,
+      `Ketentuan Pasal 2 ayat (4) ${rujukanKontrakText} serta verifikasi kelengkapan persyaratan kepegawaian Sdr./Sdri. ${namaLabel}.`
+    ],
+    menetapkanJudul: `KEPUTUSAN KEPALA ${schoolUpper} TENTANG ${tentang}.`,
+    diktumList: [
+      {
+        id: 'dik-ind-1',
+        label: 'KESATU',
+        isi: `Menetapkan perpanjangan / kelanjutan masa perjanjian kontrak kerja dan penugasan individu pada ${schoolName} Tahun Anggaran ${detail.tahunAnggaranBaru} kepada:`
+      },
+      {
+        id: 'dik-ind-2',
+        label: 'KEDUA',
+        isi: `Yang bersangkutan wajib melaksanakan tugas sebagai ${jabatanLabel} dengan penuh tanggung jawab, berdisiplin, menaati seluruh peraturan serta perintah kedinasan di ${schoolName}, dan menandatangani Surat Perjanjian Kontrak Kerja Tertentu (PKWT) Tahun Anggaran ${detail.tahunAnggaranBaru} beserta SKPBM/uraian tugas.`
+      },
+      {
+        id: 'dik-ind-3',
+        label: 'KETIGA',
+        isi: `Segala hak berupa honorarium/upah atas pelaksanaan tugas dimaksud diberikan setiap bulan sesuai ketentuan: ${detail.keteranganHonorarium || 'mengacu pada anggaran sekolah dan ketentuan peraturan perundang-undangan yang berlaku'}.`
+      },
+      {
+        id: 'dik-ind-4',
+        label: 'KEEMPAT',
+        isi: `Keputusan ini berlaku terhitung mulai tanggal ${mulaiLabel} sampai dengan tanggal ${selesaiLabel}, dan dapat dievaluasi kembali sesuai ketentuan. Apabila di kemudian hari terdapat kekeliruan dalam penetapannya akan diadakan perbaikan sebagaimana mestinya.`
+      }
+    ]
+  };
+};
+
+export const createSkIndividuFromKontrak = (
+  kontrak: KontrakKerjaRecord,
+  profile: SchoolProfile,
+  sequence: number
+): SkKeputusanRecord => {
+  const todayIso = new Date().toISOString().split('T')[0];
+  const schoolName = (kontrak.pihakPertama?.unitKerja || profile.namaSekolah || 'SMA Negeri 9 Surabaya').trim();
+  const schoolUpper = schoolName.toUpperCase();
+  const nextYear = (Number(kontrak.tahunAnggaran) || new Date().getFullYear()) + 1;
+  const masaMulaiBaru = `${nextYear}-01-01`;
+  const masaSelesaiBaru = `${nextYear}-12-31`;
+
+  const detail: SkIndividuKontrakDetail = {
+    sourceKontrakId: kontrak.id,
+    nomorKontrakRujukan: kontrak.nomorKontrak || '',
+    pegawaiSourceType: kontrak.pihakKedua.sourceKategori || 'manual',
+    pegawaiSourceId: kontrak.pihakKedua.sourceGtkId,
+    pegawaiNama: (kontrak.pihakKedua.nama || '').trim().toUpperCase(),
+    pegawaiNip: kontrak.pihakKedua.nik || '',
+    pegawaiTempatTanggalLahir: kontrak.pihakKedua.tempatTanggalLahir || '-',
+    pegawaiJenisKelamin: kontrak.pihakKedua.jenisKelamin || 'Laki - Laki',
+    pegawaiPendidikan: '',
+    pegawaiJabatan: kontrak.pihakKedua.jabatan || 'Guru Kontrak Sekolah',
+    pegawaiAlamat: kontrak.pihakKedua.alamatDomisili || kontrak.pihakKedua.alamatKtp || '-',
+    pegawaiNoHp: kontrak.pihakKedua.noHp || '-',
+    unitTugas: schoolName,
+    tahunAnggaranBaru: nextYear,
+    masaMulaiBaru,
+    masaSelesaiBaru,
+    predikatEvaluasi: 'Cakap & Memenuhi Persyaratan (Baik)',
+    dasarEvaluasi: 'Evaluasi Kinerja dan Analisis Kebutuhan Guru/Pegawai',
+    keteranganHonorarium: 'Dibayarkan setiap bulan sesuai anggaran sekolah dan ketentuan perjanjian kerja',
+    checklistPersyaratan: DEFAULT_SK_INDIVIDU_CHECKLIST()
+  };
+
+  const preset = SK_PRESETS.find(p => p.id === 'sk_individu_kontrak')!;
+  const synced = syncSkIndividuWording(detail, profile);
+
+  return {
+    id: `sk-ind-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    presetId: 'sk_individu_kontrak',
+    kodeKlasifikasi: preset.kodeKlasifikasi,
+    nomorSk: buildSkNomorSurat(preset.kodeKlasifikasi, sequence, todayIso),
+    tentang: synced.tentang,
+    pejabatPenetapJudul: `KEPALA ${schoolUpper}`,
+    tahunAnggaranAtauPelajaran: synced.tahunAnggaranAtauPelajaran,
+    tanggalDitetapkan: todayIso,
+    tempatDitetapkan: kontrak.kotaTtd || profile.kota || 'Surabaya',
+    statusSk: 'Draf',
+    menimbang: synced.menimbang,
+    mengingat: [...preset.mengingat],
+    memperhatikan: synced.memperhatikan,
+    menetapkanJudul: synced.menetapkanJudul,
+    diktumList: synced.diktumList,
+    sertakanLampiran: false,
+    judulLampiran: preset.judulLampiran,
+    personelList: [
+      {
+        id: `skp-ind-${Date.now()}`,
+        sourceType: detail.pegawaiSourceType,
+        sourceId: detail.pegawaiSourceId,
+        nama: detail.pegawaiNama,
+        nip: detail.pegawaiNip || '-',
+        pangkatGol: '-',
+        jabatanAsal: detail.pegawaiJabatan,
+        jabatanDalamSk: `Perpanjangan ${detail.pegawaiJabatan}`,
+        uraianTugas: `Masa berlaku ${formatTanggalIndoPanjang(masaMulaiBaru)} s.d. ${formatTanggalIndoPanjang(masaSelesaiBaru)}`
+      }
+    ],
+    skIndividuDetail: detail,
+    penandatanganNama: kontrak.pihakPertama?.nama || profile.kepalaSekolah || 'Tri Kurniawati, M.Pd.',
+    penandatanganNip: kontrak.pihakPertama?.nip || profile.nipKepalaSekolah || '197203251997032003',
+    penandatanganPangkatGol:
+      kontrak.pihakPertama?.pangkatGolongan || profile.pangkatKepsek || 'Pembina Tk. I (IV/b)',
+    penandatanganJabatan: 'Kepala Sekolah',
+    tembusan: [...preset.tembusan],
+    tampilkanTtdStempel: true,
+    tampilkanQrVerifikasi: true,
+    recordedToSuratKeluar: false,
+    updatedAt: new Date().toISOString()
+  };
+};
+
 export const createSkRecordFromPreset = (
   presetId: SkKategoriPresetId,
   profile: SchoolProfile,
@@ -791,7 +995,74 @@ export const createSkRecordFromPreset = (
 ): SkKeputusanRecord => {
   const preset = SK_PRESETS.find(p => p.id === presetId) || SK_PRESETS[0];
   const todayIso = new Date().toISOString().split('T')[0];
-  const schoolUpper = (profile.namaSekolah || 'SMA NEGERI 9 SURABAYA').toUpperCase();
+  const schoolName = profile.namaSekolah || 'SMA Negeri 9 Surabaya';
+  const schoolUpper = schoolName.toUpperCase();
+
+  if (presetId === 'sk_individu_kontrak') {
+    const firstPerson = guruList[0] || tendikList[0];
+    const firstType: 'guru' | 'tendik' | 'manual' = guruList[0]
+      ? 'guru'
+      : tendikList[0]
+        ? 'tendik'
+        : 'manual';
+    const nextYear = new Date().getFullYear() + 1;
+    const detail: SkIndividuKontrakDetail = {
+      pegawaiSourceType: firstType,
+      pegawaiSourceId: firstPerson?.id,
+      pegawaiNama: firstPerson
+        ? `${firstPerson.nama}${firstPerson.gelar ? `, ${firstPerson.gelar}` : ''}`.toUpperCase()
+        : '',
+      pegawaiNip: firstPerson?.nip || '',
+      pegawaiTempatTanggalLahir: formatPegawaiTempatTanggalLahir(firstPerson),
+      pegawaiJenisKelamin: firstPerson?.jenisKelamin === 'P' ? 'Perempuan' : 'Laki - Laki',
+      pegawaiPendidikan: '',
+      pegawaiJabatan:
+        firstType === 'tendik'
+          ? firstPerson?.jabatan || 'Tenaga Kependidikan Kontrak Sekolah'
+          : 'Guru Kontrak Sekolah',
+      pegawaiAlamat: firstPerson?.alamatJalan || `${profile.kota || 'Surabaya'}`,
+      pegawaiNoHp: firstPerson?.noHp || firstPerson?.hp || '-',
+      unitTugas: schoolName,
+      tahunAnggaranBaru: nextYear,
+      masaMulaiBaru: `${nextYear}-01-01`,
+      masaSelesaiBaru: `${nextYear}-12-31`,
+      predikatEvaluasi: 'Cakap & Memenuhi Persyaratan (Baik)',
+      dasarEvaluasi: 'Evaluasi Kinerja dan Analisis Kebutuhan Guru/Pegawai',
+      keteranganHonorarium: 'Dibayarkan setiap bulan sesuai anggaran sekolah dan ketentuan perjanjian kerja',
+      checklistPersyaratan: DEFAULT_SK_INDIVIDU_CHECKLIST()
+    };
+    const synced = syncSkIndividuWording(detail, profile);
+    return {
+      id: `sk-ind-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      presetId: 'sk_individu_kontrak',
+      kodeKlasifikasi: preset.kodeKlasifikasi,
+      nomorSk: buildSkNomorSurat(preset.kodeKlasifikasi, sequence, todayIso),
+      tentang: synced.tentang,
+      pejabatPenetapJudul: `KEPALA ${schoolUpper}`,
+      tahunAnggaranAtauPelajaran: synced.tahunAnggaranAtauPelajaran,
+      tanggalDitetapkan: todayIso,
+      tempatDitetapkan: profile.kota || 'Surabaya',
+      statusSk: 'Draf',
+      menimbang: synced.menimbang,
+      mengingat: [...preset.mengingat],
+      memperhatikan: synced.memperhatikan,
+      menetapkanJudul: synced.menetapkanJudul,
+      diktumList: synced.diktumList,
+      sertakanLampiran: false,
+      judulLampiran: preset.judulLampiran,
+      personelList: [],
+      skIndividuDetail: detail,
+      penandatanganNama: profile.kepalaSekolah || 'Tri Kurniawati, M.Pd.',
+      penandatanganNip: profile.nipKepalaSekolah || '197203251997032003',
+      penandatanganPangkatGol: profile.pangkatKepsek || 'Pembina Utama Muda (IV/c)',
+      penandatanganJabatan: 'Kepala Sekolah',
+      tembusan: [...preset.tembusan],
+      tampilkanTtdStempel: true,
+      tampilkanQrVerifikasi: true,
+      recordedToSuratKeluar: false,
+      updatedAt: new Date().toISOString()
+    };
+  }
 
   let initialPersonel: SkPersonelItem[] = [];
   if (preset.defaultRolesFilter === 'guru') {

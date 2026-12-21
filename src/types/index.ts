@@ -1353,7 +1353,37 @@ export type SkKategoriPresetId =
   | 'tim_tppk_sekolah'
   | 'wali_kelas_pembina'
   | 'penugasan_tendik'
+  | 'sk_individu_kontrak'
   | 'sk_kustom';
+
+export interface SkIndividuChecklistItem {
+  id: string;
+  label: string;
+  terpenuhi: boolean;
+}
+
+export interface SkIndividuKontrakDetail {
+  sourceKontrakId?: string;
+  nomorKontrakRujukan?: string;
+  pegawaiSourceType?: 'guru' | 'tendik' | 'manual';
+  pegawaiSourceId?: string;
+  pegawaiNama: string;
+  pegawaiNip?: string;
+  pegawaiTempatTanggalLahir: string;
+  pegawaiJenisKelamin: string;
+  pegawaiPendidikan?: string;
+  pegawaiJabatan: string;
+  pegawaiAlamat: string;
+  pegawaiNoHp?: string;
+  unitTugas: string;
+  tahunAnggaranBaru: number;
+  masaMulaiBaru: string; // ISO YYYY-MM-DD
+  masaSelesaiBaru: string; // ISO YYYY-MM-DD
+  predikatEvaluasi: string;
+  dasarEvaluasi: string;
+  keteranganHonorarium: string;
+  checklistPersyaratan: SkIndividuChecklistItem[];
+}
 
 export interface SkPersonelItem {
   id: string;
@@ -1395,6 +1425,7 @@ export interface SkKeputusanRecord {
   sertakanLampiran: boolean;
   judulLampiran: string;
   personelList: SkPersonelItem[];
+  skIndividuDetail?: SkIndividuKontrakDetail;
 
   penandatanganNama: string;
   penandatanganNip: string;
@@ -1647,6 +1678,113 @@ export interface KontrakKerjaRecord {
   updatedAt: string;
 }
 
+export type BerkasKategoriId =
+  | 'kepegawaian'
+  | 'gaji'
+  | 'berkas_penting'
+  | 'pribadi_gtk'
+  | 'arsip_laporan'
+  | 'kustom';
+
+export type BerkasKerahasiaan = 'Umum' | 'Terbatas TU' | 'Rahasia';
+
+export interface DirektoriFolderItem {
+  id: string;
+  nama: string;
+  kategori: BerkasKategoriId;
+  deskripsi?: string;
+  isDefault?: boolean;
+}
+
+export interface BerkasVaultItem {
+  id: string;
+  judul: string;
+  folderId: string;
+  kategori: BerkasKategoriId;
+  jenisDokumen: string;
+  nomorDokumen?: string;
+  tanggalDokumen?: string; // ISO YYYY-MM-DD
+  tahun: number;
+  bulan?: number; // 1..12 optional
+  masaBerlakuSampai?: string; // ISO YYYY-MM-DD optional
+  pegawaiId?: string;
+  pegawaiKategori?: 'guru' | 'tendik';
+  pegawaiNama?: string;
+  pegawaiNip?: string;
+  kerahasiaan: BerkasKerahasiaan;
+  fileName?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  hasLocalBinary?: boolean;
+  externalUrl?: string; // e.g., Google Drive / OneDrive backup link
+  tags?: string[];
+  catatan?: string;
+  uploadedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type GajiStatus = 'Draf' | 'Proses' | 'Dibayar';
+
+export interface GajiPegawaiRecord {
+  id: string;
+  tahun: number;
+  bulan: number; // 1..12
+  pegawaiId?: string;
+  pegawaiKategori?: 'guru' | 'tendik';
+  pegawaiNama: string;
+  pegawaiNip?: string;
+  jabatan: string;
+  statusKepegawaian: string;
+  pangkatGolongan?: string;
+  nomorRekening?: string;
+  gajiPokok: number;
+  tunjanganKeluarga: number;
+  tunjanganJabatan: number;
+  tunjanganLain: number;
+  potonganWajib: number;
+  potonganPajak: number;
+  potonganLain: number;
+  totalKotor: number;
+  totalPotongan: number;
+  gajiBersih: number;
+  status: GajiStatus;
+  tanggalBayar?: string; // ISO YYYY-MM-DD
+  berkasLampiranId?: string;
+  catatan?: string;
+  updatedAt: string;
+}
+
+export type KgbStatusAsn = 'PNS' | 'PPPK';
+
+export interface KgbPegawaiRecord {
+  id: string;
+  pegawaiId?: string;
+  pegawaiKategori?: 'guru' | 'tendik';
+  pegawaiNama: string;
+  pegawaiNip?: string;
+  jabatan: string;
+  statusAsn: KgbStatusAsn;
+  golongan: string; // e.g., 'III/b', 'IV/a', 'IX', 'X'
+  tmtAwalKerja?: string; // ISO YYYY-MM-DD (TMT CPNS / Awal PPPK)
+  nomorSkSebelumnya?: string;
+  tmtKgbSebelumnya: string; // ISO YYYY-MM-DD
+  mkgSebelumnyaTahun: number;
+  mkgSebelumnyaBulan: number;
+  gajiPokokSebelumnya: number;
+  gajiPokokBaruOverride?: number; // optional manual override from issued SK
+  catatan?: string;
+  updatedAt: string;
+}
+
+export interface DirektoriKepegawaianBundle {
+  folders: DirektoriFolderItem[];
+  berkasList: BerkasVaultItem[];
+  gajiList: GajiPegawaiRecord[];
+  kgbRecords?: KgbPegawaiRecord[];
+  updatedAt: string;
+}
+
 export interface DatabaseSnapshot {
   version: string;
   exportedAt: string;
@@ -1683,6 +1821,7 @@ export interface DatabaseSnapshot {
   skRecords?: SkKeputusanRecord[];
   programKerjaTu?: ProgramKerjaTuBundle;
   kontrakKerjaRecords?: KontrakKerjaRecord[];
+  direktoriKepegawaian?: DirektoriKepegawaianBundle;
   auditLogs: AuditLog[];
   backupHistory: BackupRecord[];
 }

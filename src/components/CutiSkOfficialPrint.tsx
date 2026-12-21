@@ -882,7 +882,95 @@ export const SkOfficialPrintSheet: React.FC<SkOfficialPrintProps> = ({
               <tr key={dik.id || idx}>
                 <td className="w-28 py-1 align-top font-bold uppercase">{dik.label}</td>
                 <td className="w-4 py-1 align-top font-bold">:</td>
-                <td className="py-1 align-top text-justify">{dik.isi}</td>
+                <td className="py-1 align-top text-justify">
+                  <p>{dik.isi}</p>
+                  {idx === 0 &&
+                    sk.presetId === 'sk_individu_kontrak' &&
+                    sk.skIndividuDetail && (
+                      <div className="mt-1.5 mb-1 pl-2 py-1.5 pr-2 border-l-2 border-black bg-slate-50/60 print:bg-transparent">
+                        <table className="w-full text-[10.5px] leading-snug border-collapse">
+                          <tbody>
+                            <tr>
+                              <td className="w-40 py-0.5 align-top">Nama Lengkap</td>
+                              <td className="w-3 py-0.5 align-top">:</td>
+                              <td className="py-0.5 align-top font-bold uppercase">
+                                {sk.skIndividuDetail.pegawaiNama || '-'}
+                              </td>
+                            </tr>
+                            {sk.skIndividuDetail.pegawaiNip && (
+                              <tr>
+                                <td className="py-0.5 align-top">NIP / NUPTK / NIK</td>
+                                <td className="py-0.5 align-top">:</td>
+                                <td className="py-0.5 align-top font-mono">
+                                  {sk.skIndividuDetail.pegawaiNip}
+                                </td>
+                              </tr>
+                            )}
+                            <tr>
+                              <td className="py-0.5 align-top">Tempat / Tgl. Lahir</td>
+                              <td className="py-0.5 align-top">:</td>
+                              <td className="py-0.5 align-top">
+                                {sk.skIndividuDetail.pegawaiTempatTanggalLahir || '-'}
+                              </td>
+                            </tr>
+                            <tr>
+                              <td className="py-0.5 align-top">Jenis Kelamin</td>
+                              <td className="py-0.5 align-top">:</td>
+                              <td className="py-0.5 align-top">
+                                {sk.skIndividuDetail.pegawaiJenisKelamin || '-'}
+                              </td>
+                            </tr>
+                            {sk.skIndividuDetail.pegawaiPendidikan && (
+                              <tr>
+                                <td className="py-0.5 align-top">Pendidikan Terakhir</td>
+                                <td className="py-0.5 align-top">:</td>
+                                <td className="py-0.5 align-top">
+                                  {sk.skIndividuDetail.pegawaiPendidikan}
+                                </td>
+                              </tr>
+                            )}
+                            <tr>
+                              <td className="py-0.5 align-top">Jabatan / Penugasan</td>
+                              <td className="py-0.5 align-top">:</td>
+                              <td className="py-0.5 align-top font-semibold">
+                                {sk.skIndividuDetail.pegawaiJabatan || '-'}
+                              </td>
+                            </tr>
+                            <tr>
+                              <td className="py-0.5 align-top">Unit Kerja</td>
+                              <td className="py-0.5 align-top">:</td>
+                              <td className="py-0.5 align-top">
+                                {sk.skIndividuDetail.unitTugas || profile.namaSekolah}
+                              </td>
+                            </tr>
+                            <tr>
+                              <td className="py-0.5 align-top">Alamat Tempat Tinggal</td>
+                              <td className="py-0.5 align-top">:</td>
+                              <td className="py-0.5 align-top">
+                                {sk.skIndividuDetail.pegawaiAlamat || '-'}
+                              </td>
+                            </tr>
+                            <tr>
+                              <td className="py-0.5 align-top">Masa Berlaku Perpanjangan</td>
+                              <td className="py-0.5 align-top">:</td>
+                              <td className="py-0.5 align-top font-semibold">
+                                {formatTanggalIndoPanjang(sk.skIndividuDetail.masaMulaiBaru)} s.d.{' '}
+                                {formatTanggalIndoPanjang(sk.skIndividuDetail.masaSelesaiBaru)} (TA{' '}
+                                {sk.skIndividuDetail.tahunAnggaranBaru})
+                              </td>
+                            </tr>
+                            <tr>
+                              <td className="py-0.5 align-top">Hasil Evaluasi Kinerja</td>
+                              <td className="py-0.5 align-top">:</td>
+                              <td className="py-0.5 align-top font-semibold">
+                                {sk.skIndividuDetail.predikatEvaluasi || '-'}
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                </td>
               </tr>
             ))}
           </tbody>

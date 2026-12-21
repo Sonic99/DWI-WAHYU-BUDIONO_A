@@ -57,6 +57,7 @@ interface KontrakKerjaViewProps {
   fallbackTtdKsUrl?: string;
   fallbackStempelUrl?: string;
   onSaveToSuratKeluar: (surat: SuratKeluar, isNew: boolean) => void;
+  onIssueSkIndividu?: (kontrak: KontrakKerjaRecord) => void;
 }
 
 type WorkspaceTab = 'para_pihak' | 'pasal' | 'pengesahan' | 'arsip' | 'pratinjau_cetak';
@@ -79,7 +80,8 @@ export const KontrakKerjaView: React.FC<KontrakKerjaViewProps> = ({
   tendikList,
   fallbackTtdKsUrl,
   fallbackStempelUrl,
-  onSaveToSuratKeluar
+  onSaveToSuratKeluar,
+  onIssueSkIndividu
 }) => {
   const [records, setRecords] = useState<KontrakKerjaRecord[]>(() =>
     getStoredKontrakKerjaRecords()
@@ -616,6 +618,18 @@ export const KontrakKerjaView: React.FC<KontrakKerjaViewProps> = ({
               <Send className="w-3.5 h-3.5 text-blue-600" />
               {activeRecord.recordedToSuratKeluar ? 'Tercatat di Agenda' : 'Catat ke Surat Keluar'}
             </button>
+
+            {onIssueSkIndividu && (
+              <button
+                type="button"
+                onClick={() => onIssueSkIndividu(activeRecord)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg cursor-pointer"
+                title="Buat SK Individu sebagai dasar perpanjangan/kelanjutan kontrak kerja"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                Terbitkan SK Individu
+              </button>
+            )}
 
             <button
               type="button"
@@ -1687,6 +1701,16 @@ export const KontrakKerjaView: React.FC<KontrakKerjaViewProps> = ({
                         >
                           Pratinjau
                         </button>
+                        {onIssueSkIndividu && (
+                          <button
+                            type="button"
+                            onClick={() => onIssueSkIndividu(rec)}
+                            className="px-2 py-1 text-[11px] font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200 rounded hover:bg-indigo-100 cursor-pointer"
+                            title="Terbitkan SK Individu perpanjangan kontrak"
+                          >
+                            SK Individu
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => handleDuplicate(rec)}
