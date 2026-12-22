@@ -1785,6 +1785,196 @@ export interface DirektoriKepegawaianBundle {
   updatedAt: string;
 }
 
+// ================= USULAN PENSIUN, KELENGKAPAN & SKPP =================
+export type PensiunJenis =
+  | 'BUP'
+  | 'APS'
+  | 'Janda_Duda'
+  | 'Uzur'
+  | 'Berakhir_Kontrak_PPPK';
+
+export type PensiunStatus =
+  | 'Draf'
+  | 'Melengkapi Berkas'
+  | 'Siap Diusulkan'
+  | 'Diusulkan BKN/Dinas'
+  | 'SK Pensiun Terbit'
+  | 'Proses SKPP'
+  | 'Selesai';
+
+export interface PensiunChecklistItem {
+  key: string;
+  label: string;
+  kategori: 'utama' | 'kepegawaian' | 'keluarga' | 'pernyataan';
+  wajib: boolean;
+  checked: boolean;
+  nomorDokumen?: string;
+  tanggalDokumen?: string;
+  catatan?: string;
+}
+
+export interface PensiunKeluargaItem {
+  id: string;
+  nama: string;
+  hubungan: 'Suami' | 'Istri' | 'Anak Kandung' | 'Anak Tiri' | 'Anak Angkat';
+  tanggalLahir: string;
+  statusNikahTanggungan: string;
+  keterangan?: string;
+}
+
+export interface UsulanPensiunRecord {
+  id: string;
+  pegawaiId?: string;
+  pegawaiKategori?: 'guru' | 'tendik';
+  pegawaiNama: string;
+  pegawaiNip: string;
+  nik?: string;
+  nuptk?: string;
+  karpeg?: string;
+  npwp?: string;
+  statusKepegawaian: string; // PNS / PPPK
+  pangkatGolongan: string;
+  jabatan: string;
+  unitKerja: string;
+  tempatLahir?: string;
+  tanggalLahir: string; // ISO YYYY-MM-DD
+  tmtCpns?: string;
+  tmtPns?: string;
+  masaKerjaGolTahun: number;
+  masaKerjaGolBulan: number;
+  gajiPokokTerakhir: number;
+  usiaBup: 58 | 60 | 65;
+  tmtPensiun: string; // ISO YYYY-MM-DD (tanggal 1 bulan berikutnya setelah ultah BUP)
+  jenisPensiun: PensiunJenis;
+  status: PensiunStatus;
+  nomorSuratPengantar?: string;
+  tanggalSuratPengantar?: string;
+  nomorSkPensiun?: string;
+  tanggalSkPensiun?: string;
+  pejabatPenetapSk?: string;
+  alamatPensiun?: string;
+  noHp?: string;
+  email?: string;
+  namaBankPensiun?: string;
+  nomorRekeningPensiun?: string;
+  namaIbuKandung?: string;
+  daftarKeluarga: PensiunKeluargaItem[];
+  checklist: PensiunChecklistItem[];
+  catatan?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type SkppStatus =
+  | 'Persiapan Berkas'
+  | 'Menunggu TTD KS/Bendahara'
+  | 'Terkirim ke KPPN/BPKAD'
+  | 'Selesai / Taspen';
+
+export interface SkppChecklistItem {
+  key: string;
+  label: string;
+  kelompok: 'skpp' | 'taspen';
+  wajib: boolean;
+  checked: boolean;
+  catatan?: string;
+}
+
+export interface SkppRecord {
+  id: string;
+  usulanPensiunId?: string;
+  pegawaiId?: string;
+  pegawaiKategori?: 'guru' | 'tendik';
+  nomorSkpp: string;
+  tanggalSkpp: string; // ISO YYYY-MM-DD
+  pegawaiNama: string;
+  pegawaiNip: string;
+  pangkatGolongan: string;
+  jabatan: string;
+  statusKepegawaian: string;
+  unitKerja: string;
+  nomorSkPensiun: string;
+  tanggalSkPensiun: string;
+  tmtPensiun: string;
+  gajiDibayarSampaiBulan: string; // e.g. '2026-08'
+  penghentianMulaiBulan: string; // e.g. '2026-09'
+  gajiPokokTerakhir: number;
+  tunjanganSuamiIstri: number;
+  tunjanganAnak: number;
+  tunjanganFungsionalUmum: number;
+  tunjanganBeras: number;
+  tunjanganLainnya: number;
+  potonganIwp: number;
+  potonganPajak: number;
+  potonganLainnya: number;
+  hutangNegaraNominal: number;
+  hutangNegaraKeterangan?: string;
+  namaBankPensiun?: string;
+  nomorRekeningPensiun?: string;
+  alamatPensiun?: string;
+  namaBendahara?: string;
+  nipBendahara?: string;
+  status: SkppStatus;
+  checklist: SkppChecklistItem[];
+  catatan?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PensiunSkppBundle {
+  usulanList: UsulanPensiunRecord[];
+  skppList: SkppRecord[];
+  defaultBendaharaNama?: string;
+  defaultBendaharaNip?: string;
+  updatedAt: string;
+}
+
+// ================= SURAT KETERANGAN (SUKET) AKTIVASI BANK / PIP =================
+export interface SuketPipRowItem {
+  id: string;
+  provinsi: string;
+  kabKota: string;
+  namaSekolah: string;
+  namaSiswa: string;
+  dana: string;
+  pipId: string;
+  noTabungan: string;
+  pip: string;
+}
+
+export interface SuketPipRecord {
+  id: string;
+  nomorKodeDepan: string; // e.g. '400.3.8.8'
+  nomorUrut: string; // blank/dotted or e.g. '045'
+  nomorKodeSatuan: string; // e.g. '101.8.1.9'
+  nomorTahun: string; // e.g. '2026'
+  judulSurat: string; // e.g. 'SURAT KETERANGAN'
+  pejabatNama: string;
+  pejabatNip: string;
+  pejabatJabatan: string;
+  pejabatInstansi: string;
+  pejabatPangkat: string;
+  namaSekolahIsi: string;
+  tahunPelajaran: string; // e.g. '2026 - 2027'
+  kelas: string; // e.g. 'XI-C2'
+  nisn: string; // e.g. '0091963700'
+  jenisLayanan: string; // e.g. 'Pembuatan buku tabungan'
+  namaBank: string; // e.g. 'Bank BNI / Aktivasi Bank'
+  keperluan: string; // e.g. 'Pendidikan'
+  keteranganSkPip: string; // e.g. 'SK Pemberian PIP Lewat Usulan Sekolah'
+  nomorSkPip: string; // e.g. '840/PLPP.1.3/BP/SK.218/2026'
+  kalimatPenutup: string;
+  kotaSurat: string;
+  tanggalSurat: string; // ISO YYYY-MM-DD or free text
+  useCustomTanggalText?: boolean;
+  tanggalSuratText?: string; // e.g. '22-Desember-2026'
+  npsn: string;
+  rows: SuketPipRowItem[];
+  showDotsWhenEmpty: boolean;
+  useDigitalTtd?: boolean;
+  updatedAt: string;
+}
+
 export interface DatabaseSnapshot {
   version: string;
   exportedAt: string;
@@ -1822,6 +2012,8 @@ export interface DatabaseSnapshot {
   programKerjaTu?: ProgramKerjaTuBundle;
   kontrakKerjaRecords?: KontrakKerjaRecord[];
   direktoriKepegawaian?: DirektoriKepegawaianBundle;
+  pensiunSkpp?: PensiunSkppBundle;
+  suketPipRecords?: SuketPipRecord[];
   auditLogs: AuditLog[];
   backupHistory: BackupRecord[];
 }

@@ -1,0 +1,1111 @@
+import React, { useCallback, useMemo, useState } from 'react';
+import {
+  FileText,
+  Plus,
+  Printer,
+  Save,
+  Send,
+  Trash2,
+  CheckCircle2,
+  AlertTriangle,
+  X,
+  RotateCcw,
+  Eraser,
+  Archive,
+  Edit3,
+  Type,
+  Users
+} from 'lucide-react';
+import {
+  SchoolProfile,
+  Siswa,
+  SuketPipRecord,
+  SuketPipRowItem,
+  SuratKeluar,
+  User
+} from '../types';
+import {
+  getStoredSuketPipRecords,
+  saveStoredSuketPipRecords,
+  appendAuditLog
+} from '../services/storageService';
+import { PemprovJatimLogo } from './OfficialStamps';
+import { resolveDirectImageUrl } from './ExamCardBarcode';
+
+interface SuketPipViewProps {
+  profile: SchoolProfile;
+  currentUser: User;
+  siswaList: Siswa[];
+  fallbackTtdKsUrl?: string;
+  fallbackStempelUrl?: string;
+  onSaveToSuratKeluar?: (surat: SuratKeluar, isNew: boolean) => void;
+}
+
+const BULAN_INDO = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+];
+
+const formatTanggalDashIndo = (iso?: string): string => {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return '';
+  const [y, m, d] = iso.split('-').map(Number);
+  if (!y || !m || !d) return iso;
+  return `${String(d).padStart(2, '0')}-${BULAN_INDO[m - 1]}-${y}`;
+};
+
+const createSampleRow = (): SuketPipRowItem => ({
+  id: `row-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+  provinsi: 'JATIM',
+  kabKota: 'SURABAYA',
+  namaSekolah: 'SMAN 9',
+  namaSiswa: 'MOHAMMAD RAFKA SYAPUTRA',
+  dana: '1.800.000',
+  pipId: 'G2182053226300021',
+  noTabungan: '2149682138',
+  pip: '-'
+});
+
+const createBlankRow = (): SuketPipRowItem => ({
+  id: `row-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+  provinsi: 'JATIM',
+  kabKota: 'SURABAYA',
+  namaSekolah: 'SMAN 9',
+  namaSiswa: '',
+  dana: '',
+  pipId: '',
+  noTabungan: '',
+  pip: ''
+});
+
+const createDefaultRecord = (profile: SchoolProfile, blankMode = false): SuketPipRecord => {
+  const nowIso = new Date().toISOString();
+  const today = nowIso.slice(0, 10);
+  const year = today.slice(0, 4);
+  return {
+    id: `suket-pip-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    nomorKodeDepan: '400.3.8.8',
+    nomorUrut: '',
+    nomorKodeSatuan: '101.8.1.9',
+    nomorTahun: year,
+    judulSurat: 'SURAT KETERANGAN',
+    pejabatNama: (profile.kepalaSekolah || 'TRI KURNIAWATI, M.Pd.').toUpperCase(),
+    pejabatNip: profile.nipKepalaSekolah || '197203251997032003',
+    pejabatJabatan: `Kepala ${profile.namaSekolah || 'SMA Negeri 9 Surabaya'}`,
+    pejabatInstansi: profile.namaSekolah || 'SMA Negeri 9 Surabaya',
+    pejabatPangkat: 'Pembina Utama Muda / IV.c',
+    namaSekolahIsi: profile.namaSekolah || 'SMA Negeri 9 Surabaya',
+    tahunPelajaran: `${year} - ${Number(year) + 1}`,
+    kelas: blankMode ? '' : 'XI-C2',
+    nisn: blankMode ? '' : '0091963700',
+    jenisLayanan: 'Pembuatan buku tabungan',
+    namaBank: 'Bank BNI / Aktivasi Bank',
+    keperluan: 'Pendidikan',
+    keteranganSkPip: 'SK Pemberian PIP Lewat Usulan Sekolah',
+    nomorSkPip: blankMode ? '' : `840/PLPP.1.3/BP/SK.218/${year}`,
+    kalimatPenutup: 'Demikian surat keterangan ini dibuat untuk dipergunakan sebagaimana mestinya.',
+    kotaSurat: profile.kota || 'Surabaya',
+    tanggalSurat: today,
+    useCustomTanggalText: true,
+    tanggalSuratText: formatTanggalDashIndo(today),
+    npsn: profile.npsn || '20532263',
+    rows: blankMode ? [createBlankRow()] : [createSampleRow()],
+    showDotsWhenEmpty: true,
+    useDigitalTtd: false,
+    updatedAt: nowIso
+  };
+};
+
+export const SuketPipView: React.FC<SuketPipViewProps> = ({
+  profile,
+  currentUser,
+  siswaList,
+  fallbackTtdKsUrl,
+  fallbackStempelUrl,
+  onSaveToSuratKeluar
+}) => {
+  const [archive, setArchive] = useState<SuketPipRecord[]>(getStoredSuketPipRecords);
+  const [draft, setDraft] = useState<SuketPipRecord>(() => {
+    const existing = getStoredSuketPipRecords();
+    return existing[0] ? { ...existing[0] } : createDefaultRecord(profile, false);
+  });
+  const [sideTab, setSideTab] = useState<'form' | 'arsip'>('form');
+  const [fontSizePt, setFontSizePt] = useState<number>(11.5);
+  const [siswaSearch, setSiswaSearch] = useState('');
+  const [toast, setToast] = useState<{ text: string; tone: 'success' | 'error' | 'info' } | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const showToast = useCallback(
+    (text: string, tone: 'success' | 'error' | 'info' = 'success') => {
+      setToast({ text, tone });
+      window.setTimeout(() => {
+        setToast(prev => (prev?.text === text ? null : prev));
+      }, 4000);
+    },
+    []
+  );
+
+  const cleanWebsite = (profile.website || 'www.sman9sby.sch.id')
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/+$/, '');
+  const fullWebsite = cleanWebsite.startsWith('www.') ? cleanWebsite : `www.${cleanWebsite}`;
+  const cleanEmail = profile.email || 'smanixsurabaya@gmail.com';
+  const cleanTelp = profile.telepon || '031 – 5342608';
+  const cleanFax = profile.faksimili || '031 – 5477817';
+  const cleanAlamat = profile.alamat || 'Jalan Wijayakusuma No. 48';
+  const cleanKota = profile.kota || 'Surabaya';
+  const cleanKodePos = profile.kodePos || '60272';
+
+  const ttdSrc = resolveDirectImageUrl(fallbackTtdKsUrl);
+  const stempelSrc = resolveDirectImageUrl(fallbackStempelUrl);
+
+  const filteredSiswa = useMemo(() => {
+    const q = siswaSearch.trim().toLowerCase();
+    const base = siswaList.slice(0, 60);
+    if (!q) return base;
+    return siswaList
+      .filter(s => `${s.nama} ${s.nisn || ''} ${s.kelas || ''}`.toLowerCase().includes(q))
+      .slice(0, 40);
+  }, [siswaList, siswaSearch]);
+
+  const renderField = (val: string | undefined, dotLen = 18, bold = false) => {
+    const trimmed = (val || '').trim();
+    if (trimmed) {
+      return <span className={bold ? 'font-bold' : ''}>{trimmed}</span>;
+    }
+    if (draft.showDotsWhenEmpty) {
+      return (
+        <span
+          className="inline-block border-b border-dotted border-black align-baseline"
+          style={{ minWidth: `${dotLen * 4}px` }}
+        >
+          &nbsp;
+        </span>
+      );
+    }
+    return <span className="inline-block" style={{ minWidth: `${dotLen * 3.5}px` }}>&nbsp;</span>;
+  };
+
+  const fullNomorSurat = `${draft.nomorKodeDepan || '400.3.8.8'} / ${
+    draft.nomorUrut?.trim() ? draft.nomorUrut.trim() : draft.showDotsWhenEmpty ? '...............' : '     '
+  } / ${draft.nomorKodeSatuan || '101.8.1.9'} / ${draft.nomorTahun || new Date().getFullYear()}`;
+
+  const displayTanggal = draft.useCustomTanggalText && draft.tanggalSuratText?.trim()
+    ? draft.tanggalSuratText.trim()
+    : formatTanggalDashIndo(draft.tanggalSurat) || '...............';
+
+  const handlePatch = (patch: Partial<SuketPipRecord>) => {
+    setDraft(prev => ({ ...prev, ...patch }));
+  };
+
+  const handleRowPatch = (rowId: string, field: keyof SuketPipRowItem, val: string) => {
+    setDraft(prev => ({
+      ...prev,
+      rows: prev.rows.map(r => (r.id === rowId ? { ...r, [field]: val } : r))
+    }));
+  };
+
+  const handleAddRow = () => {
+    setDraft(prev => ({
+      ...prev,
+      rows: [...prev.rows, createBlankRow()]
+    }));
+  };
+
+  const handleRemoveRow = (rowId: string) => {
+    setDraft(prev => ({
+      ...prev,
+      rows: prev.rows.length > 1 ? prev.rows.filter(r => r.id !== rowId) : prev.rows
+    }));
+  };
+
+  const handlePickSiswa = (siswaId: string) => {
+    const s = siswaList.find(x => x.id === siswaId);
+    if (!s) return;
+    setDraft(prev => {
+      const nextRows = [...prev.rows];
+      if (nextRows.length > 0 && !nextRows[0].namaSiswa.trim()) {
+        nextRows[0] = {
+          ...nextRows[0],
+          namaSiswa: (s.nama || '').toUpperCase()
+        };
+      } else {
+        nextRows.push({
+          ...createBlankRow(),
+          namaSiswa: (s.nama || '').toUpperCase()
+        });
+      }
+      return {
+        ...prev,
+        kelas: s.kelas || prev.kelas,
+        nisn: s.nisn || prev.nisn,
+        rows: nextRows
+      };
+    });
+    showToast(`Data siswa ${s.nama.toUpperCase()} dimuat ke surat.`);
+  };
+
+  const handleSaveToArchive = () => {
+    const stamped: SuketPipRecord = {
+      ...draft,
+      id: draft.id || `suket-pip-${Date.now()}`,
+      updatedAt: new Date().toISOString()
+    };
+    const exists = archive.some(a => a.id === stamped.id);
+    const next = exists
+      ? archive.map(a => (a.id === stamped.id ? stamped : a))
+      : [stamped, ...archive];
+    setDraft(stamped);
+    setArchive(next);
+    saveStoredSuketPipRecords(next);
+    appendAuditLog(
+      'SIMPAN_SUKET_PIP',
+      `Menyimpan Suket Aktivasi Bank/PIP (${stamped.rows[0]?.namaSiswa || 'Blanko'}) Nomor: ${fullNomorSurat}.`
+    );
+    showToast(exists ? 'Arsip Surat Keterangan diperbarui.' : 'Surat Keterangan disimpan ke arsip.');
+  };
+
+  const handleCreateBlank = () => {
+    setDraft(createDefaultRecord(profile, true));
+    showToast('Mode blanko titik-titik (.....) diaktifkan.', 'info');
+  };
+
+  const handleLoadSample = () => {
+    setDraft(createDefaultRecord(profile, false));
+    showToast('Contoh Surat Keterangan PIP dimuat.', 'info');
+  };
+
+  const handleSaveToSuratKeluar = () => {
+    if (!onSaveToSuratKeluar) return;
+    const studentNames = draft.rows
+      .map(r => r.namaSiswa.trim())
+      .filter(Boolean)
+      .join(', ');
+    const record: SuratKeluar = {
+      id: `skl-pip-${Date.now()}`,
+      nomorAgenda: `SKL-PIP-${Date.now().toString().slice(-4)}`,
+      nomorSurat: fullNomorSurat.replace(/\.{5,}/g, '...'),
+      tanggalSurat: draft.tanggalSurat || new Date().toISOString().slice(0, 10),
+      tujuan: `${draft.namaBank} (a.n. ${studentNames || 'Peserta Didik'})`,
+      perihal: `${draft.judulSurat} - ${draft.jenisLayanan} ${draft.namaBank} (${studentNames || draft.kelas || 'PIP'})`,
+      isiRingkas: `${draft.keteranganSkPip} No. SK: ${draft.nomorSkPip || '-'} | Kelas: ${draft.kelas || '-'} | NISN: ${draft.nisn || '-'}`,
+      kodeKlasifikasi: draft.nomorKodeDepan || '400.3.8.8',
+      namaKlasifikasi: 'Surat Keterangan PIP / Bank',
+      penandatangan: draft.pejabatNama || profile.kepalaSekolah,
+      nipPenandatangan: draft.pejabatNip || profile.nipKepalaSekolah,
+      status: 'Disetujui Kepsek',
+      sifat: 'Biasa',
+      lampiran: [],
+      tembusan: ['Arsip Sekolah'],
+      lokasiFisikArsip: 'Ordner Surat Keterangan Siswa / PIP',
+      createdBy: currentUser.name,
+      createdAt: new Date().toISOString()
+    };
+    onSaveToSuratKeluar(record, true);
+    showToast('Tercatat ke daftar Surat Keluar & Buku Agenda.');
+  };
+
+  const handleDeleteArchive = (id: string) => {
+    const next = archive.filter(a => a.id !== id);
+    setArchive(next);
+    saveStoredSuketPipRecords(next);
+    setConfirmDeleteId(null);
+    showToast('Arsip Suket PIP dihapus.');
+  };
+
+  // Spaced city label for header (e.g. "S U R A B A Y A")
+  const spacedKota = cleanKota.toUpperCase().split('').join(' ');
+
+  return (
+    <div className="space-y-4">
+      {/* Toolbar (hidden on print) */}
+      <div className="print:hidden bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-5 space-y-3">
+        {toast && (
+          <div
+            className={`p-2.5 rounded-xl border text-xs font-medium flex items-center justify-between gap-2 ${
+              toast.tone === 'error'
+                ? 'bg-rose-50 border-rose-200 text-rose-900'
+                : toast.tone === 'info'
+                  ? 'bg-blue-50 border-blue-200 text-blue-900'
+                  : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              {toast.tone === 'error' ? (
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              )}
+              <span>{toast.text}</span>
+            </div>
+            <button type="button" onClick={() => setToast(null)} className="cursor-pointer">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-slate-900 text-amber-400 flex items-center justify-center shrink-0">
+              <FileText className="w-5 h-5" />
+            </div>
+            <div>
+              <h1 className="text-lg font-bold text-slate-900">
+                Surat Keterangan (Suket) Aktivasi Bank / PIP
+              </h1>
+              <p className="text-xs text-slate-600">
+                Format resmi SMAN 9 Surabaya sesuai contoh dengan kolom isian fleksibel (otomatis titik-titik <span className="font-mono font-bold">.....</span> jika dikosongkan) dan siap cetak A4 presisi.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-100 rounded-lg border border-slate-200 text-xs">
+              <Type className="w-3.5 h-3.5 text-slate-500" />
+              <span className="text-slate-600 font-medium">Font:</span>
+              <input
+                type="range"
+                min={10}
+                max={13.5}
+                step={0.5}
+                value={fontSizePt}
+                onChange={e => setFontSizePt(Number(e.target.value))}
+                className="w-16 accent-blue-700 cursor-pointer"
+              />
+              <span className="font-mono font-bold text-slate-800 w-9 text-right">{fontSizePt}pt</span>
+            </div>
+            <button
+              type="button"
+              onClick={handleCreateBlank}
+              className="px-3 py-1.5 text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg flex items-center gap-1.5 cursor-pointer"
+            >
+              <Eraser className="w-3.5 h-3.5 text-amber-700" />
+              <span>Blanko (.....)</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleLoadSample}
+              className="px-3 py-1.5 text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-lg flex items-center gap-1.5 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Contoh</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveToArchive}
+              className="px-3 py-1.5 text-xs font-bold bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg flex items-center gap-1.5 cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>Simpan Arsip</span>
+            </button>
+            {onSaveToSuratKeluar && (
+              <button
+                type="button"
+                onClick={handleSaveToSuratKeluar}
+                className="px-3 py-1.5 text-xs font-semibold bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-lg flex items-center gap-1.5 cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>Ke Surat Keluar</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="px-3.5 py-1.5 text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white rounded-lg flex items-center gap-1.5 cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5 text-amber-400" />
+              <span>Cetak A4</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Split Workspace */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        {/* LEFT: EDITABLE FORM (hidden on print) */}
+        <aside className="print:hidden xl:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+          <div className="flex border-b border-slate-200 bg-slate-50">
+            <button
+              type="button"
+              onClick={() => setSideTab('form')}
+              className={`flex-1 py-2.5 px-3 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer border-b-2 transition-colors ${
+                sideTab === 'form'
+                  ? 'border-blue-600 text-blue-700 bg-white'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              <span>Kolom Isian Surat</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSideTab('arsip')}
+              className={`flex-1 py-2.5 px-3 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer border-b-2 transition-colors ${
+                sideTab === 'arsip'
+                  ? 'border-blue-600 text-blue-700 bg-white'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Archive className="w-3.5 h-3.5" />
+              <span>Arsip Tersimpan ({archive.length})</span>
+            </button>
+          </div>
+
+          {sideTab === 'form' ? (
+            <div className="p-4 space-y-4 max-h-[82vh] overflow-y-auto text-xs">
+              {/* Toggle Dots & TTD */}
+              <div className="flex flex-wrap items-center gap-3 p-2.5 rounded-xl bg-amber-50/70 border border-amber-200">
+                <label className="flex items-center gap-2 font-semibold text-amber-950 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={draft.showDotsWhenEmpty}
+                    onChange={e => handlePatch({ showDotsWhenEmpty: e.target.checked })}
+                    className="w-4 h-4 accent-amber-600"
+                  />
+                  <span>Tampilkan garis titik-titik (.....) pada kolom kosong</span>
+                </label>
+                {(ttdSrc || stempelSrc) && (
+                  <label className="flex items-center gap-2 font-medium text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(draft.useDigitalTtd)}
+                      onChange={e => handlePatch({ useDigitalTtd: e.target.checked })}
+                      className="w-4 h-4 accent-blue-600"
+                    />
+                    <span>Sertakan TTD &amp; Stempel Digital</span>
+                  </label>
+                )}
+              </div>
+
+              {/* Nomor Surat */}
+              <div className="space-y-2">
+                <div className="font-bold text-[11px] uppercase tracking-wider text-slate-500">
+                  1. Judul &amp; Nomor Surat
+                </div>
+                <div className="grid grid-cols-4 gap-2">
+                  <div>
+                    <label className="block text-[10.5px] font-semibold text-slate-600 mb-0.5">Kode</label>
+                    <input
+                      type="text"
+                      value={draft.nomorKodeDepan}
+                      onChange={e => handlePatch({ nomorKodeDepan: e.target.value })}
+                      className="w-full px-2 py-1.5 border border-slate-300 rounded-md font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] font-semibold text-blue-700 mb-0.5">No. Urut</label>
+                    <input
+                      type="text"
+                      value={draft.nomorUrut}
+                      onChange={e => handlePatch({ nomorUrut: e.target.value })}
+                      placeholder="....."
+                      className="w-full px-2 py-1.5 border border-blue-300 bg-blue-50/40 rounded-md font-mono font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] font-semibold text-slate-600 mb-0.5">Kode Unit</label>
+                    <input
+                      type="text"
+                      value={draft.nomorKodeSatuan}
+                      onChange={e => handlePatch({ nomorKodeSatuan: e.target.value })}
+                      className="w-full px-2 py-1.5 border border-slate-300 rounded-md font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] font-semibold text-slate-600 mb-0.5">Tahun</label>
+                    <input
+                      type="text"
+                      value={draft.nomorTahun}
+                      onChange={e => handlePatch({ nomorTahun: e.target.value })}
+                      className="w-full px-2 py-1.5 border border-slate-300 rounded-md font-mono"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Penandatangan */}
+              <div className="space-y-2 pt-2 border-t border-slate-100">
+                <div className="font-bold text-[11px] uppercase tracking-wider text-slate-500">
+                  2. Pejabat Penandatangan
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="sm:col-span-2">
+                    <label className="block text-[10.5px] font-semibold text-slate-600 mb-0.5">Nama</label>
+                    <input
+                      type="text"
+                      value={draft.pejabatNama}
+                      onChange={e => handlePatch({ pejabatNama: e.target.value })}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] font-semibold text-slate-600 mb-0.5">NIP</label>
+                    <input
+                      type="text"
+                      value={draft.pejabatNip}
+                      onChange={e => handlePatch({ pejabatNip: e.target.value })}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] font-semibold text-slate-600 mb-0.5">Pangkat / Golongan</label>
+                    <input
+                      type="text"
+                      value={draft.pejabatPangkat}
+                      onChange={e => handlePatch({ pejabatPangkat: e.target.value })}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] font-semibold text-slate-600 mb-0.5">Jabatan</label>
+                    <input
+                      type="text"
+                      value={draft.pejabatJabatan}
+                      onChange={e => handlePatch({ pejabatJabatan: e.target.value })}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] font-semibold text-slate-600 mb-0.5">Instansi</label>
+                    <input
+                      type="text"
+                      value={draft.pejabatInstansi}
+                      onChange={e => handlePatch({ pejabatInstansi: e.target.value })}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Tarik Data Master Siswa */}
+              {siswaList.length > 0 && (
+                <div className="space-y-1.5 p-2.5 rounded-xl bg-blue-50/70 border border-blue-200">
+                  <div className="font-bold text-[11px] text-blue-900 flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5" />
+                    <span>Tarik Cepat dari Master Siswa</span>
+                  </div>
+                  <input
+                    type="text"
+                    value={siswaSearch}
+                    onChange={e => setSiswaSearch(e.target.value)}
+                    placeholder="Ketik nama / NISN / kelas..."
+                    className="w-full px-2.5 py-1 bg-white border border-blue-200 rounded-md text-[11px]"
+                  />
+                  <select
+                    defaultValue=""
+                    onChange={e => {
+                      if (e.target.value) handlePickSiswa(e.target.value);
+                      e.target.value = '';
+                    }}
+                    className="w-full px-2 py-1.5 bg-white border border-blue-200 rounded-md text-[11px]"
+                  >
+                    <option value="">— Pilih siswa untuk mengisi otomatis —</option>
+                    {filteredSiswa.map(s => (
+                      <option key={s.id} value={s.id}>
+                        {s.nama.toUpperCase()} ({s.kelas || '-'}) — NISN: {s.nisn || '-'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {/* Isi Keterangan */}
+              <div className="space-y-2 pt-2 border-t border-slate-100">
+                <div className="font-bold text-[11px] uppercase tracking-wider text-slate-500">
+                  3. Keterangan Peserta Didik &amp; SK PIP
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10.5px] font-semibold text-slate-600 mb-0.5">Tahun Pelajaran</label>
+                    <input
+                      type="text"
+                      value={draft.tahunPelajaran}
+                      onChange={e => handlePatch({ tahunPelajaran: e.target.value })}
+                      placeholder="2026 - 2027"
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] font-semibold text-slate-600 mb-0.5">NPSN</label>
+                    <input
+                      type="text"
+                      value={draft.npsn}
+                      onChange={e => handlePatch({ npsn: e.target.value })}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] font-semibold text-blue-700 mb-0.5">Kelas</label>
+                    <input
+                      type="text"
+                      value={draft.kelas}
+                      onChange={e => handlePatch({ kelas: e.target.value })}
+                      placeholder="..... (mis: XI-C2)"
+                      className="w-full px-2.5 py-1.5 border border-blue-300 bg-blue-50/30 rounded-md font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] font-semibold text-blue-700 mb-0.5">NISN</label>
+                    <input
+                      type="text"
+                      value={draft.nisn}
+                      onChange={e => handlePatch({ nisn: e.target.value })}
+                      placeholder="..... (10 digit)"
+                      className="w-full px-2.5 py-1.5 border border-blue-300 bg-blue-50/30 rounded-md font-mono font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] font-semibold text-slate-600 mb-0.5">Jenis Layanan</label>
+                    <input
+                      type="text"
+                      value={draft.jenisLayanan}
+                      onChange={e => handlePatch({ jenisLayanan: e.target.value })}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] font-semibold text-slate-600 mb-0.5">Nama Bank / Aktivasi</label>
+                    <input
+                      type="text"
+                      value={draft.namaBank}
+                      onChange={e => handlePatch({ namaBank: e.target.value })}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md font-semibold"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[10.5px] font-semibold text-slate-600 mb-0.5">Keperluan</label>
+                    <input
+                      type="text"
+                      value={draft.keperluan}
+                      onChange={e => handlePatch({ keperluan: e.target.value })}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[10.5px] font-semibold text-slate-600 mb-0.5">Uraian SK Pemberian PIP</label>
+                    <input
+                      type="text"
+                      value={draft.keteranganSkPip}
+                      onChange={e => handlePatch({ keteranganSkPip: e.target.value })}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[10.5px] font-semibold text-blue-700 mb-0.5">Nomor SK PIP Lengkap</label>
+                    <input
+                      type="text"
+                      value={draft.nomorSkPip}
+                      onChange={e => handlePatch({ nomorSkPip: e.target.value })}
+                      placeholder="..... (mis: 840/PLPP.1.3/BP/SK.218/2026)"
+                      className="w-full px-2.5 py-1.5 border border-blue-300 bg-blue-50/30 rounded-md font-mono"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Tabel Baris Siswa PIP */}
+              <div className="space-y-2 pt-2 border-t border-slate-100">
+                <div className="flex items-center justify-between">
+                  <div className="font-bold text-[11px] uppercase tracking-wider text-slate-500">
+                    4. Tabel Penerima PIP ({draft.rows.length} baris)
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAddRow}
+                    className="px-2 py-1 text-[10.5px] font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 rounded flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Tambah Baris</span>
+                  </button>
+                </div>
+
+                {draft.rows.map((row, idx) => (
+                  <div key={row.id} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10.5px] font-bold text-slate-700">Baris #{idx + 1}</span>
+                      {draft.rows.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveRow(row.id)}
+                          className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                      <input
+                        type="text"
+                        value={row.provinsi}
+                        onChange={e => handleRowPatch(row.id, 'provinsi', e.target.value)}
+                        placeholder="Provinsi"
+                        className="px-2 py-1 bg-white border border-slate-300 rounded text-[11px]"
+                      />
+                      <input
+                        type="text"
+                        value={row.kabKota}
+                        onChange={e => handleRowPatch(row.id, 'kabKota', e.target.value)}
+                        placeholder="Kab / Kota"
+                        className="px-2 py-1 bg-white border border-slate-300 rounded text-[11px]"
+                      />
+                      <input
+                        type="text"
+                        value={row.namaSekolah}
+                        onChange={e => handleRowPatch(row.id, 'namaSekolah', e.target.value)}
+                        placeholder="Sekolah"
+                        className="px-2 py-1 bg-white border border-slate-300 rounded text-[11px]"
+                      />
+                      <input
+                        type="text"
+                        value={row.namaSiswa}
+                        onChange={e => handleRowPatch(row.id, 'namaSiswa', e.target.value.toUpperCase())}
+                        placeholder="Nama Siswa (.....)"
+                        className="col-span-2 sm:col-span-3 px-2 py-1 bg-white border border-blue-300 rounded text-[11px] font-bold"
+                      />
+                      <input
+                        type="text"
+                        value={row.dana}
+                        onChange={e => handleRowPatch(row.id, 'dana', e.target.value)}
+                        placeholder="DANA (1.800.000)"
+                        className="px-2 py-1 bg-white border border-slate-300 rounded text-[11px] font-mono"
+                      />
+                      <input
+                        type="text"
+                        value={row.pipId}
+                        onChange={e => handleRowPatch(row.id, 'pipId', e.target.value)}
+                        placeholder="PIP ID"
+                        className="col-span-1 sm:col-span-2 px-2 py-1 bg-white border border-slate-300 rounded text-[11px] font-mono"
+                      />
+                      <input
+                        type="text"
+                        value={row.noTabungan}
+                        onChange={e => handleRowPatch(row.id, 'noTabungan', e.target.value)}
+                        placeholder="NO. TABUNGAN"
+                        className="col-span-1 sm:col-span-2 px-2 py-1 bg-white border border-slate-300 rounded text-[11px] font-mono"
+                      />
+                      <input
+                        type="text"
+                        value={row.pip}
+                        onChange={e => handleRowPatch(row.id, 'pip', e.target.value)}
+                        placeholder="PIP (-)"
+                        className="px-2 py-1 bg-white border border-slate-300 rounded text-[11px]"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Penutup & Tanggal */}
+              <div className="space-y-2 pt-2 border-t border-slate-100">
+                <div className="font-bold text-[11px] uppercase tracking-wider text-slate-500">
+                  5. Penutup &amp; Tanggal Surat
+                </div>
+                <textarea
+                  rows={2}
+                  value={draft.kalimatPenutup}
+                  onChange={e => handlePatch({ kalimatPenutup: e.target.value })}
+                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10.5px] font-semibold text-slate-600 mb-0.5">Kota</label>
+                    <input
+                      type="text"
+                      value={draft.kotaSurat}
+                      onChange={e => handlePatch({ kotaSurat: e.target.value })}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] font-semibold text-slate-600 mb-0.5">Teks Tanggal (Cetak)</label>
+                    <input
+                      type="text"
+                      value={draft.tanggalSuratText || ''}
+                      onChange={e => handlePatch({ tanggalSuratText: e.target.value, useCustomTanggalText: true })}
+                      placeholder="22-Desember-2026"
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100 max-h-[82vh] overflow-y-auto">
+              {archive.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-500 space-y-2">
+                  <Archive className="w-7 h-7 text-slate-300 mx-auto" />
+                  <p>Belum ada arsip Suket PIP tersimpan.</p>
+                </div>
+              ) : (
+                archive.map(item => (
+                  <div key={item.id} className="p-3 hover:bg-slate-50 space-y-1.5 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraft({ ...item });
+                          setSideTab('form');
+                          showToast('Arsip dimuat ke editor.', 'info');
+                        }}
+                        className="text-left min-w-0 flex-1 cursor-pointer"
+                      >
+                        <div className="font-bold text-slate-900 truncate">
+                          {item.rows[0]?.namaSiswa || '(Blanko Kosong)'}
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 font-mono truncate">
+                          Kelas {item.kelas || '-'} · NISN {item.nisn || '-'}
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          {item.tanggalSuratText || item.tanggalSurat}
+                        </div>
+                      </button>
+                      {confirmDeleteId === item.id ? (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteArchive(item.id)}
+                          className="px-2 py-1 text-[10px] font-bold bg-rose-600 text-white rounded cursor-pointer"
+                        >
+                          Hapus
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(item.id)}
+                          className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </aside>
+
+        {/* RIGHT: EXACT OFFICIAL A4 PREVIEW & PRINT SHEET */}
+        <section className="xl:col-span-7 print:col-span-12">
+          <div className="bg-slate-200/70 print:bg-transparent p-3 sm:p-5 print:p-0 rounded-2xl overflow-x-auto">
+            <div
+              className="bg-white text-black mx-auto shadow-lg print:shadow-none flex flex-col justify-between"
+              style={{
+                width: '210mm',
+                minHeight: '296mm',
+                padding: '12mm 16mm 10mm 16mm',
+                fontFamily: '"Bookman Old Style", "Times New Roman", Georgia, serif',
+                fontSize: `${fontSizePt}pt`,
+                lineHeight: 1.42
+              }}
+            >
+              <div>
+                {/* KOP SURAT RESMI EXACT MATCH */}
+                <div className="pb-2">
+                  <div className="flex items-center gap-3">
+                    <div className="w-[74px] h-[84px] shrink-0 flex items-center justify-center">
+                      <PemprovJatimLogo customUrl={profile.pemprovLogoUrl} className="w-[68px] h-[78px]" />
+                    </div>
+                    <div className="flex-1 text-center text-black leading-[1.22]">
+                      <div className="text-[13.5pt] tracking-wide uppercase font-normal">
+                        PEMERINTAH PROVINSI JAWA TIMUR
+                      </div>
+                      <div className="text-[13.5pt] tracking-wide uppercase font-normal">
+                        DINAS PENDIDIKAN
+                      </div>
+                      <div className="text-[15pt] font-black tracking-wide uppercase mt-0.5">
+                        SEKOLAH MENENGAH ATAS NEGERI 9
+                      </div>
+                      <div className="text-[14pt] font-black tracking-wider uppercase">
+                        {cleanKota.toUpperCase()}
+                      </div>
+                      <div className="text-[9.5pt] mt-0.5">
+                        {cleanAlamat} {cleanKota}, Telepon : {cleanTelp} , Faksimili : {cleanFax},
+                      </div>
+                      <div className="text-[9.5pt]">
+                        Laman : {fullWebsite}, surel : {cleanEmail}
+                      </div>
+                      <div className="text-[10pt] mt-0.5">
+                        <span className="underline">{spacedKota}</span>{' '}
+                        <span className="font-normal">{cleanKodePos},</span>{' '}
+                        <span className="underline">NPSN : {draft.npsn || '20532263'}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="mt-2 border-b-[2.5px] border-black" />
+                  <div className="mt-[2px] border-b border-black" />
+                </div>
+
+                {/* JUDUL & NOMOR */}
+                <div className="text-center mt-4 mb-5">
+                  <h2 className="text-[14pt] font-black underline tracking-wide uppercase leading-tight">
+                    {draft.judulSurat || 'SURAT KETERANGAN'}
+                  </h2>
+                  <p className="font-bold mt-1" style={{ fontSize: `${Math.max(10.5, fontSizePt - 0.5)}pt` }}>
+                    Nomor : {draft.nomorKodeDepan || '400.3.8.8'} /{' '}
+                    {renderField(draft.nomorUrut, 14, true)} / {draft.nomorKodeSatuan || '101.8.1.9'} /{' '}
+                    {draft.nomorTahun || '2026'}
+                  </p>
+                </div>
+
+                {/* BLOK PENANDATANGAN */}
+                <div className="space-y-2.5">
+                  <p>Yang bertanda tangan di bawah ini :</p>
+                  <table className="w-full" style={{ fontSize: `${fontSizePt}pt` }}>
+                    <tbody>
+                      <tr>
+                        <td className="w-36 py-1 align-top">Nama</td>
+                        <td className="w-4 py-1 align-top font-bold">:</td>
+                        <td className="py-1 align-top font-bold">{renderField(draft.pejabatNama, 26, true)}</td>
+                      </tr>
+                      <tr>
+                        <td className="py-1 align-top">NIP</td>
+                        <td className="py-1 align-top font-bold">:</td>
+                        <td className="py-1 align-top font-bold">{renderField(draft.pejabatNip, 24, true)}</td>
+                      </tr>
+                      <tr>
+                        <td className="py-1 align-top">Jabatan</td>
+                        <td className="py-1 align-top font-bold">:</td>
+                        <td className="py-1 align-top font-bold">{renderField(draft.pejabatJabatan, 26, true)}</td>
+                      </tr>
+                      <tr>
+                        <td className="py-1 align-top">Instansi</td>
+                        <td className="py-1 align-top font-bold">:</td>
+                        <td className="py-1 align-top font-bold">{renderField(draft.pejabatInstansi, 26, true)}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* PERNYATAAN PESERTA DIDIK */}
+                <div className="mt-5 space-y-2.5">
+                  <p>Menerangkan bahwa yang tersebut di bawah ini :</p>
+                  <p>
+                    Adalah Peserta Didik{' '}
+                    <strong>
+                      {draft.namaSekolahIsi || 'SMA Negeri 9 Surabaya'}, Tahun Pelajaran{' '}
+                      {draft.tahunPelajaran || '2026 - 2027'} ,
+                    </strong>
+                  </p>
+                  <p className="font-bold flex flex-wrap items-baseline gap-x-6 gap-y-1">
+                    <span>Kelas : {renderField(draft.kelas, 12, true)}</span>
+                    <span>
+                      dengan Nomor Induk Nasional (NISN ) {renderField(draft.nisn, 16, true)}
+                    </span>
+                  </p>
+                  <p className="pt-1">
+                    Melakukan {draft.jenisLayanan || 'Pembuatan buku tabungan'}{' '}
+                    <strong>{draft.namaBank || 'Bank BNI / Aktivasi Bank'}</strong> untuk keperluan{' '}
+                    {draft.keperluan || 'Pendidikan'}
+                  </p>
+                  <p>
+                    dengan {draft.keteranganSkPip || 'SK Pemberian PIP Lewat Usulan Sekolah'} dengan nomor{' '}
+                    <strong className="break-words">
+                      SK : {renderField(draft.nomorSkPip, 28, true)}
+                    </strong>
+                  </p>
+                </div>
+
+                {/* TABEL RINCIAN PIP (9 KOLOM PROPORSIONAL) */}
+                <div className="mt-5 mb-5">
+                  <table
+                    className="w-full border-collapse border-[1.5px] border-black text-center"
+                    style={{ fontSize: `${Math.max(8, fontSizePt - 2.6)}pt`, lineHeight: 1.25 }}
+                  >
+                    <thead>
+                      <tr>
+                        <th className="border border-black px-1 py-2 w-[5%] font-semibold">No.</th>
+                        <th className="border border-black px-1 py-2 w-[8.5%] font-semibold">Provinsi</th>
+                        <th className="border border-black px-1 py-2 w-[11%] font-semibold">Kab / Kota</th>
+                        <th className="border border-black px-1 py-2 w-[9%] font-semibold">Nama Sekolah</th>
+                        <th className="border border-black px-1.5 py-2 w-[21.5%] font-semibold">Nama Siswa</th>
+                        <th className="border border-black px-1 py-2 w-[10.5%] font-semibold">DANA</th>
+                        <th className="border border-black px-1 py-2 w-[16.5%] font-semibold">PIP ID</th>
+                        <th className="border border-black px-1 py-2 w-[13%] font-semibold">NO. TABUNGAN</th>
+                        <th className="border border-black px-1 py-2 w-[5%] font-semibold">PIP</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {draft.rows.map((row, idx) => (
+                        <tr key={row.id}>
+                          <td className="border border-black px-1 py-2 font-semibold">{idx + 1}</td>
+                          <td className="border border-black px-1 py-2 font-bold">
+                            {row.provinsi || (draft.showDotsWhenEmpty ? '.....' : '')}
+                          </td>
+                          <td className="border border-black px-1 py-2 font-bold">
+                            {row.kabKota || (draft.showDotsWhenEmpty ? '.....' : '')}
+                          </td>
+                          <td className="border border-black px-1 py-2 font-bold">
+                            {row.namaSekolah || (draft.showDotsWhenEmpty ? '.....' : '')}
+                          </td>
+                          <td className="border border-black px-1.5 py-2 font-bold text-left uppercase break-words">
+                            {row.namaSiswa || (draft.showDotsWhenEmpty ? '....................' : '')}
+                          </td>
+                          <td className="border border-black px-1 py-2 font-bold whitespace-nowrap">
+                            {row.dana || (draft.showDotsWhenEmpty ? '........' : '')}
+                          </td>
+                          <td className="border border-black px-1 py-2 font-bold break-all">
+                            {row.pipId || (draft.showDotsWhenEmpty ? '............' : '')}
+                          </td>
+                          <td className="border border-black px-1 py-2 font-bold break-all">
+                            {row.noTabungan || (draft.showDotsWhenEmpty ? '..........' : '')}
+                          </td>
+                          <td className="border border-black px-1 py-2 font-bold">
+                            {row.pip || (draft.showDotsWhenEmpty ? '-' : '')}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* PENUTUP */}
+                <p className="mt-4">{draft.kalimatPenutup}</p>
+
+                {/* TANDA TANGAN KANAN */}
+                <div className="mt-8 flex justify-end">
+                  <div className="w-[46%] text-left relative">
+                    <p>
+                      {draft.kotaSurat || cleanKota}, {displayTanggal}
+                    </p>
+                    <p>Kepala Sekolah,</p>
+
+                    <div className="h-24 relative flex items-center">
+                      {draft.useDigitalTtd && stempelSrc && (
+                        <img
+                          src={stempelSrc}
+                          alt="Stempel Sekolah"
+                          className="w-24 h-24 object-contain opacity-85 -ml-10 pointer-events-none select-none"
+                        />
+                      )}
+                      {draft.useDigitalTtd && ttdSrc && (
+                        <img
+                          src={ttdSrc}
+                          alt="TTD Kepala Sekolah"
+                          className="h-20 object-contain absolute left-2 top-2 pointer-events-none select-none"
+                        />
+                      )}
+                    </div>
+
+                    <p className="font-bold underline leading-tight">
+                      {draft.pejabatNama || 'TRI KURNIAWATI, M.Pd.'}
+                    </p>
+                    <p className="leading-tight">
+                      {draft.pejabatPangkat || 'Pembina Utama Muda / IV.c'}
+                    </p>
+                    <p className="font-bold leading-tight">
+                      NIP. {draft.pejabatNip || '197203251997032003'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* FOOTER */}
+              <div className="pt-8 text-center font-bold" style={{ fontSize: '9.5pt' }}>
+                Laman : {fullWebsite}&nbsp;&nbsp;&nbsp;&nbsp;Surel : {cleanEmail}
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+};

@@ -73,6 +73,13 @@ export const DEFAULT_DIREKTORI_FOLDERS: DirektoriFolderItem[] = [
     isDefault: true
   },
   {
+    id: 'fld-kepeg-pensiun',
+    nama: 'Usulan Pensiun & SKPP',
+    kategori: 'kepegawaian',
+    deskripsi: 'DPCP, Surat Pengantar & Kelengkapan Pensiun BKN/SIASN, SK Pensiun, SKPP & Berkas Klaim Taspen',
+    isDefault: true
+  },
+  {
     id: 'fld-gaji-daftar',
     nama: 'Daftar Gaji & Rekap Bulanan',
     kategori: 'gaji',
@@ -148,7 +155,12 @@ export const JENIS_DOKUMEN_PRESETS: Record<BerkasKategoriId, string[]> = {
     'SKP / e-Kinerja',
     'Sertifikat Pendidik (Serdik)',
     'Surat Izin / Cuti',
-    'Sertifikat Diklat / Seminar'
+    'Sertifikat Diklat / Seminar',
+    'Surat Pengantar Usulan Pensiun',
+    'DPCP & Kelengkapan Pensiun (BKN)',
+    'SK Pensiun',
+    'SKPP (Penghentian Pembayaran)',
+    'Berkas Klaim PT Taspen'
   ],
   gaji: [
     'SK Kenaikan Gaji Berkala (KGB)',

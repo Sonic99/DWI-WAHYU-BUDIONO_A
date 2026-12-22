@@ -86,6 +86,8 @@ interface DirektoriKepegawaianViewProps {
   currentUser: User;
   guruList: Guru[];
   tendikList: Tendik[];
+  initialFolderId?: string | null;
+  onInitialFolderConsumed?: () => void;
 }
 
 type ActiveTabId = 'berkas' | 'kepegawaian' | 'gaji' | 'kgb' | 'backup';
@@ -212,7 +214,9 @@ export const DirektoriKepegawaianView: React.FC<DirektoriKepegawaianViewProps> =
   profile,
   currentUser,
   guruList,
-  tendikList
+  tendikList,
+  initialFolderId,
+  onInitialFolderConsumed
 }) => {
   const [bundle, setBundle] = useState<DirektoriKepegawaianBundle>(getStoredDirektoriKepegawaian);
   const [activeTab, setActiveTab] = useState<ActiveTabId>('berkas');
@@ -323,6 +327,14 @@ export const DirektoriKepegawaianView: React.FC<DirektoriKepegawaianViewProps> =
   useEffect(() => {
     void refreshVaultStats();
   }, [refreshVaultStats]);
+
+  useEffect(() => {
+    if (initialFolderId) {
+      setActiveTab('berkas');
+      setSelectedFolderId(initialFolderId);
+      onInitialFolderConsumed?.();
+    }
+  }, [initialFolderId, onInitialFolderConsumed]);
 
   // Cleanup blob URL when preview closes or unmounts
   useEffect(() => {

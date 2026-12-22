@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   User, 
   SuratMasuk, 
@@ -104,7 +104,10 @@ import { SkpPegawaiView } from './components/SkpPegawaiView';
 import { CutiSkKedinasanView } from './components/CutiSkKedinasanView';
 import { KontrakKerjaView } from './components/KontrakKerjaView';
 import { DirektoriKepegawaianView } from './components/DirektoriKepegawaianView';
+import { PensiunSkppView } from './components/PensiunSkppView';
+import { SuketPipView } from './components/SuketPipView';
 import { ProgramKerjaTuView } from './components/ProgramKerjaTuView';
+import { analyzeEmployeeBup } from './utils/pensiunSkppPresets';
 import {
   JadwalPengawasScanPortal,
   resolveScannedProctorFromQuery
@@ -253,6 +256,7 @@ class ViewErrorBoundary extends React.Component<
 export default function App() {
   // Navigation State
   const [currentTab, setCurrentTab] = useState<string>('dashboard');
+  const [pendingDirektoriFolderId, setPendingDirektoriFolderId] = useState<string | null>(null);
 
   // Sidebar Collapsible Slide State (Default expanded on desktop)
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(() => {
@@ -684,12 +688,29 @@ export default function App() {
     return res;
   };
 
-  // Pending counts for sidebar
+  // Pending counts for sidebar (including live BUP <= 12 bulan / sudah BUP alert)
+  const pensiunBupAlert = useMemo(() => {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    let n = 0;
+    guruList.forEach(g => {
+      if (g.statusAktif && g.statusAktif !== 'Aktif') return;
+      const a = analyzeEmployeeBup(g, 'guru', todayIso);
+      if (a.urgensi === 'sudah_bup' || a.urgensi === 'kritis_12') n++;
+    });
+    tendikList.forEach(t => {
+      if (t.statusAktif && t.statusAktif !== 'Aktif') return;
+      const a = analyzeEmployeeBup(t, 'tendik', todayIso);
+      if (a.urgensi === 'sudah_bup' || a.urgensi === 'kritis_12') n++;
+    });
+    return n;
+  }, [guruList, tendikList]);
+
   const counts = {
     suratMasuk: suratMasukList.length,
     suratKeluar: suratKeluarList.length,
     disposisiPending: suratMasukList.filter(s => s.status === 'Baru' || s.status === 'Menunggu Disposisi').length,
-    reviewPending: suratKeluarList.filter(s => s.status === 'Draf' || s.status === 'Review KTU').length
+    reviewPending: suratKeluarList.filter(s => s.status === 'Draf' || s.status === 'Review KTU').length,
+    pensiunBupAlert
   };
 
   // Handle Letter Selection from Global Search
@@ -1317,6 +1338,38 @@ export default function App() {
                 currentUser={currentUser}
                 guruList={guruList}
                 tendikList={tendikList}
+                initialFolderId={pendingDirektoriFolderId}
+                onInitialFolderConsumed={() => setPendingDirektoriFolderId(null)}
+              />
+            )}
+
+            {/* View: Usulan Pensiun, Kelengkapan Berkas & SKPP */}
+            {currentTab === 'pensiun-skpp' && (
+              <PensiunSkppView
+                key={`pensiun-skpp-${dbRevision}`}
+                profile={schoolProfile}
+                currentUser={currentUser}
+                guruList={guruList}
+                tendikList={tendikList}
+                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
+                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                onOpenPensiunFolder={() => {
+                  setPendingDirektoriFolderId('fld-kepeg-pensiun');
+                  setCurrentTab('direktori-berkas');
+                }}
+              />
+            )}
+
+            {/* View: Surat Keterangan (Suket) Aktivasi Bank / PIP */}
+            {currentTab === 'suket-pip' && (
+              <SuketPipView
+                key={`suket-pip-${dbRevision}`}
+                profile={schoolProfile}
+                currentUser={currentUser}
+                siswaList={siswaList}
+                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
+                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                onSaveToSuratKeluar={handleSaveSuratKeluar}
               />
             )}
 

@@ -39,7 +39,9 @@ import {
   SkKeputusanRecord,
   ProgramKerjaTuBundle,
   KontrakKerjaRecord,
-  DirektoriKepegawaianBundle
+  DirektoriKepegawaianBundle,
+  PensiunSkppBundle,
+  SuketPipRecord
 } from '../types';
 import { createInitialSkpRecords } from '../utils/skpPresets';
 import {
@@ -49,6 +51,7 @@ import {
 import { createInitialProgramKerjaTuBundle } from '../utils/programKerjaTuPresets';
 import { createInitialKontrakKerjaRecords } from '../utils/kontrakKerjaPresets';
 import { createInitialDirektoriBundle } from '../utils/direktoriBerkasPresets';
+import { createInitialPensiunSkppBundle } from '../utils/pensiunSkppPresets';
 import { clearAllBerkasVaultFiles } from './berkasVaultStorage';
 import {
   INITIAL_KURIKULUM_REPO_SEEDS,
@@ -178,7 +181,9 @@ const STORAGE_KEYS = {
   SK_RECORDS: 'sip_tu_sk_records_v1',
   PROGRAM_KERJA_TU: 'sip_tu_program_kerja_tu_v1',
   KONTRAK_KERJA_RECORDS: 'sip_tu_kontrak_kerja_records_v1',
-  DIREKTORI_KEPEGAWAIAN: 'sip_tu_direktori_kepegawaian_v1'
+  DIREKTORI_KEPEGAWAIAN: 'sip_tu_direktori_kepegawaian_v1',
+  PENSIUN_SKPP: 'sip_tu_pensiun_skpp_v1',
+  SUKET_PIP_RECORDS: 'sip_tu_suket_pip_records_v1'
 };
 
 export type PurgableDatabaseModule =
@@ -6590,6 +6595,21 @@ export const getStoredDirektoriKepegawaian = (): DirektoriKepegawaianBundle => {
         }
       }
     }
+    const hasPensiunFolder = baseFolders.some(f => f.id === 'fld-kepeg-pensiun');
+    if (!hasPensiunFolder) {
+      const pensiunFolder = fallback.folders.find(f => f.id === 'fld-kepeg-pensiun');
+      if (pensiunFolder) {
+        const lastKepegIdx = baseFolders.reduce(
+          (acc, f, idx) => (f.kategori === 'kepegawaian' ? idx : acc),
+          -1
+        );
+        if (lastKepegIdx >= 0) {
+          baseFolders.splice(lastKepegIdx + 1, 0, pensiunFolder);
+        } else {
+          baseFolders.push(pensiunFolder);
+        }
+      }
+    }
     return {
       folders: baseFolders,
       berkasList: Array.isArray(parsed.berkasList) ? parsed.berkasList : [],
@@ -6611,6 +6631,52 @@ export const saveStoredDirektoriKepegawaian = (
     // ignore quota fallback
   }
   emitRepositoryMutation('direktori_kepegawaian');
+};
+
+export const getStoredPensiunSkpp = (): PensiunSkppBundle => {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.PENSIUN_SKPP);
+    if (!raw) return createInitialPensiunSkppBundle();
+    const parsed = JSON.parse(raw) as Partial<PensiunSkppBundle>;
+    return {
+      usulanList: Array.isArray(parsed.usulanList) ? parsed.usulanList : [],
+      skppList: Array.isArray(parsed.skppList) ? parsed.skppList : [],
+      defaultBendaharaNama: parsed.defaultBendaharaNama || '',
+      defaultBendaharaNip: parsed.defaultBendaharaNip || '',
+      updatedAt: parsed.updatedAt || new Date().toISOString()
+    };
+  } catch {
+    return createInitialPensiunSkppBundle();
+  }
+};
+
+export const saveStoredPensiunSkpp = (bundle: PensiunSkppBundle): void => {
+  try {
+    localStorage.setItem(STORAGE_KEYS.PENSIUN_SKPP, JSON.stringify(bundle));
+  } catch {
+    // ignore quota fallback
+  }
+  emitRepositoryMutation('pensiun_skpp_bundle');
+};
+
+export const getStoredSuketPipRecords = (): SuketPipRecord[] => {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.SUKET_PIP_RECORDS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+export const saveStoredSuketPipRecords = (items: SuketPipRecord[]): void => {
+  try {
+    localStorage.setItem(STORAGE_KEYS.SUKET_PIP_RECORDS, JSON.stringify(items));
+  } catch {
+    // ignore quota fallback
+  }
+  emitRepositoryMutation('suket_pip_records');
 };
 
 export interface RepositoryModuleExportItem {
@@ -6646,6 +6712,8 @@ export const exportAllRepositoryModulesBundle = (overrides?: {
   const programKerjaTu = getStoredProgramKerjaTu();
   const kontrakKerjaList = getStoredKontrakKerjaRecords();
   const direktoriKepegawaian = getStoredDirektoriKepegawaian();
+  const pensiunSkpp = getStoredPensiunSkpp();
+  const suketPipRecords = getStoredSuketPipRecords();
   const panitia = getStoredPanitiaPengawas();
   const auditLogs = getStoredAuditLogs();
   const backupHistory = getStoredBackupHistory();
@@ -6794,6 +6862,16 @@ export const exportAllRepositoryModulesBundle = (overrides?: {
       recordCount:
         direktoriKepegawaian.berkasList.length + direktoriKepegawaian.gajiList.length,
       payload: { bundle: direktoriKepegawaian }
+    },
+    {
+      moduleKey: 'pensiun_skpp_bundle',
+      recordCount: pensiunSkpp.usulanList.length + pensiunSkpp.skppList.length,
+      payload: { bundle: pensiunSkpp }
+    },
+    {
+      moduleKey: 'suket_pip_records',
+      recordCount: suketPipRecords.length,
+      payload: { items: suketPipRecords }
     },
     {
       moduleKey: 'audit_logs',
@@ -7016,6 +7094,16 @@ export const applyAllRepositoryModulesBundle = (
     if (modulesByKey.direktori_kepegawaian && modulesByKey.direktori_kepegawaian.bundle) {
       const bundle = modulesByKey.direktori_kepegawaian.bundle as DirektoriKepegawaianBundle;
       localStorage.setItem(STORAGE_KEYS.DIREKTORI_KEPEGAWAIAN, JSON.stringify(bundle));
+    }
+    if (modulesByKey.pensiun_skpp_bundle && modulesByKey.pensiun_skpp_bundle.bundle) {
+      const bundle = modulesByKey.pensiun_skpp_bundle.bundle as PensiunSkppBundle;
+      localStorage.setItem(STORAGE_KEYS.PENSIUN_SKPP, JSON.stringify(bundle));
+    }
+    if (modulesByKey.suket_pip_records && Array.isArray(modulesByKey.suket_pip_records.items)) {
+      localStorage.setItem(
+        STORAGE_KEYS.SUKET_PIP_RECORDS,
+        JSON.stringify(modulesByKey.suket_pip_records.items)
+      );
     }
     if (modulesByKey.audit_logs && Array.isArray(modulesByKey.audit_logs.items)) {
       if (modulesByKey.audit_logs.items.length === 0) markModulesDummyPurged(['audit']);

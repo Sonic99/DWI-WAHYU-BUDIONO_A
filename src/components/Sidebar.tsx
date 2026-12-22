@@ -44,7 +44,8 @@ import {
   Settings2,
   FolderKanban,
   Briefcase,
-  FolderArchive
+  FolderArchive,
+  UserMinus
 } from 'lucide-react';
 import { UserRole } from '../types';
 import type { RepositorySyncStatus } from '../services/repositorySyncService';
@@ -60,6 +61,7 @@ interface SidebarProps {
     suratKeluar: number;
     disposisiPending: number;
     reviewPending: number;
+    pensiunBupAlert?: number;
   };
   onSaveAllAndOpenRepository?: () => void;
   repoStatus?: RepositorySyncStatus;
@@ -172,6 +174,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
             roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
           },
           {
+            id: 'suket-pip',
+            label: 'Suket Aktivasi Bank (PIP)',
+            shortLabel: 'Suket PIP',
+            icon: FileText,
+            roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
+          },
+          {
             id: 'buku-agenda',
             label: 'Buku Agenda Persuratan',
             shortLabel: 'Agenda',
@@ -239,6 +248,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
             label: 'Direktori, Gaji & Berkas',
             shortLabel: 'Direktori',
             icon: FolderArchive,
+            roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek']
+          },
+          {
+            id: 'pensiun-skpp',
+            label: 'Usulan Pensiun & SKPP',
+            shortLabel: 'Pensiun/SKPP',
+            icon: UserMinus,
+            badgeCount: counts.pensiunBupAlert && counts.pensiunBupAlert > 0 ? counts.pensiunBupAlert : undefined,
+            badgeTone: 'amber',
             roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek']
           }
         ]
@@ -388,7 +406,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ]
       }
     ],
-    [counts.disposisiPending, counts.reviewPending]
+    [counts.disposisiPending, counts.reviewPending, counts.pensiunBupAlert]
   );
 
   // Determine whether an item is active
