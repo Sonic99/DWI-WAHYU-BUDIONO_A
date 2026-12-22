@@ -1944,7 +1944,8 @@ export interface SuketPipRowItem {
 
 export interface SuketPipRecord {
   id: string;
-  nomorKodeDepan: string; // e.g. '400.3.8.8'
+  mode?: 'pip_bank' | 'siswa_aktif';
+  nomorKodeDepan: string; // e.g. '400.3.8.8' or '400.3.8'
   nomorUrut: string; // blank/dotted or e.g. '045'
   nomorKodeSatuan: string; // e.g. '101.8.1.9'
   nomorTahun: string; // e.g. '2026'
@@ -1958,6 +1959,15 @@ export interface SuketPipRecord {
   tahunPelajaran: string; // e.g. '2026 - 2027'
   kelas: string; // e.g. 'XI-C2'
   nisn: string; // e.g. '0091963700'
+  siswaNama?: string;
+  siswaNis?: string;
+  siswaTempatLahir?: string;
+  siswaTanggalLahir?: string;
+  siswaProgram?: string;
+  siswaAlamat?: string;
+  siswaNamaOrtu?: string;
+  siswaPekerjaanOrtu?: string;
+  keperluanKhusus?: string;
   jenisLayanan: string; // e.g. 'Pembuatan buku tabungan'
   namaBank: string; // e.g. 'Bank BNI / Aktivasi Bank'
   keperluan: string; // e.g. 'Pendidikan'
@@ -2042,6 +2052,31 @@ export interface SuratRekomendasiRecord {
   npsn: string;
   showDotsWhenEmpty: boolean;
   useDigitalTtd?: boolean;
+  updatedAt: string;
+}
+
+export interface SuratPerjanjianRecord {
+  id: string;
+  lampiranLabel: string;
+  judulSurat: string;
+  kalimatPembuka: string;
+  nama: string;
+  tempatTanggalLahir: string;
+  alamatTetap: string;
+  pelajarDariSekolah: string;
+  perguruanTinggiAtauAkademi: string;
+  kelasAtauTingkat: string;
+  poinPernyataan: string[];
+  kotaSurat: string;
+  tanggalSuratText: string;
+  showLabelTtd: boolean;
+  labelPenandatangan: string;
+  showMateraiBox: boolean;
+  materaiLabel: string;
+  showMengetahuiOrtu: boolean;
+  labelMengetahuiOrtu: string;
+  namaOrtu: string;
+  showDotsWhenEmpty: boolean;
   updatedAt: string;
 }
 

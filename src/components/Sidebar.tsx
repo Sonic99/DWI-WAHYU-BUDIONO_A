@@ -175,7 +175,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           },
           {
             id: 'suket-pip',
-            label: 'Suket Aktivasi Bank (PIP)',
+            label: 'Suket PIP / Siswa Aktif',
             shortLabel: 'Suket PIP',
             icon: FileText,
             roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
@@ -185,6 +185,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
             label: 'Surat Rekomendasi (PTN/Lomba)',
             shortLabel: 'Rekomendasi',
             icon: Award,
+            roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
+          },
+          {
+            id: 'surat-perjanjian',
+            label: 'Surat Perjanjian (Lampiran B)',
+            shortLabel: 'Perjanjian',
+            icon: FileSignature,
             roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
           },
           {

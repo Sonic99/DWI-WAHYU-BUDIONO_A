@@ -107,6 +107,7 @@ import { DirektoriKepegawaianView } from './components/DirektoriKepegawaianView'
 import { PensiunSkppView } from './components/PensiunSkppView';
 import { SuketPipView } from './components/SuketPipView';
 import { SuratRekomendasiView } from './components/SuratRekomendasiView';
+import { SuratPerjanjianView } from './components/SuratPerjanjianView';
 import { KodeKlasifikasiView } from './components/KodeKlasifikasiView';
 import { ProgramKerjaTuView } from './components/ProgramKerjaTuView';
 import { analyzeEmployeeBup } from './utils/pensiunSkppPresets';
@@ -1372,6 +1373,10 @@ export default function App() {
                 fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
                 fallbackStempelUrl={kartuUjianSettings.stempelUrl}
                 onSaveToSuratKeluar={handleSaveSuratKeluar}
+                onOpenPiagamPipFolder={() => {
+                  setPendingDirektoriFolderId('fld-penting-piagam-pip');
+                  setCurrentTab('direktori-berkas');
+                }}
               />
             )}
 
@@ -1385,6 +1390,16 @@ export default function App() {
                 fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
                 fallbackStempelUrl={kartuUjianSettings.stempelUrl}
                 onSaveToSuratKeluar={handleSaveSuratKeluar}
+              />
+            )}
+
+            {/* View: Surat Perjanjian (Lampiran B — Tanpa Kop Sekolah) */}
+            {currentTab === 'surat-perjanjian' && (
+              <SuratPerjanjianView
+                key={`surat-perjanjian-${dbRevision}`}
+                profile={schoolProfile}
+                currentUser={currentUser}
+                siswaList={siswaList}
               />
             )}
 

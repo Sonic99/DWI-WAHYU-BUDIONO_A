@@ -1,0 +1,170 @@
+export type KeperluanKategori =
+  | 'beasiswa'
+  | 'ptn_kedinasan'
+  | 'ortu_umum'
+  | 'lomba_kegiatan'
+  | 'kartu_bank_ijazah';
+
+export interface KeperluanSuratItem {
+  id: string;
+  kategori: KeperluanKategori;
+  text: string;
+}
+
+export const KEPERLUAN_KATEGORI_LIST: {
+  id: KeperluanKategori;
+  label: string;
+  shortLabel: string;
+}[] = [
+  { id: 'beasiswa', label: 'Beasiswa, PIP, KIP & Bantuan', shortLabel: 'Beasiswa / PIP' },
+  { id: 'ptn_kedinasan', label: 'Pendaftaran PTN, SNBP/UTBK & Kedinasan', shortLabel: 'PTN / Kedinasan' },
+  { id: 'ortu_umum', label: 'Pensiun Ortu, Tunjangan, KK & Kerja', shortLabel: 'Ortu / Umum' },
+  { id: 'lomba_kegiatan', label: 'Lomba, Olahraga & Kegiatan Siswa', shortLabel: 'Lomba / Event' },
+  { id: 'kartu_bank_ijazah', label: 'Kartu Pelajar, Tabungan/ATM & Ijazah', shortLabel: 'Kartu / Bank' }
+];
+
+export const KEPERLUAN_SURAT_ITEMS: KeperluanSuratItem[] = [
+  // BEASISWA, PIP, KIP & BANTUAN
+  { id: 'kp-01', kategori: 'beasiswa', text: 'Mengurus SKTM (Surat Keterangan Tidak Mampu / Miskin)' },
+  { id: 'kp-02', kategori: 'beasiswa', text: 'Mengurus KIP / Beasiswa PIP' },
+  { id: 'kp-03', kategori: 'beasiswa', text: 'Mengurus Beasiswa PIP (Program Indonesia Pintar), Pengajuan Beasiswa PIP' },
+  { id: 'kp-04', kategori: 'beasiswa', text: 'Mengurus KIP / Beasiswa PIP (Aktivasi PIP di SMA)' },
+  { id: 'kp-05', kategori: 'beasiswa', text: 'Mengurus SKTM (Surat Keterangan Tidak Mampu) untuk Kuliah' },
+  { id: 'kp-06', kategori: 'beasiswa', text: 'Mengurus Perpanjangan KIP / Beasiswa PIP' },
+  { id: 'kp-07', kategori: 'beasiswa', text: 'Mengurus Perpanjangan SKTM (Surat Keterangan Tidak Mampu)' },
+  { id: 'kp-08', kategori: 'beasiswa', text: 'Pendaftaran KIPK (Kartu Indonesia Pintar Kuliah)' },
+  { id: 'kp-09', kategori: 'beasiswa', text: 'Pendaftaran Beasiswa SEVIMA' },
+  { id: 'kp-10', kategori: 'beasiswa', text: 'Mengurus Pendaftaran Beasiswa PIP jalur Pemangku Kebijakan / Partai' },
+  { id: 'kp-11', kategori: 'beasiswa', text: 'Pengurusan SKM (Surat Keterangan Miskin) untuk pendaftaran KIP' },
+  { id: 'kp-12', kategori: 'beasiswa', text: 'Pengajuan Beasiswa Sosial Ekonomi untuk Daftar Kuliah' },
+  { id: 'kp-13', kategori: 'beasiswa', text: 'Pengajuan / Pengurusan MBR (Masyarakat Berpenghasilan Rendah)' },
+  { id: 'kp-14', kategori: 'beasiswa', text: 'Pengajuan Beasiswa PT. Siantar TOP, Tbk.' },
+  { id: 'kp-15', kategori: 'beasiswa', text: 'Perpanjangan Surat MBR (Masyarakat Berpenghasilan Rendah)' },
+  { id: 'kp-16', kategori: 'beasiswa', text: 'Mengurus manfaat beasiswa JAMSOSTEK' },
+  { id: 'kp-17', kategori: 'beasiswa', text: 'Keperluan Pengajuan Beasiswa OSC MEDCOM (Universitas Ciputra)' },
+  { id: 'kp-18', kategori: 'beasiswa', text: 'Persyaratan Pengajuan Beasiswa UBAYA (Universitas Surabaya)' },
+  { id: 'kp-19', kategori: 'beasiswa', text: 'Persyaratan Pengajuan Beasiswa Anak Pegawai Berprestasi BUMN' },
+  { id: 'kp-20', kategori: 'beasiswa', text: 'Persyaratan Pengajuan Beasiswa dari Danone AQUA' },
+  { id: 'kp-21', kategori: 'beasiswa', text: 'Pengajuan Beasiswa BPJS' },
+  { id: 'kp-22', kategori: 'beasiswa', text: 'Pengambilan Beasiswa PIP' },
+  { id: 'kp-23', kategori: 'beasiswa', text: 'Persyaratan Pengajuan Diskon Les LBB GO (Ganesha Operation)' },
+  { id: 'kp-24', kategori: 'beasiswa', text: 'Pengajuan Keperluan BPJS' },
+  { id: 'kp-25', kategori: 'beasiswa', text: 'Pengajuan Beasiswa PIP dari Bp. Ir. Adies Kadir, S.H., M.Hum.' },
+  { id: 'kp-26', kategori: 'beasiswa', text: 'Pengajuan Perpanjangan Beasiswa PIP' },
+  { id: 'kp-27', kategori: 'beasiswa', text: 'Registrasi Penerima Santunan Siswa Yayasan Rumah Sakit Islam Surabaya' },
+  { id: 'kp-28', kategori: 'beasiswa', text: 'Syarat Pengajuan Beasiswa BPJS Ketenagakerjaan dari PT. BPR Kosanda' },
+  { id: 'kp-29', kategori: 'beasiswa', text: 'Benar-benar siswa yang tercantum pada data Eligible untuk pengajuan beasiswa UBAYA' },
+  { id: 'kp-30', kategori: 'beasiswa', text: 'Aktifasi Pemuda Tangguh (karena tercatat LULUS, sekarang masih aktif Kelas XII)' },
+  { id: 'kp-31', kategori: 'beasiswa', text: 'Persyaratan Aktivasi Pemuda Tangguh, untuk Kelas X' },
+  { id: 'kp-32', kategori: 'beasiswa', text: 'Syarat Pengajuan Beasiswa dari PT. Indomarco Prismatama' },
+  { id: 'kp-33', kategori: 'beasiswa', text: 'Syarat Pengajuan Beasiswa dari BAZNAS' },
+  { id: 'kp-34', kategori: 'beasiswa', text: 'Persyaratan Pengajuan Beasiswa dari PT. Perhutani, Tbk.' },
+  { id: 'kp-35', kategori: 'beasiswa', text: 'Keperluan Pengurusan Pengambilan Uang Beasiswa (Beasiswa Pemuda Tangguh)' },
+  { id: 'kp-36', kategori: 'beasiswa', text: 'Mengurus Perpanjangan SKTM (Surat Keterangan Tidak Mampu / Miskin)' },
+  { id: 'kp-37', kategori: 'beasiswa', text: 'Persyaratan Aktivasi Program Indonesia Pintar di SMA' },
+  { id: 'kp-38', kategori: 'beasiswa', text: 'Pengajuan Beasiswa dari Lingkungan RT / RW' },
+  { id: 'kp-39', kategori: 'beasiswa', text: 'Mengurus beasiswa JAMSOSTEK' },
+  { id: 'kp-40', kategori: 'beasiswa', text: 'Persyaratan Beasiswa Program Jaminan Kematian dari BPJS Ketenagakerjaan' },
+  { id: 'kp-41', kategori: 'beasiswa', text: 'Persyaratan Beasiswa dari Universitas Dinamika Surabaya' },
+  { id: 'kp-42', kategori: 'beasiswa', text: 'Keperluan Pengurusan Beasiswa Anak Yatim dari Bank Mandiri' },
+  { id: 'kp-43', kategori: 'beasiswa', text: 'Persyaratan Beasiswa Pensiunan Taspen' },
+  { id: 'kp-44', kategori: 'beasiswa', text: 'Persyaratan Pengurusan Beasiswa Pemuda Tangguh' },
+  { id: 'kp-45', kategori: 'beasiswa', text: 'Syarat Pengajuan Beasiswa BPJS Ketenagakerjaan dari CV. WIRA JAYA ABADI' },
+  { id: 'kp-46', kategori: 'beasiswa', text: 'Keperluan Persyaratan Pendaftaran Beasiswa Mandiri / Prestasi ITS' },
+  { id: 'kp-47', kategori: 'beasiswa', text: 'Mengurus Perpanjangan Siswa Tidak Mampu ke Dinas Sosial' },
+  { id: 'kp-48', kategori: 'beasiswa', text: 'Syarat Pengajuan Beasiswa dari Prestasi Persit Kartika Candra Kirana' },
+  { id: 'kp-49', kategori: 'beasiswa', text: 'Persyaratan Pengajuan Beasiswa dari PT. YPK PLN' },
+  { id: 'kp-50', kategori: 'beasiswa', text: 'Persyaratan Pengajuan Beasiswa' },
+  { id: 'kp-51', kategori: 'beasiswa', text: 'Mengurus Pengajuan Pembuatan SKM Non Kesehatan (Surat Keterangan Miskin di Dinas Sosial)' },
+  { id: 'kp-52', kategori: 'beasiswa', text: 'Keperluan Verifikasi Komitmen Penerima Bantuan Beasiswa PKH' },
+  { id: 'kp-53', kategori: 'beasiswa', text: 'Persyaratan Seleksi Mandiri Beasiswa ITS' },
+  { id: 'kp-54', kategori: 'beasiswa', text: 'Surat Pengurusan Program Pendidikan BAMUIS' },
+  { id: 'kp-55', kategori: 'beasiswa', text: 'Syarat Pengajuan Beasiswa Bantuan Pendidikan dari Bhayangkara' },
+  { id: 'kp-56', kategori: 'beasiswa', text: 'Syarat Pengajuan Beasiswa BPJS Ketenagakerjaan dari PT. SURYA SEGARA SAFETY MARINE' },
+
+  // PENDAFTARAN PTN, SNBP/UTBK & KEDINASAN
+  { id: 'pt-01', kategori: 'ptn_kedinasan', text: 'Mengurus Pendaftaran Vokasi Universitas Airlangga' },
+  { id: 'pt-02', kategori: 'ptn_kedinasan', text: 'Persyaratan UTBK' },
+  { id: 'pt-03', kategori: 'ptn_kedinasan', text: 'Pendaftaran di IPDN (Institut Pemerintahan Dalam Negeri)' },
+  { id: 'pt-04', kategori: 'ptn_kedinasan', text: 'Pendaftaran di STMKG (Sekolah Tinggi Meteorologi Klimatologi dan Geofisika)' },
+  { id: 'pt-05', kategori: 'ptn_kedinasan', text: 'Pendaftaran di Sekolah Kedinasan STAN' },
+  { id: 'pt-06', kategori: 'ptn_kedinasan', text: 'Untuk Kelengkapan Registrasi (Daftar Ulang) Mahasiswa Baru di UNESA' },
+  { id: 'pt-07', kategori: 'ptn_kedinasan', text: 'Pendaftaran di Sekolah Kedinasan Universitas Pertahanan (UNHAN)' },
+  { id: 'pt-08', kategori: 'ptn_kedinasan', text: 'Keperluan Persyaratan Pendaftaran di Universitas Wijaya Kusuma Surabaya' },
+  { id: 'pt-09', kategori: 'ptn_kedinasan', text: 'Keperluan Persyaratan Pendaftaran SNBT / UTBK' },
+  { id: 'pt-10', kategori: 'ptn_kedinasan', text: 'Keperluan Persyaratan Pendaftaran Taruna AKPOL' },
+  { id: 'pt-11', kategori: 'ptn_kedinasan', text: 'Persyaratan Pendaftaran di UPN Veteran Jawa Timur' },
+  { id: 'pt-12', kategori: 'ptn_kedinasan', text: 'Persyaratan Mandiri di Jurusan Manajemen Bisnis D4 Politeknik Perkapalan Negeri Surabaya' },
+  { id: 'pt-13', kategori: 'ptn_kedinasan', text: 'Persyaratan Mengikuti UTBK dan Registrasi Beasiswa di Id Cloud Host & Telkom University' },
+  { id: 'pt-14', kategori: 'ptn_kedinasan', text: 'Pendaftaran di Perguruan Tinggi' },
+  { id: 'pt-15', kategori: 'ptn_kedinasan', text: 'Persyaratan Daftar Ulang Kuliah di Telkom University Surabaya' },
+  { id: 'pt-16', kategori: 'ptn_kedinasan', text: 'Pendaftaran Golden Ticket UNESA' },
+  { id: 'pt-17', kategori: 'ptn_kedinasan', text: 'Persyaratan untuk melanjutkan kuliah di Universitas Pertahanan' },
+  { id: 'pt-18', kategori: 'ptn_kedinasan', text: 'Pendaftaran Akademi TNI Tahun 2026' },
+  { id: 'pt-19', kategori: 'ptn_kedinasan', text: 'Pendaftaran Ujian Masuk Program UIP UNAIR' },
+  { id: 'pt-20', kategori: 'ptn_kedinasan', text: 'Keperluan Persyaratan Daftar Ulang SNBP di ITS' },
+  { id: 'pt-21', kategori: 'ptn_kedinasan', text: 'Keperluan Persyaratan Daftar Ulang SNBP di UNAIR' },
+  { id: 'pt-22', kategori: 'ptn_kedinasan', text: 'Keperluan Persyaratan Daftar Ulang SNBP di UNESA' },
+  { id: 'pt-23', kategori: 'ptn_kedinasan', text: 'Keperluan Persyaratan Daftar Ulang SNBP di Universitas Negeri Malang' },
+  { id: 'pt-24', kategori: 'ptn_kedinasan', text: 'Keperluan Persyaratan Daftar Ulang SNBP di Politeknik Elektronika Negeri Surabaya (PENS)' },
+  { id: 'pt-25', kategori: 'ptn_kedinasan', text: 'Keperluan Persyaratan Daftar Ulang SNBP di Universitas Islam Negeri Sunan Ampel Surabaya' },
+  { id: 'pt-26', kategori: 'ptn_kedinasan', text: 'Keperluan Persyaratan Pendaftaran di Universitas Nahdlatul Ulama Surabaya' },
+  { id: 'pt-27', kategori: 'ptn_kedinasan', text: 'Pendaftaran di Sekolah Kedinasan Sekolah Tinggi Akuntansi Negara (STAN)' },
+  { id: 'pt-28', kategori: 'ptn_kedinasan', text: 'Keperluan Persyaratan Pendaftaran di Poltekkes SIMAMA Surabaya' },
+  { id: 'pt-29', kategori: 'ptn_kedinasan', text: 'Keperluan Persyaratan Pendaftaran Jalur Golden Ticket UNESA' },
+  { id: 'pt-30', kategori: 'ptn_kedinasan', text: 'Keperluan Persyaratan Pendaftaran Seleksi PTK (Perguruan Tinggi Kedinasan)' },
+  { id: 'pt-31', kategori: 'ptn_kedinasan', text: 'Keperluan Registrasi Mahasiswa Baru Universitas Airlangga' },
+  { id: 'pt-32', kategori: 'ptn_kedinasan', text: 'Persyaratan Tes PMB Adi Buana Surabaya' },
+  { id: 'pt-33', kategori: 'ptn_kedinasan', text: 'Persyaratan Seleksi Mandiri Perguruan Tinggi Universitas Airlangga' },
+  { id: 'pt-34', kategori: 'ptn_kedinasan', text: 'Persyaratan Daftar Ulang UNESA' },
+  { id: 'pt-35', kategori: 'ptn_kedinasan', text: 'Keperluan Pendaftaran Jalur Mandiri Rapor di UNESA Surabaya' },
+  { id: 'pt-36', kategori: 'ptn_kedinasan', text: 'Keperluan untuk Registrasi UPN (Veteran) Jatim' },
+  { id: 'pt-37', kategori: 'ptn_kedinasan', text: 'Persyaratan Pendaftaran Kuliah di Universitas Hayam Wuruk Perbanas Surabaya' },
+  { id: 'pt-38', kategori: 'ptn_kedinasan', text: 'Persyaratan Pendaftaran Jalur Mandiri di Universitas Airlangga' },
+
+  // PENSIUN ORTU, TUNJANGAN, KK & KERJA
+  { id: 'ou-01', kategori: 'ortu_umum', text: 'Keperluan Administrasi Pensiun Ayah / Ibu' },
+  { id: 'ou-02', kategori: 'ortu_umum', text: 'Keperluan Pengurusan ASABRI' },
+  { id: 'ou-03', kategori: 'ortu_umum', text: 'Keperluan Upload Berkas di E-Document Digital' },
+  { id: 'ou-04', kategori: 'ortu_umum', text: 'Pembaharuan Data Penerima Manfaat Pensiunan' },
+  { id: 'ou-05', kategori: 'ortu_umum', text: 'Mengurus Laporan Tahunan JAMSOSTEK untuk Tunjangan Anak' },
+  { id: 'ou-06', kategori: 'ortu_umum', text: 'Keperluan Pengurusan Pemindahan data Kartu Keluarga dari Lama ke Baru' },
+  { id: 'ou-07', kategori: 'ortu_umum', text: 'Pengurusan Perpindahan Kartu Keluarga di Surabaya' },
+  { id: 'ou-08', kategori: 'ortu_umum', text: 'Persyaratan Melamar Pekerjaan di RS. Dr. Soetomo' },
+  { id: 'ou-09', kategori: 'ortu_umum', text: 'Persyaratan Melamar Pekerjaan di Momoyo' },
+  { id: 'ou-10', kategori: 'ortu_umum', text: 'Persyaratan Melamar Pekerjaan di PT. KAI' },
+  { id: 'ou-11', kategori: 'ortu_umum', text: 'Persyaratan Melamar Pekerjaan' },
+  { id: 'ou-12', kategori: 'ortu_umum', text: 'Persyaratan mengurus Taspen (orang tua meninggal)' },
+  { id: 'ou-13', kategori: 'ortu_umum', text: 'Persyaratan mengikuti / menjadi anggota KPPS dalam rangka pelaksanaan Pemilu' },
+  { id: 'ou-14', kategori: 'ortu_umum', text: 'Pembaharuan Data Tunjangan Anak di PT. Kedaung Subur, Tbk.' },
+  { id: 'ou-15', kategori: 'ortu_umum', text: 'Persyaratan Pendaftaran CPNS' },
+  { id: 'ou-16', kategori: 'ortu_umum', text: 'Persyaratan Pengambilan tunjangan pendidikan di kantor ayah' },
+
+  // LOMBA, OLAHRAGA & KEGIATAN SISWA
+  { id: 'lm-01', kategori: 'lomba_kegiatan', text: 'Persyaratan Lomba Pekan Olahraga Wanita Provinsi (PERWOSI) I Jawa Timur' },
+  { id: 'lm-02', kategori: 'lomba_kegiatan', text: 'Persyaratan mengikuti Lomba Pencak Silat' },
+  { id: 'lm-03', kategori: 'lomba_kegiatan', text: 'Keperluan Persyaratan Pendaftaran di SPOP Jatim (Sentra Pembinaan Olahraga Pelajar)' },
+  { id: 'lm-04', kategori: 'lomba_kegiatan', text: 'Keperluan Persyaratan SPOP Dispora Jatim' },
+  { id: 'lm-05', kategori: 'lomba_kegiatan', text: 'Persyaratan mengikuti Lomba MATEMATIKA UNESA' },
+  { id: 'lm-06', kategori: 'lomba_kegiatan', text: 'Persyaratan mengikuti Program Pembinaan PUSLATCAB KONI Kota Surabaya dalam rangka PORPROV Jatim' },
+  { id: 'lm-07', kategori: 'lomba_kegiatan', text: 'Persyaratan mengikuti Lomba Selam antar Pelajar Se-Jawa Timur' },
+  { id: 'lm-08', kategori: 'lomba_kegiatan', text: 'Persyaratan kelengkapan berkas Tahap 2 TOSN ITS 2026' },
+  { id: 'lm-09', kategori: 'lomba_kegiatan', text: 'Mengikuti kegiatan Sekolah HARPA (Hari Pelepasan)' },
+  { id: 'lm-10', kategori: 'lomba_kegiatan', text: 'Persyaratan mengikuti Lomba Futsal Series di GOR Jawa Pos Arena' },
+  { id: 'lm-11', kategori: 'lomba_kegiatan', text: 'Persyaratan mengikuti Lomba Kejuaraan Taekwondo Antar Pelajar' },
+  { id: 'lm-12', kategori: 'lomba_kegiatan', text: 'Pengganti Kartu Pelajar untuk mengikuti Lomba News Anchor di Universitas Brawijaya' },
+
+  // KARTU PELAJAR, TABUNGAN / ATM & IJAZAH
+  { id: 'kb-01', kategori: 'kartu_bank_ijazah', text: 'Mengurus Buku Tabungan BNI (Beasiswa PIP) yang hilang' },
+  { id: 'kb-02', kategori: 'kartu_bank_ijazah', text: 'Pengganti Kartu Pelajar untuk Keperluan Kelengkapan Berkas MBR' },
+  { id: 'kb-03', kategori: 'kartu_bank_ijazah', text: 'Keperluan Pengurusan Pembukaan / Pembuatan Buku Tabungan Bank Jatim (Beasiswa)' },
+  { id: 'kb-04', kategori: 'kartu_bank_ijazah', text: 'Keperluan Pengurusan Pembuatan Buku Tabungan Baru (Beasiswa PIP)' },
+  { id: 'kb-05', kategori: 'kartu_bank_ijazah', text: 'Pengganti Kartu Pelajar, yang masih dalam proses pembuatan oleh Sekolah' },
+  { id: 'kb-06', kategori: 'kartu_bank_ijazah', text: 'Keperluan Pengurusan ATM yang hilang ke Bank' },
+  { id: 'kb-07', kategori: 'kartu_bank_ijazah', text: 'Pengganti Kartu Pelajar, dipergunakan untuk mengikuti Lomba / Olimpiade' },
+  { id: 'kb-08', kategori: 'kartu_bank_ijazah', text: 'Keperluan Pengurusan Pengambilan Ijazah SMP / MTs' },
+  { id: 'kb-09', kategori: 'kartu_bank_ijazah', text: 'Pengurusan Pengajuan VISA ke Luar Negeri untuk mendaftar di Universitas' },
+  { id: 'kb-10', kategori: 'kartu_bank_ijazah', text: 'Persyaratan pengurusan ATM PIP yang hilang' },
+  { id: 'kb-11', kategori: 'kartu_bank_ijazah', text: 'Pengganti Kartu Pelajar siswa kelas XI Baru' },
+  { id: 'kb-12', kategori: 'kartu_bank_ijazah', text: 'Pengganti Keanggotaan Kartu Anggota PMR (masih proses pembuatan oleh sekolah)' }
+];

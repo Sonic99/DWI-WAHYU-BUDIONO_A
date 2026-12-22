@@ -42,7 +42,8 @@ import {
   DirektoriKepegawaianBundle,
   PensiunSkppBundle,
   SuketPipRecord,
-  SuratRekomendasiRecord
+  SuratRekomendasiRecord,
+  SuratPerjanjianRecord
 } from '../types';
 import { createInitialSkpRecords } from '../utils/skpPresets';
 import {
@@ -185,7 +186,8 @@ const STORAGE_KEYS = {
   DIREKTORI_KEPEGAWAIAN: 'sip_tu_direktori_kepegawaian_v1',
   PENSIUN_SKPP: 'sip_tu_pensiun_skpp_v1',
   SUKET_PIP_RECORDS: 'sip_tu_suket_pip_records_v1',
-  SURAT_REKOMENDASI_RECORDS: 'sip_tu_surat_rekomendasi_records_v1'
+  SURAT_REKOMENDASI_RECORDS: 'sip_tu_surat_rekomendasi_records_v1',
+  SURAT_PERJANJIAN_RECORDS: 'sip_tu_surat_perjanjian_records_v1'
 };
 
 export type PurgableDatabaseModule =
@@ -6612,6 +6614,21 @@ export const getStoredDirektoriKepegawaian = (): DirektoriKepegawaianBundle => {
         }
       }
     }
+    const hasPiagamPipFolder = baseFolders.some(f => f.id === 'fld-penting-piagam-pip');
+    if (!hasPiagamPipFolder) {
+      const piagamPipFolder = fallback.folders.find(f => f.id === 'fld-penting-piagam-pip');
+      if (piagamPipFolder) {
+        const lastPentingIdx = baseFolders.reduce(
+          (acc, f, idx) => (f.kategori === 'berkas_penting' ? idx : acc),
+          -1
+        );
+        if (lastPentingIdx >= 0) {
+          baseFolders.splice(lastPentingIdx + 1, 0, piagamPipFolder);
+        } else {
+          baseFolders.push(piagamPipFolder);
+        }
+      }
+    }
     return {
       folders: baseFolders,
       berkasList: Array.isArray(parsed.berkasList) ? parsed.berkasList : [],
@@ -6701,6 +6718,26 @@ export const saveStoredSuratRekomendasiRecords = (items: SuratRekomendasiRecord[
   emitRepositoryMutation('surat_rekomendasi_records');
 };
 
+export const getStoredSuratPerjanjianRecords = (): SuratPerjanjianRecord[] => {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.SURAT_PERJANJIAN_RECORDS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+export const saveStoredSuratPerjanjianRecords = (items: SuratPerjanjianRecord[]): void => {
+  try {
+    localStorage.setItem(STORAGE_KEYS.SURAT_PERJANJIAN_RECORDS, JSON.stringify(items));
+  } catch {
+    // ignore quota fallback
+  }
+  emitRepositoryMutation('surat_perjanjian_records');
+};
+
 export interface RepositoryModuleExportItem {
   moduleKey: string;
   recordCount: number;
@@ -6737,6 +6774,7 @@ export const exportAllRepositoryModulesBundle = (overrides?: {
   const pensiunSkpp = getStoredPensiunSkpp();
   const suketPipRecords = getStoredSuketPipRecords();
   const suratRekomendasiRecords = getStoredSuratRekomendasiRecords();
+  const suratPerjanjianRecords = getStoredSuratPerjanjianRecords();
   const panitia = getStoredPanitiaPengawas();
   const auditLogs = getStoredAuditLogs();
   const backupHistory = getStoredBackupHistory();
@@ -6900,6 +6938,11 @@ export const exportAllRepositoryModulesBundle = (overrides?: {
       moduleKey: 'surat_rekomendasi_records',
       recordCount: suratRekomendasiRecords.length,
       payload: { items: suratRekomendasiRecords }
+    },
+    {
+      moduleKey: 'surat_perjanjian_records',
+      recordCount: suratPerjanjianRecords.length,
+      payload: { items: suratPerjanjianRecords }
     },
     {
       moduleKey: 'audit_logs',
@@ -7140,6 +7183,15 @@ export const applyAllRepositoryModulesBundle = (
       localStorage.setItem(
         STORAGE_KEYS.SURAT_REKOMENDASI_RECORDS,
         JSON.stringify(modulesByKey.surat_rekomendasi_records.items)
+      );
+    }
+    if (
+      modulesByKey.surat_perjanjian_records &&
+      Array.isArray(modulesByKey.surat_perjanjian_records.items)
+    ) {
+      localStorage.setItem(
+        STORAGE_KEYS.SURAT_PERJANJIAN_RECORDS,
+        JSON.stringify(modulesByKey.surat_perjanjian_records.items)
       );
     }
     if (modulesByKey.audit_logs && Array.isArray(modulesByKey.audit_logs.items)) {

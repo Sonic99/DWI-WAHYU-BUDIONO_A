@@ -28,7 +28,7 @@ export const BERKAS_KATEGORI_META: Record<
     label: 'Berkas Penting Sekolah',
     shortLabel: 'Berkas Penting',
     badgeCls: 'bg-amber-50 text-amber-800 border-amber-200',
-    desc: 'Akreditasi, Legalitas/NPSN, Inventaris Aset, MoU, SPJ & Audit'
+    desc: 'Akreditasi, Legalitas/NPSN, Inventaris Aset, MoU, Piagam & PIP, SPJ & Audit'
   },
   pribadi_gtk: {
     label: 'Arsip Pribadi GTK',
@@ -122,6 +122,14 @@ export const DEFAULT_DIREKTORI_FOLDERS: DirektoriFolderItem[] = [
     isDefault: true
   },
   {
+    id: 'fld-penting-piagam-pip',
+    nama: 'Arsip Berkas Piagam & PIP',
+    kategori: 'berkas_penting',
+    deskripsi:
+      'Piagam/Sertifikat penghargaan, SK Pemberian PIP, daftar nominasi penerima PIP, scan buku tabungan/aktivasi Bank BNI, Suket PIP/kehilangan tabungan, dan berita acara/SPJ pencairan PIP',
+    isDefault: true
+  },
+  {
     id: 'fld-pribadi-identitas',
     nama: 'KTP, KK, NPWP & Buku Rekening',
     kategori: 'pribadi_gtk',
@@ -174,6 +182,13 @@ export const JENIS_DOKUMEN_PRESETS: Record<BerkasKategoriId, string[]> = {
     'Rekap Transfer Bank'
   ],
   berkas_penting: [
+    'Piagam / Sertifikat Penghargaan',
+    'Piagam / SK Pemberian PIP',
+    'Daftar Nominasi Penerima PIP',
+    'Scan Buku Tabungan / Aktivasi Bank BNI',
+    'Suket PIP / Kehilangan Buku Tabungan',
+    'Berita Acara & SPJ Pencairan PIP',
+    'Bukti Pengambilan Dana PIP',
     'Sertifikat Akreditasi Sekolah',
     'SK Pendirian / Izin Operasional',
     'Dokumen NPSN & Dapodik',

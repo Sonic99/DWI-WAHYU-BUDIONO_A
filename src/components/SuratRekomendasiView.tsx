@@ -18,7 +18,8 @@ import {
   RefreshCw,
   Trophy,
   GraduationCap,
-  BookOpenCheck
+  BookOpenCheck,
+  ListChecks
 } from 'lucide-react';
 import {
   SchoolProfile,
@@ -37,6 +38,7 @@ import {
 import { PemprovJatimLogo } from './OfficialStamps';
 import { resolveDirectImageUrl } from './ExamCardBarcode';
 import { KodeKlasifikasiModal } from './KodeKlasifikasiModal';
+import { KeperluanSuratModal } from './KeperluanSuratModal';
 
 interface SuratRekomendasiViewProps {
   profile: SchoolProfile;
@@ -209,6 +211,7 @@ export const SuratRekomendasiView: React.FC<SuratRekomendasiViewProps> = ({
   } | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [showKodeModal, setShowKodeModal] = useState(false);
+  const [showKeperluanModal, setShowKeperluanModal] = useState(false);
 
   const activeMode: 'eligible' | 'lomba' = draft.mode === 'lomba' ? 'lomba' : 'eligible';
   const lombaRows = draft.lombaRows && draft.lombaRows.length > 0 ? draft.lombaRows : [];
@@ -1440,8 +1443,18 @@ export const SuratRekomendasiView: React.FC<SuratRekomendasiViewProps> = ({
 
                   {/* ELIGIBLE: Tujuan Pengajuan */}
                   <div className="space-y-2 pt-2 border-t border-slate-100">
-                    <div className="font-bold text-[11px] uppercase tracking-wider text-slate-500">
-                      4. Tujuan Pengajuan
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="font-bold text-[11px] uppercase tracking-wider text-slate-500">
+                        4. Tujuan Pengajuan
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowKeperluanModal(true)}
+                        className="px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <ListChecks className="w-3 h-3" />
+                        <span>Pilih List Keperluan</span>
+                      </button>
                     </div>
                     <textarea
                       rows={2}
@@ -2373,6 +2386,16 @@ export const SuratRekomendasiView: React.FC<SuratRekomendasiViewProps> = ({
         onSelect={(kode, uraian) => {
           handlePatch({ nomorKodeDepan: kode });
           showToast(`Kode ${kode} (${uraian}) diterapkan.`);
+        }}
+      />
+
+      <KeperluanSuratModal
+        isOpen={showKeperluanModal}
+        onClose={() => setShowKeperluanModal(false)}
+        currentText={draft.tujuanPengajuan}
+        onSelect={text => {
+          handlePatch({ tujuanPengajuan: text });
+          showToast('Tujuan pengajuan berhasil dipilih.');
         }}
       />
     </div>
