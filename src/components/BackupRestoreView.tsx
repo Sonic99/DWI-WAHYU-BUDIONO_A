@@ -21,6 +21,7 @@ import {
   type ModuleGroupType,
   type RepositorySyncStatus
 } from '../services/repositorySyncService';
+import { DevicePairingPanel } from './DevicePairingPanel';
 import { 
   Database, 
   HardDriveDownload, 
@@ -489,6 +490,14 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Section Top 0: Kode Penyandingan Lintas Perangkat (HP <-> Laptop/Komputer) */}
+      <DevicePairingPanel
+        cloudConnected={repoStatus.cloudConnected}
+        cloudUserEmail={repoStatus.cloudUserEmail}
+        onSignInGoogle={onSignInGoogle}
+        onDataReceived={onRefreshData}
+      />
+
       {/* Section Top: Repositori Penyimpanan Data Keseluruhan (0,25 detik + 1× Internal Backup + Cloud PC/HP) */}
       <div
         ref={repoSectionRef}

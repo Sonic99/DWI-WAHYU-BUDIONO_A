@@ -21,3 +21,12 @@
 10. Out-of-bounds scalar fields (`month: 13`, `year: 1800`, `totalRecords: -1`, or `action.size() > 80`) -> **DENIED**.
 11. Unbounded `list` scraping across `/repositories/uid1/activityLogs` by another signed-in user -> **DENIED** (`isOwner(repoOwnerId) && existing().ownerId == request.auth.uid` rejects).
 12. Modifying `updatedAtMs` to a non-integer or negative value -> **DENIED**.
+
+## 3. Device Pairing Relay Invariants (`/pairingSessions/{pairId}` & `/chunks/{chunkId}`)
+- `pairId` is a 128-bit SHA-256 prefix of a CSPRNG 8-character code (`XXXX-XXXX`), never the plaintext code.
+- End-to-end AES-256-GCM encryption client-side via PBKDF2-SHA256 (100,000 iterations, random salt & IV).
+- Zero PII stored in `pairingSessions` (no `ownerEmail`).
+- `allow list` strictly restricted to `existing().ownerId == request.auth.uid`.
+- Terminal state lock: only `status == 'ready'` may transition once to `'claimed'` or `'revoked'`.
+- Encrypted `chunks` are strictly immutable (`allow update: if false;`) and guarded atomically by `ownsPairingParentAfter(pairId)`.
+

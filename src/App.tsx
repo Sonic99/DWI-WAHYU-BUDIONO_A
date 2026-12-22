@@ -119,6 +119,7 @@ import { CardFontStudioValue, CardDimensionsStudioValue } from './components/Car
 import { PrintModal, PrintConfig } from './components/PrintModal';
 import { UserSwitcherModal } from './components/UserSwitcherModal';
 import { WebAddressModal } from './components/WebAddressModal';
+import { DevicePairingModal } from './components/DevicePairingPanel';
 
 import { 
   PanelLeftClose, 
@@ -135,7 +136,8 @@ import {
   RotateCcw,
   Save,
   CheckCircle2,
-  X
+  X,
+  ArrowRightLeft
 } from 'lucide-react';
 
 interface ViewErrorBoundaryProps {
@@ -260,6 +262,23 @@ export default function App() {
   // Navigation State
   const [currentTab, setCurrentTab] = useState<string>('dashboard');
   const [pendingDirektoriFolderId, setPendingDirektoriFolderId] = useState<string | null>(null);
+  const [isPairingModalOpen, setIsPairingModalOpen] = useState<boolean>(false);
+  const [incomingPairingCode, setIncomingPairingCode] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const url = new URL(window.location.href);
+      const pairParam = url.searchParams.get('pair');
+      if (pairParam && pairParam.trim()) {
+        setIncomingPairingCode(pairParam.trim());
+        setIsPairingModalOpen(true);
+        url.searchParams.delete('pair');
+        window.history.replaceState({}, '', url.toString());
+      }
+    } catch {
+      // ignore invalid URL
+    }
+  }, []);
 
   // Sidebar Collapsible Slide State (Default expanded on desktop)
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(() => {
@@ -935,6 +954,17 @@ export default function App() {
             </span>
           </button>
 
+          {/* Kode Penyandingan HP <-> Laptop / Komputer */}
+          <button
+            type="button"
+            onClick={() => setIsPairingModalOpen(true)}
+            className="px-2.5 py-1 text-xs font-bold text-slate-900 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-md flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
+            title="Kode Penyandingan untuk transfer data antar HP dan Laptop / Komputer"
+          >
+            <ArrowRightLeft className="w-3.5 h-3.5 text-amber-700" />
+            <span>Kode Penyandingan</span>
+          </button>
+
           {/* Web Address Button */}
           <button
             onClick={() => setIsWebAddressModalOpen(true)}
@@ -1541,6 +1571,18 @@ export default function App() {
         isOpen={isWebAddressModalOpen}
         onClose={() => setIsWebAddressModalOpen(false)}
         profile={schoolProfile}
+      />
+
+      {/* Device Pairing Modal (HP <-> Laptop / Komputer) */}
+      <DevicePairingModal
+        isOpen={isPairingModalOpen}
+        onClose={() => setIsPairingModalOpen(false)}
+        cloudConnected={repoStatus.cloudConnected}
+        cloudUserEmail={repoStatus.cloudUserEmail}
+        onSignInGoogle={handleSignInGoogle}
+        onDataReceived={reloadAllData}
+        initialIncomingCode={incomingPairingCode}
+        onInitialCodeConsumed={() => setIncomingPairingCode(null)}
       />
     </div>
   );

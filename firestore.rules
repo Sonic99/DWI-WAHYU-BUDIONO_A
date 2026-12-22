@@ -36,6 +36,10 @@ service cloud.firestore {
       return getAfter(/databases/$(database)/documents/repositories/$(repoOwnerId)).data.ownerId == request.auth.uid;
     }
 
+    function ownsPairingParentAfter(pairId) {
+      return getAfter(/databases/$(database)/documents/pairingSessions/$(pairId)).data.ownerId == request.auth.uid;
+    }
+
     function isValidModuleGroup(grp) {
       return grp is string && grp in ['core', 'akademik', 'kepegawaian', 'presensi', 'arsip'];
     }
@@ -201,6 +205,99 @@ service cloud.firestore {
       data.timestampIso is string && data.timestampIso.size() >= 10 && data.timestampIso.size() <= 48 &&
       data.timestampMs is int && data.timestampMs >= 0 &&
       data.isCleared is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidPairingSession(data, expectedPairId) {
+      return data.keys().hasAll([
+        'ownerId',
+        'pairId',
+        'status',
+        'deviceType',
+        'deviceLabel',
+        'schoolName',
+        'totalRecords',
+        'moduleCount',
+        'chunkCount',
+        'payloadBytes',
+        'saltB64',
+        'ivB64',
+        'checksum',
+        'expiresAtMs',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId',
+        'pairId',
+        'status',
+        'deviceType',
+        'deviceLabel',
+        'schoolName',
+        'totalRecords',
+        'moduleCount',
+        'chunkCount',
+        'payloadBytes',
+        'saltB64',
+        'ivB64',
+        'checksum',
+        'expiresAtMs',
+        'claimedByUid',
+        'claimedAtMs',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.ownerId) &&
+      isValidId(data.pairId) &&
+      data.pairId.size() >= 16 && data.pairId.size() <= 64 &&
+      data.pairId == expectedPairId &&
+      data.status is string && data.status in ['ready', 'claimed', 'revoked'] &&
+      data.deviceType is string && data.deviceType in ['pc', 'mobile'] &&
+      data.deviceLabel is string && data.deviceLabel.size() >= 1 && data.deviceLabel.size() <= 100 &&
+      data.schoolName is string && data.schoolName.size() <= 200 &&
+      data.totalRecords is int && data.totalRecords >= 0 && data.totalRecords <= 1000000 &&
+      data.moduleCount is int && data.moduleCount >= 0 && data.moduleCount <= 50 &&
+      data.chunkCount is int && data.chunkCount >= 1 && data.chunkCount <= 40 &&
+      data.payloadBytes is int && data.payloadBytes >= 1 && data.payloadBytes <= 24000000 &&
+      data.saltB64 is string && data.saltB64.size() >= 8 && data.saltB64.size() <= 128 &&
+      data.ivB64 is string && data.ivB64.size() >= 8 && data.ivB64.size() <= 64 &&
+      data.checksum is string && data.checksum.size() >= 8 && data.checksum.size() <= 128 &&
+      data.expiresAtMs is int && data.expiresAtMs > 0 &&
+      (!('claimedByUid' in data) || isValidId(data.claimedByUid)) &&
+      (!('claimedAtMs' in data) || (data.claimedAtMs is int && data.claimedAtMs >= 0)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidPairingChunk(data, expectedPairId, expectedChunkId) {
+      return data.keys().hasAll([
+        'ownerId',
+        'pairId',
+        'chunkId',
+        'chunkIndex',
+        'ciphertext',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId',
+        'pairId',
+        'chunkId',
+        'chunkIndex',
+        'ciphertext',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.ownerId) &&
+      data.ownerId == request.auth.uid &&
+      isValidId(data.pairId) &&
+      data.pairId == expectedPairId &&
+      isValidId(data.chunkId) &&
+      data.chunkId.size() <= 64 &&
+      data.chunkId == expectedChunkId &&
+      data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex <= 40 &&
+      data.ciphertext is string && data.ciphertext.size() >= 1 && data.ciphertext.size() <= 650000 &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -382,6 +479,86 @@ service cloud.firestore {
           isValidId(repoOwnerId) &&
           isValidId(logId) &&
           isOwner(repoOwnerId) &&
+          existing().ownerId == request.auth.uid;
+      }
+    }
+
+    match /pairingSessions/{pairId} {
+      // Exact-ID get only; pairId is a 128-bit SHA-256 hash of a CSPRNG pairing code,
+      // document contains zero PII, and payload chunks are AES-256-GCM encrypted client-side.
+      allow get: if isVerifiedUser() &&
+        isValidId(pairId);
+
+      // Sender can list only their own active pairing sessions (no cross-user scraping).
+      allow list: if isVerifiedUser() &&
+        existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(pairId) &&
+        isValidPairingSession(incoming(), pairId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'ready' &&
+        !('claimedByUid' in incoming()) &&
+        !('claimedAtMs' in incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      // Action-based terminal state locking: only 'ready' sessions can transition once to 'claimed' or 'revoked'.
+      allow update: if isVerifiedUser() &&
+        isValidId(pairId) &&
+        isValidPairingSession(incoming(), pairId) &&
+        existing().status == 'ready' &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().pairId == existing().pairId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            incoming().status == 'claimed' &&
+            incoming().claimedByUid == request.auth.uid &&
+            incoming().claimedAtMs is int &&
+            incoming().claimedAtMs >= 0 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'claimedByUid',
+              'claimedAtMs',
+              'updatedAt'
+            ])
+          ) || (
+            existing().ownerId == request.auth.uid &&
+            incoming().status == 'revoked' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(pairId) &&
+        existing().ownerId == request.auth.uid;
+
+      match /chunks/{chunkId} {
+        allow get: if isVerifiedUser() &&
+          isValidId(pairId) &&
+          isValidId(chunkId);
+
+        allow list: if isVerifiedUser() &&
+          existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(pairId) &&
+          isValidId(chunkId) &&
+          isValidPairingChunk(incoming(), pairId, chunkId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          ownsPairingParentAfter(pairId);
+
+        // Ciphertext chunks are strictly immutable after upload.
+        allow update: if false;
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(pairId) &&
+          isValidId(chunkId) &&
           existing().ownerId == request.auth.uid;
       }
     }

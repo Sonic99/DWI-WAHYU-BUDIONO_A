@@ -283,6 +283,168 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "PairingSession": {
+      "title": "PairingSession",
+      "description": "Sesi kode penyandingan sementara terenkripsi end-to-end (AES-256-GCM) untuk mentransfer data antar perangkat (HP dan laptop/komputer). Dokumen tidak menyimpan PII email dan memakai ID hash SHA-256 dari kode penyandingan.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID Firebase Auth pengirim.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pairId": {
+          "type": "string",
+          "description": "Hash SHA-256 prefix 32 hex dari kode penyandingan.",
+          "minLength": 16,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "description": "Status sesi satu kali pakai.",
+          "enum": ["ready", "claimed", "revoked"]
+        },
+        "deviceType": {
+          "type": "string",
+          "description": "Jenis perangkat pengirim.",
+          "enum": ["pc", "mobile"]
+        },
+        "deviceLabel": {
+          "type": "string",
+          "description": "Label perangkat pengirim tanpa PII.",
+          "maxLength": 100
+        },
+        "schoolName": {
+          "type": "string",
+          "description": "Nama instansi sekolah pengirim.",
+          "maxLength": 200
+        },
+        "totalRecords": {
+          "type": "integer",
+          "description": "Jumlah total entri yang disandikan."
+        },
+        "moduleCount": {
+          "type": "integer",
+          "description": "Jumlah modul dalam paket transfer."
+        },
+        "chunkCount": {
+          "type": "integer",
+          "description": "Jumlah dokumen potongan ciphertext."
+        },
+        "payloadBytes": {
+          "type": "integer",
+          "description": "Ukuran total payload sebelum dibagi."
+        },
+        "saltB64": {
+          "type": "string",
+          "description": "Salt acak PBKDF2 dalam format base64.",
+          "maxLength": 128
+        },
+        "ivB64": {
+          "type": "string",
+          "description": "IV acak AES-256-GCM dalam format base64.",
+          "maxLength": 64
+        },
+        "checksum": {
+          "type": "string",
+          "description": "Checksum integritas payload.",
+          "maxLength": 128
+        },
+        "expiresAtMs": {
+          "type": "integer",
+          "description": "Batas waktu kedaluwarsa sesi dalam epoch milidetik."
+        },
+        "claimedByUid": {
+          "type": "string",
+          "description": "UID penerima yang mengklaim paket.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "claimedAtMs": {
+          "type": "integer",
+          "description": "Waktu klaim dalam epoch milidetik."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "pairId",
+        "status",
+        "deviceType",
+        "deviceLabel",
+        "schoolName",
+        "totalRecords",
+        "moduleCount",
+        "chunkCount",
+        "payloadBytes",
+        "saltB64",
+        "ivB64",
+        "checksum",
+        "expiresAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PairingChunk": {
+      "title": "PairingChunk",
+      "description": "Potongan ciphertext AES-256-GCM immutable milik sesi penyandingan.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID Firebase Auth pengirim.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pairId": {
+          "type": "string",
+          "description": "ID hash sesi penyandingan induk.",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chunkId": {
+          "type": "string",
+          "description": "ID dokumen potongan (chunk_0, chunk_1, ...).",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chunkIndex": {
+          "type": "integer",
+          "description": "Indeks urutan potongan."
+        },
+        "ciphertext": {
+          "type": "string",
+          "description": "Isi potongan terenkripsi base64.",
+          "maxLength": 650000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "pairId",
+        "chunkId",
+        "chunkIndex",
+        "ciphertext",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -301,6 +463,14 @@
     "/repositories/{repoOwnerId}/activityLogs/{logId}": {
       "schema": { "$ref": "#/entities/ActivityLogDoc" },
       "description": "Subkoleksi log audit aktivitas individual yang mendukung kueri terpaginasi berbasis kursor."
+    },
+    "/pairingSessions/{pairId}": {
+      "schema": { "$ref": "#/entities/PairingSession" },
+      "description": "Sesi kode penyandingan satu kali pakai lintas perangkat (HP <-> Laptop/Komputer) terenkripsi AES-256-GCM."
+    },
+    "/pairingSessions/{pairId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/PairingChunk" },
+      "description": "Subkoleksi potongan ciphertext immutable milik sesi penyandingan."
     }
   }
 }
