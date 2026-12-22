@@ -83,6 +83,41 @@
   .ijin-page { padding: 0 !important; width: 100% !important; margin: 0 !important; }
 }
 
+/* Halaman Suket PIP / Aktivasi Bank: tepat 1 lembar A4 presisi tanpa halaman berlebih */
+@page suket_a4_page {
+  size: A4 portrait;
+  margin: 10mm 14mm 10mm 14mm;
+}
+.suket-a4-sheet {
+  box-sizing: border-box;
+  width: 210mm;
+  min-height: 297mm;
+  padding: 11mm 14mm 10mm 14mm;
+}
+@media print {
+  .suket-a4-print-wrap {
+    page: suket_a4_page;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: transparent !important;
+  }
+  .suket-a4-sheet {
+    width: 100% !important;
+    min-height: 274mm !important;
+    max-height: 276mm !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    overflow: hidden !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    page-break-after: avoid !important;
+  }
+}
+
 /* Custom sleek vertical scrollbar for full-height sliding sidebar */
 .sidebar-scroll {
   scrollbar-width: thin;

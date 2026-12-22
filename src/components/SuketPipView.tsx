@@ -129,7 +129,8 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
     return existing[0] ? { ...existing[0] } : createDefaultRecord(profile, false);
   });
   const [sideTab, setSideTab] = useState<'form' | 'arsip'>('form');
-  const [fontSizePt, setFontSizePt] = useState<number>(11.5);
+  const [fontSizePt, setFontSizePt] = useState<number>(11);
+  const [spacingMode, setSpacingMode] = useState<'rapat' | 'ideal' | 'lega'>('ideal');
   const [siswaSearch, setSiswaSearch] = useState('');
   const [toast, setToast] = useState<{ text: string; tone: 'success' | 'error' | 'info' } | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -364,8 +365,8 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
               <span className="text-slate-600 font-medium">Font:</span>
               <input
                 type="range"
-                min={10}
-                max={13.5}
+                min={9.5}
+                max={12.5}
                 step={0.5}
                 value={fontSizePt}
                 onChange={e => setFontSizePt(Number(e.target.value))}
@@ -373,6 +374,16 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
               />
               <span className="font-mono font-bold text-slate-800 w-9 text-right">{fontSizePt}pt</span>
             </div>
+            <select
+              value={spacingMode}
+              onChange={e => setSpacingMode(e.target.value as 'rapat' | 'ideal' | 'lega')}
+              title="Pengaturan jarak spasi vertikal"
+              className="px-2.5 py-1.5 text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200 rounded-lg cursor-pointer"
+            >
+              <option value="rapat">Spasi: Rapat</option>
+              <option value="ideal">Spasi: Ideal A4</option>
+              <option value="lega">Spasi: Lega</option>
+            </select>
             <button
               type="button"
               onClick={handleCreateBlank}
@@ -884,225 +895,268 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
         </aside>
 
         {/* RIGHT: EXACT OFFICIAL A4 PREVIEW & PRINT SHEET */}
-        <section className="xl:col-span-7 print:col-span-12">
-          <div className="bg-slate-200/70 print:bg-transparent p-3 sm:p-5 print:p-0 rounded-2xl overflow-x-auto">
-            <div
-              className="bg-white text-black mx-auto shadow-lg print:shadow-none flex flex-col justify-between"
-              style={{
-                width: '210mm',
-                minHeight: '296mm',
-                padding: '12mm 16mm 10mm 16mm',
-                fontFamily: '"Bookman Old Style", "Times New Roman", Georgia, serif',
-                fontSize: `${fontSizePt}pt`,
-                lineHeight: 1.42
-              }}
-            >
-              <div>
-                {/* KOP SURAT RESMI EXACT MATCH */}
-                <div className="pb-2">
-                  <div className="flex items-center gap-3">
-                    <div className="w-[74px] h-[84px] shrink-0 flex items-center justify-center">
-                      <PemprovJatimLogo customUrl={profile.pemprovLogoUrl} className="w-[68px] h-[78px]" />
+        <section className="xl:col-span-7 print:col-span-12 suket-a4-print-wrap">
+          <div className="bg-slate-200/75 print:bg-transparent p-3 sm:p-5 print:p-0 rounded-2xl overflow-x-auto">
+            {(() => {
+              const gapPreset =
+                spacingMode === 'rapat'
+                  ? {
+                      lineHeight: 1.28,
+                      titleCls: 'mt-2.5 mb-3.5',
+                      sectionCls: 'mt-3 space-y-1.5',
+                      rowPy: 'py-[2px]',
+                      tableWrapCls: 'mt-3 mb-3',
+                      cellPy: 'py-1.5',
+                      signMt: 'mt-4',
+                      signH: 'h-16',
+                      footerPt: 'pt-4'
+                    }
+                  : spacingMode === 'lega'
+                    ? {
+                        lineHeight: 1.5,
+                        titleCls: 'mt-5 mb-6',
+                        sectionCls: 'mt-6 space-y-2.5',
+                        rowPy: 'py-1.5',
+                        tableWrapCls: 'mt-6 mb-6',
+                        cellPy: 'py-2.5',
+                        signMt: 'mt-9',
+                        signH: 'h-24',
+                        footerPt: 'pt-8'
+                      }
+                    : {
+                        lineHeight: 1.38,
+                        titleCls: 'mt-4 mb-4.5',
+                        sectionCls: 'mt-4.5 space-y-2',
+                        rowPy: 'py-[3.5px]',
+                        tableWrapCls: 'mt-4.5 mb-4.5',
+                        cellPy: 'py-2',
+                        signMt: 'mt-6',
+                        signH: 'h-20',
+                        footerPt: 'pt-6'
+                      };
+
+              return (
+                <div
+                  className="suket-a4-sheet bg-white text-black mx-auto shadow-lg flex flex-col justify-between"
+                  style={{
+                    fontFamily: '"Bookman Old Style", "Times New Roman", Georgia, serif',
+                    fontSize: `${fontSizePt}pt`,
+                    lineHeight: gapPreset.lineHeight
+                  }}
+                >
+                  <div>
+                    {/* KOP SURAT RESMI SIMETRIS DI TENGAH A4 */}
+                    <div className="pb-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="w-[68px] h-[78px] shrink-0 flex items-center justify-center">
+                          <PemprovJatimLogo customUrl={profile.pemprovLogoUrl} className="w-[64px] h-[74px]" />
+                        </div>
+                        <div className="flex-1 text-center text-black leading-[1.2]">
+                          <div className="text-[12.5pt] tracking-wide uppercase font-normal">
+                            PEMERINTAH PROVINSI JAWA TIMUR
+                          </div>
+                          <div className="text-[12.5pt] tracking-wide uppercase font-normal">
+                            DINAS PENDIDIKAN
+                          </div>
+                          <div className="text-[14.5pt] font-black tracking-wide uppercase mt-0.5">
+                            SEKOLAH MENENGAH ATAS NEGERI 9
+                          </div>
+                          <div className="text-[13.5pt] font-black tracking-[0.14em] uppercase">
+                            {cleanKota.toUpperCase()}
+                          </div>
+                          <div className="text-[8.8pt] mt-0.5">
+                            {cleanAlamat} {cleanKota}, Telepon : {cleanTelp}, Faksimili : {cleanFax}
+                          </div>
+                          <div className="text-[8.8pt]">
+                            Laman : {fullWebsite}, Surel : {cleanEmail}
+                          </div>
+                          <div className="text-[9.3pt] mt-0.5">
+                            <span className="underline">{spacedKota}</span>{' '}
+                            <span className="font-normal">{cleanKodePos},</span>{' '}
+                            <span className="underline">NPSN : {draft.npsn || '20532263'}</span>
+                          </div>
+                        </div>
+                        {/* Penyeimbang kanan agar judul benar-benar simetris di tengah */}
+                        <div className="w-[68px] shrink-0" aria-hidden="true" />
+                      </div>
+                      <div className="mt-2 border-b-[2.5px] border-black" />
+                      <div className="mt-[2px] border-b border-black" />
                     </div>
-                    <div className="flex-1 text-center text-black leading-[1.22]">
-                      <div className="text-[13.5pt] tracking-wide uppercase font-normal">
-                        PEMERINTAH PROVINSI JAWA TIMUR
+
+                    {/* JUDUL & NOMOR SURAT */}
+                    <div className={`text-center ${gapPreset.titleCls}`}>
+                      <h2 className="text-[13.5pt] font-black underline tracking-wider uppercase leading-tight">
+                        {draft.judulSurat || 'SURAT KETERANGAN'}
+                      </h2>
+                      <p className="font-bold mt-1" style={{ fontSize: `${Math.max(10, fontSizePt - 0.5)}pt` }}>
+                        Nomor : {draft.nomorKodeDepan || '400.3.8.8'} /{' '}
+                        {renderField(draft.nomorUrut, 14, true)} / {draft.nomorKodeSatuan || '101.8.1.9'} /{' '}
+                        {draft.nomorTahun || '2026'}
+                      </p>
+                    </div>
+
+                    {/* BLOK PEJABAT PENANDATANGAN */}
+                    <div className="space-y-1.5 px-1">
+                      <p>Yang bertanda tangan di bawah ini :</p>
+                      <table className="w-full" style={{ fontSize: `${fontSizePt}pt` }}>
+                        <tbody>
+                          <tr>
+                            <td className={`w-32 ${gapPreset.rowPy} pl-4 align-top`}>Nama</td>
+                            <td className={`w-4 ${gapPreset.rowPy} align-top font-bold`}>:</td>
+                            <td className={`${gapPreset.rowPy} align-top font-bold`}>{renderField(draft.pejabatNama, 26, true)}</td>
+                          </tr>
+                          <tr>
+                            <td className={`${gapPreset.rowPy} pl-4 align-top`}>NIP</td>
+                            <td className={`${gapPreset.rowPy} align-top font-bold`}>:</td>
+                            <td className={`${gapPreset.rowPy} align-top font-bold`}>{renderField(draft.pejabatNip, 24, true)}</td>
+                          </tr>
+                          <tr>
+                            <td className={`${gapPreset.rowPy} pl-4 align-top`}>Jabatan</td>
+                            <td className={`${gapPreset.rowPy} align-top font-bold`}>:</td>
+                            <td className={`${gapPreset.rowPy} align-top font-bold`}>{renderField(draft.pejabatJabatan, 26, true)}</td>
+                          </tr>
+                          <tr>
+                            <td className={`${gapPreset.rowPy} pl-4 align-top`}>Instansi</td>
+                            <td className={`${gapPreset.rowPy} align-top font-bold`}>:</td>
+                            <td className={`${gapPreset.rowPy} align-top font-bold`}>{renderField(draft.pejabatInstansi, 26, true)}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* PERNYATAAN PESERTA DIDIK */}
+                    <div className={`${gapPreset.sectionCls} px-1`}>
+                      <p>Menerangkan bahwa yang tersebut di bawah ini :</p>
+                      <p className="text-justify">
+                        Adalah Peserta Didik{' '}
+                        <strong>
+                          {draft.namaSekolahIsi || 'SMA Negeri 9 Surabaya'}, Tahun Pelajaran{' '}
+                          {draft.tahunPelajaran || '2026 - 2027'},
+                        </strong>
+                      </p>
+                      <div className="font-bold flex flex-wrap items-baseline gap-x-8 gap-y-1">
+                        <span>Kelas : {renderField(draft.kelas, 12, true)}</span>
+                        <span>
+                          dengan Nomor Induk Siswa Nasional (NISN) : {renderField(draft.nisn, 16, true)}
+                        </span>
                       </div>
-                      <div className="text-[13.5pt] tracking-wide uppercase font-normal">
-                        DINAS PENDIDIKAN
-                      </div>
-                      <div className="text-[15pt] font-black tracking-wide uppercase mt-0.5">
-                        SEKOLAH MENENGAH ATAS NEGERI 9
-                      </div>
-                      <div className="text-[14pt] font-black tracking-wider uppercase">
-                        {cleanKota.toUpperCase()}
-                      </div>
-                      <div className="text-[9.5pt] mt-0.5">
-                        {cleanAlamat} {cleanKota}, Telepon : {cleanTelp} , Faksimili : {cleanFax},
-                      </div>
-                      <div className="text-[9.5pt]">
-                        Laman : {fullWebsite}, surel : {cleanEmail}
-                      </div>
-                      <div className="text-[10pt] mt-0.5">
-                        <span className="underline">{spacedKota}</span>{' '}
-                        <span className="font-normal">{cleanKodePos},</span>{' '}
-                        <span className="underline">NPSN : {draft.npsn || '20532263'}</span>
+                      <p className="pt-0.5 text-justify">
+                        Melakukan {draft.jenisLayanan || 'Pembuatan buku tabungan'}{' '}
+                        <strong>{draft.namaBank || 'Bank BNI / Aktivasi Bank'}</strong> untuk keperluan{' '}
+                        {draft.keperluan || 'Pendidikan'}, dengan{' '}
+                        {draft.keteranganSkPip || 'SK Pemberian PIP Lewat Usulan Sekolah'} nomor{' '}
+                        <strong className="break-words">
+                          SK : {renderField(draft.nomorSkPip, 28, true)}
+                        </strong>.
+                      </p>
+                    </div>
+
+                    {/* TABEL RINCIAN PIP (9 KOLOM PRESISI, TIDAK TERPOTONG) */}
+                    <div className={gapPreset.tableWrapCls}>
+                      <table
+                        className="w-full table-fixed border-collapse border-[1.4px] border-black text-center"
+                        style={{
+                          fontSize: `${Math.min(8, Math.max(7, fontSizePt - 3.2))}pt`,
+                          lineHeight: 1.25
+                        }}
+                      >
+                        <thead>
+                          <tr className="bg-slate-50/70 print:bg-transparent">
+                            <th className="border border-black px-0.5 py-2 w-[4%] font-bold whitespace-nowrap">No.</th>
+                            <th className="border border-black px-1 py-2 w-[9.5%] font-bold whitespace-nowrap">Provinsi</th>
+                            <th className="border border-black px-1 py-2 w-[12.5%] font-bold whitespace-nowrap">Kab / Kota</th>
+                            <th className="border border-black px-1 py-2 w-[8.5%] font-bold">Nama Sekolah</th>
+                            <th className="border border-black px-1.5 py-2 w-[19%] font-bold">Nama Siswa</th>
+                            <th className="border border-black px-1 py-2 w-[10%] font-bold whitespace-nowrap">DANA</th>
+                            <th className="border border-black px-1 py-2 w-[18.5%] font-bold whitespace-nowrap">PIP ID</th>
+                            <th className="border border-black px-1 py-2 w-[13%] font-bold">NO. TABUNGAN</th>
+                            <th className="border border-black px-0.5 py-2 w-[5%] font-bold whitespace-nowrap">PIP</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {draft.rows.map((row, idx) => (
+                            <tr key={row.id}>
+                              <td className={`border border-black px-0.5 ${gapPreset.cellPy} font-semibold`}>
+                                {idx + 1}
+                              </td>
+                              <td className={`border border-black px-1 ${gapPreset.cellPy} font-bold whitespace-nowrap`}>
+                                {row.provinsi || (draft.showDotsWhenEmpty ? '.....' : '')}
+                              </td>
+                              <td className={`border border-black px-1 ${gapPreset.cellPy} font-bold whitespace-nowrap`}>
+                                {row.kabKota || (draft.showDotsWhenEmpty ? '.....' : '')}
+                              </td>
+                              <td className={`border border-black px-1 ${gapPreset.cellPy} font-bold`}>
+                                {row.namaSekolah || (draft.showDotsWhenEmpty ? '.....' : '')}
+                              </td>
+                              <td className={`border border-black px-1.5 ${gapPreset.cellPy} font-bold text-left uppercase break-words`}>
+                                {row.namaSiswa || (draft.showDotsWhenEmpty ? '....................' : '')}
+                              </td>
+                              <td className={`border border-black px-1 ${gapPreset.cellPy} font-bold whitespace-nowrap`}>
+                                {row.dana || (draft.showDotsWhenEmpty ? '........' : '')}
+                              </td>
+                              <td className={`border border-black px-1 ${gapPreset.cellPy} font-bold tracking-tight whitespace-nowrap`}>
+                                {row.pipId || (draft.showDotsWhenEmpty ? '............' : '')}
+                              </td>
+                              <td className={`border border-black px-1 ${gapPreset.cellPy} font-bold tracking-tight whitespace-nowrap`}>
+                                {row.noTabungan || (draft.showDotsWhenEmpty ? '..........' : '')}
+                              </td>
+                              <td className={`border border-black px-0.5 ${gapPreset.cellPy} font-bold`}>
+                                {row.pip || (draft.showDotsWhenEmpty ? '-' : '')}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* PENUTUP */}
+                    <p className="px-1 text-justify">{draft.kalimatPenutup}</p>
+
+                    {/* BLOK TANDA TANGAN KANAN */}
+                    <div className={`${gapPreset.signMt} flex justify-end px-1`}>
+                      <div className="w-[46%] text-left relative">
+                        <p className="leading-snug">
+                          {draft.kotaSurat || cleanKota}, {displayTanggal}
+                        </p>
+                        <p className="leading-snug">Kepala Sekolah,</p>
+
+                        <div className={`${gapPreset.signH} relative flex items-center`}>
+                          {draft.useDigitalTtd && stempelSrc && (
+                            <img
+                              src={stempelSrc}
+                              alt="Stempel Sekolah"
+                              className="w-24 h-24 object-contain opacity-85 -ml-10 pointer-events-none select-none"
+                            />
+                          )}
+                          {draft.useDigitalTtd && ttdSrc && (
+                            <img
+                              src={ttdSrc}
+                              alt="TTD Kepala Sekolah"
+                              className="h-20 object-contain absolute left-2 top-1 pointer-events-none select-none"
+                            />
+                          )}
+                        </div>
+
+                        <p className="font-bold underline leading-tight">
+                          {draft.pejabatNama || 'TRI KURNIAWATI, M.Pd.'}
+                        </p>
+                        <p className="leading-tight">
+                          {draft.pejabatPangkat || 'Pembina Utama Muda / IV.c'}
+                        </p>
+                        <p className="font-bold leading-tight">
+                          NIP. {draft.pejabatNip || '197203251997032003'}
+                        </p>
                       </div>
                     </div>
                   </div>
-                  <div className="mt-2 border-b-[2.5px] border-black" />
-                  <div className="mt-[2px] border-b border-black" />
-                </div>
 
-                {/* JUDUL & NOMOR */}
-                <div className="text-center mt-4 mb-5">
-                  <h2 className="text-[14pt] font-black underline tracking-wide uppercase leading-tight">
-                    {draft.judulSurat || 'SURAT KETERANGAN'}
-                  </h2>
-                  <p className="font-bold mt-1" style={{ fontSize: `${Math.max(10.5, fontSizePt - 0.5)}pt` }}>
-                    Nomor : {draft.nomorKodeDepan || '400.3.8.8'} /{' '}
-                    {renderField(draft.nomorUrut, 14, true)} / {draft.nomorKodeSatuan || '101.8.1.9'} /{' '}
-                    {draft.nomorTahun || '2026'}
-                  </p>
-                </div>
-
-                {/* BLOK PENANDATANGAN */}
-                <div className="space-y-2.5">
-                  <p>Yang bertanda tangan di bawah ini :</p>
-                  <table className="w-full" style={{ fontSize: `${fontSizePt}pt` }}>
-                    <tbody>
-                      <tr>
-                        <td className="w-36 py-1 align-top">Nama</td>
-                        <td className="w-4 py-1 align-top font-bold">:</td>
-                        <td className="py-1 align-top font-bold">{renderField(draft.pejabatNama, 26, true)}</td>
-                      </tr>
-                      <tr>
-                        <td className="py-1 align-top">NIP</td>
-                        <td className="py-1 align-top font-bold">:</td>
-                        <td className="py-1 align-top font-bold">{renderField(draft.pejabatNip, 24, true)}</td>
-                      </tr>
-                      <tr>
-                        <td className="py-1 align-top">Jabatan</td>
-                        <td className="py-1 align-top font-bold">:</td>
-                        <td className="py-1 align-top font-bold">{renderField(draft.pejabatJabatan, 26, true)}</td>
-                      </tr>
-                      <tr>
-                        <td className="py-1 align-top">Instansi</td>
-                        <td className="py-1 align-top font-bold">:</td>
-                        <td className="py-1 align-top font-bold">{renderField(draft.pejabatInstansi, 26, true)}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* PERNYATAAN PESERTA DIDIK */}
-                <div className="mt-5 space-y-2.5">
-                  <p>Menerangkan bahwa yang tersebut di bawah ini :</p>
-                  <p>
-                    Adalah Peserta Didik{' '}
-                    <strong>
-                      {draft.namaSekolahIsi || 'SMA Negeri 9 Surabaya'}, Tahun Pelajaran{' '}
-                      {draft.tahunPelajaran || '2026 - 2027'} ,
-                    </strong>
-                  </p>
-                  <p className="font-bold flex flex-wrap items-baseline gap-x-6 gap-y-1">
-                    <span>Kelas : {renderField(draft.kelas, 12, true)}</span>
-                    <span>
-                      dengan Nomor Induk Nasional (NISN ) {renderField(draft.nisn, 16, true)}
-                    </span>
-                  </p>
-                  <p className="pt-1">
-                    Melakukan {draft.jenisLayanan || 'Pembuatan buku tabungan'}{' '}
-                    <strong>{draft.namaBank || 'Bank BNI / Aktivasi Bank'}</strong> untuk keperluan{' '}
-                    {draft.keperluan || 'Pendidikan'}
-                  </p>
-                  <p>
-                    dengan {draft.keteranganSkPip || 'SK Pemberian PIP Lewat Usulan Sekolah'} dengan nomor{' '}
-                    <strong className="break-words">
-                      SK : {renderField(draft.nomorSkPip, 28, true)}
-                    </strong>
-                  </p>
-                </div>
-
-                {/* TABEL RINCIAN PIP (9 KOLOM PROPORSIONAL) */}
-                <div className="mt-5 mb-5">
-                  <table
-                    className="w-full border-collapse border-[1.5px] border-black text-center"
-                    style={{ fontSize: `${Math.max(8, fontSizePt - 2.6)}pt`, lineHeight: 1.25 }}
-                  >
-                    <thead>
-                      <tr>
-                        <th className="border border-black px-1 py-2 w-[5%] font-semibold">No.</th>
-                        <th className="border border-black px-1 py-2 w-[8.5%] font-semibold">Provinsi</th>
-                        <th className="border border-black px-1 py-2 w-[11%] font-semibold">Kab / Kota</th>
-                        <th className="border border-black px-1 py-2 w-[9%] font-semibold">Nama Sekolah</th>
-                        <th className="border border-black px-1.5 py-2 w-[21.5%] font-semibold">Nama Siswa</th>
-                        <th className="border border-black px-1 py-2 w-[10.5%] font-semibold">DANA</th>
-                        <th className="border border-black px-1 py-2 w-[16.5%] font-semibold">PIP ID</th>
-                        <th className="border border-black px-1 py-2 w-[13%] font-semibold">NO. TABUNGAN</th>
-                        <th className="border border-black px-1 py-2 w-[5%] font-semibold">PIP</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {draft.rows.map((row, idx) => (
-                        <tr key={row.id}>
-                          <td className="border border-black px-1 py-2 font-semibold">{idx + 1}</td>
-                          <td className="border border-black px-1 py-2 font-bold">
-                            {row.provinsi || (draft.showDotsWhenEmpty ? '.....' : '')}
-                          </td>
-                          <td className="border border-black px-1 py-2 font-bold">
-                            {row.kabKota || (draft.showDotsWhenEmpty ? '.....' : '')}
-                          </td>
-                          <td className="border border-black px-1 py-2 font-bold">
-                            {row.namaSekolah || (draft.showDotsWhenEmpty ? '.....' : '')}
-                          </td>
-                          <td className="border border-black px-1.5 py-2 font-bold text-left uppercase break-words">
-                            {row.namaSiswa || (draft.showDotsWhenEmpty ? '....................' : '')}
-                          </td>
-                          <td className="border border-black px-1 py-2 font-bold whitespace-nowrap">
-                            {row.dana || (draft.showDotsWhenEmpty ? '........' : '')}
-                          </td>
-                          <td className="border border-black px-1 py-2 font-bold break-all">
-                            {row.pipId || (draft.showDotsWhenEmpty ? '............' : '')}
-                          </td>
-                          <td className="border border-black px-1 py-2 font-bold break-all">
-                            {row.noTabungan || (draft.showDotsWhenEmpty ? '..........' : '')}
-                          </td>
-                          <td className="border border-black px-1 py-2 font-bold">
-                            {row.pip || (draft.showDotsWhenEmpty ? '-' : '')}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* PENUTUP */}
-                <p className="mt-4">{draft.kalimatPenutup}</p>
-
-                {/* TANDA TANGAN KANAN */}
-                <div className="mt-8 flex justify-end">
-                  <div className="w-[46%] text-left relative">
-                    <p>
-                      {draft.kotaSurat || cleanKota}, {displayTanggal}
-                    </p>
-                    <p>Kepala Sekolah,</p>
-
-                    <div className="h-24 relative flex items-center">
-                      {draft.useDigitalTtd && stempelSrc && (
-                        <img
-                          src={stempelSrc}
-                          alt="Stempel Sekolah"
-                          className="w-24 h-24 object-contain opacity-85 -ml-10 pointer-events-none select-none"
-                        />
-                      )}
-                      {draft.useDigitalTtd && ttdSrc && (
-                        <img
-                          src={ttdSrc}
-                          alt="TTD Kepala Sekolah"
-                          className="h-20 object-contain absolute left-2 top-2 pointer-events-none select-none"
-                        />
-                      )}
-                    </div>
-
-                    <p className="font-bold underline leading-tight">
-                      {draft.pejabatNama || 'TRI KURNIAWATI, M.Pd.'}
-                    </p>
-                    <p className="leading-tight">
-                      {draft.pejabatPangkat || 'Pembina Utama Muda / IV.c'}
-                    </p>
-                    <p className="font-bold leading-tight">
-                      NIP. {draft.pejabatNip || '197203251997032003'}
-                    </p>
+                  {/* FOOTER RAPI DI BAGIAN BAWAH A4 */}
+                  <div className={`${gapPreset.footerPt} border-t border-slate-300 text-center font-bold`} style={{ fontSize: '9pt' }}>
+                    Laman : {fullWebsite}&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Surel : {cleanEmail}
                   </div>
                 </div>
-              </div>
-
-              {/* FOOTER */}
-              <div className="pt-8 text-center font-bold" style={{ fontSize: '9.5pt' }}>
-                Laman : {fullWebsite}&nbsp;&nbsp;&nbsp;&nbsp;Surel : {cleanEmail}
-              </div>
-            </div>
+              );
+            })()}
           </div>
         </section>
       </div>
