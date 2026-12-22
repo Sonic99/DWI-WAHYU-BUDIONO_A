@@ -1972,6 +1972,76 @@ export interface SuketPipRecord {
   rows: SuketPipRowItem[];
   showDotsWhenEmpty: boolean;
   useDigitalTtd?: boolean;
+  wpsDocUrl?: string;
+  updatedAt: string;
+}
+
+export interface SuratRekomendasiEligibleRow {
+  id: string;
+  nis: string;
+  nisn: string;
+  nama: string;
+  kelas: string;
+  nilaiTotal: string;
+  peringkat: string;
+  dari: string;
+}
+
+export interface SuratRekomendasiLombaRow {
+  id: string;
+  namaSiswa: string;
+  nis: string;
+  kelas: string;
+  keterangan: string;
+}
+
+export interface SuratRekomendasiRecord {
+  id: string;
+  mode?: 'eligible' | 'lomba';
+  nomorKodeDepan: string; // e.g. '400.3.8.1' or '400.3.8.6'
+  nomorUrut: string; // blank/dotted or e.g. '124'
+  nomorKodeSatuan: string; // e.g. '101.8.1.9'
+  nomorTahun: string; // e.g. '2026'
+  judulSurat: string; // e.g. 'SURAT REKOMENDASI' or 'SURAT REKOMENDASI SISWA'
+  pejabatNama: string;
+  pejabatNip: string;
+  pejabatJabatan: string;
+  pejabatInstansi: string;
+  pejabatPangkat: string;
+  siswaNama: string;
+  siswaNis: string;
+  siswaNisn: string;
+  siswaTempatLahir: string;
+  siswaTanggalLahir: string;
+  siswaKelas: string;
+  siswaProgram: string; // e.g. '( UMUM ) KUR. MERDEKA'
+  siswaAlamat: string;
+  siswaNamaOrtu: string;
+  siswaPekerjaanOrtu: string;
+  namaSekolahIsi: string;
+  tahunPelajaran: string; // e.g. '2026 – 2027'
+  statusSiswaKalimat: string; // e.g. 'masih aktif'
+  showEligibleTable: boolean;
+  kalimatPengantarTabel: string;
+  eligibleRows: SuratRekomendasiEligibleRow[];
+  kalimatPenutupAwal: string;
+  tujuanPengajuan: string;
+  lombaRows?: SuratRekomendasiLombaRow[];
+  lombaKalimatPengantar?: string;
+  lombaNamaEvent?: string;
+  lombaHariTanggal?: string;
+  lombaWaktu?: string;
+  lombaAcara?: string;
+  lombaTempat?: string;
+  lombaKalimatPenutup?: string;
+  kotaSurat: string;
+  tanggalSurat: string;
+  useCustomTanggalText?: boolean;
+  tanggalSuratText?: string;
+  jabatanPenandatangan: string;
+  npsn: string;
+  showDotsWhenEmpty: boolean;
+  useDigitalTtd?: boolean;
   updatedAt: string;
 }
 

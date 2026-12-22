@@ -77,6 +77,7 @@ const MODULE_GROUP_MAP: Record<string, ModuleGroupType> = {
   tempel_ruang: 'akademik',
   daftar_hadir_berita: 'akademik',
   suket_pip_records: 'akademik',
+  surat_rekomendasi_records: 'akademik',
   guru: 'kepegawaian',
   tendik: 'kepegawaian',
   struktur_organisasi: 'kepegawaian',
@@ -174,6 +175,7 @@ const OPERATIONAL_MODULE_KEYS = new Set([
   'direktori_kepegawaian',
   'pensiun_skpp_bundle',
   'suket_pip_records',
+  'surat_rekomendasi_records',
   'audit_logs',
   'backup_history'
 ]);

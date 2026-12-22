@@ -41,7 +41,8 @@ import {
   KontrakKerjaRecord,
   DirektoriKepegawaianBundle,
   PensiunSkppBundle,
-  SuketPipRecord
+  SuketPipRecord,
+  SuratRekomendasiRecord
 } from '../types';
 import { createInitialSkpRecords } from '../utils/skpPresets';
 import {
@@ -183,7 +184,8 @@ const STORAGE_KEYS = {
   KONTRAK_KERJA_RECORDS: 'sip_tu_kontrak_kerja_records_v1',
   DIREKTORI_KEPEGAWAIAN: 'sip_tu_direktori_kepegawaian_v1',
   PENSIUN_SKPP: 'sip_tu_pensiun_skpp_v1',
-  SUKET_PIP_RECORDS: 'sip_tu_suket_pip_records_v1'
+  SUKET_PIP_RECORDS: 'sip_tu_suket_pip_records_v1',
+  SURAT_REKOMENDASI_RECORDS: 'sip_tu_surat_rekomendasi_records_v1'
 };
 
 export type PurgableDatabaseModule =
@@ -6679,6 +6681,26 @@ export const saveStoredSuketPipRecords = (items: SuketPipRecord[]): void => {
   emitRepositoryMutation('suket_pip_records');
 };
 
+export const getStoredSuratRekomendasiRecords = (): SuratRekomendasiRecord[] => {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.SURAT_REKOMENDASI_RECORDS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+export const saveStoredSuratRekomendasiRecords = (items: SuratRekomendasiRecord[]): void => {
+  try {
+    localStorage.setItem(STORAGE_KEYS.SURAT_REKOMENDASI_RECORDS, JSON.stringify(items));
+  } catch {
+    // ignore quota fallback
+  }
+  emitRepositoryMutation('surat_rekomendasi_records');
+};
+
 export interface RepositoryModuleExportItem {
   moduleKey: string;
   recordCount: number;
@@ -6714,6 +6736,7 @@ export const exportAllRepositoryModulesBundle = (overrides?: {
   const direktoriKepegawaian = getStoredDirektoriKepegawaian();
   const pensiunSkpp = getStoredPensiunSkpp();
   const suketPipRecords = getStoredSuketPipRecords();
+  const suratRekomendasiRecords = getStoredSuratRekomendasiRecords();
   const panitia = getStoredPanitiaPengawas();
   const auditLogs = getStoredAuditLogs();
   const backupHistory = getStoredBackupHistory();
@@ -6872,6 +6895,11 @@ export const exportAllRepositoryModulesBundle = (overrides?: {
       moduleKey: 'suket_pip_records',
       recordCount: suketPipRecords.length,
       payload: { items: suketPipRecords }
+    },
+    {
+      moduleKey: 'surat_rekomendasi_records',
+      recordCount: suratRekomendasiRecords.length,
+      payload: { items: suratRekomendasiRecords }
     },
     {
       moduleKey: 'audit_logs',
@@ -7103,6 +7131,15 @@ export const applyAllRepositoryModulesBundle = (
       localStorage.setItem(
         STORAGE_KEYS.SUKET_PIP_RECORDS,
         JSON.stringify(modulesByKey.suket_pip_records.items)
+      );
+    }
+    if (
+      modulesByKey.surat_rekomendasi_records &&
+      Array.isArray(modulesByKey.surat_rekomendasi_records.items)
+    ) {
+      localStorage.setItem(
+        STORAGE_KEYS.SURAT_REKOMENDASI_RECORDS,
+        JSON.stringify(modulesByKey.surat_rekomendasi_records.items)
       );
     }
     if (modulesByKey.audit_logs && Array.isArray(modulesByKey.audit_logs.items)) {

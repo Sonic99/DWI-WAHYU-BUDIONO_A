@@ -181,6 +181,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
             roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
           },
           {
+            id: 'surat-rekomendasi',
+            label: 'Surat Rekomendasi (PTN/Lomba)',
+            shortLabel: 'Rekomendasi',
+            icon: Award,
+            roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
+          },
+          {
+            id: 'kode-klasifikasi',
+            label: 'Acuan Kode Penomoran Surat',
+            shortLabel: 'Kode Surat',
+            icon: BookOpenCheck,
+            roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
+          },
+          {
             id: 'buku-agenda',
             label: 'Buku Agenda Persuratan',
             shortLabel: 'Agenda',

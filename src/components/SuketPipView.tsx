@@ -14,7 +14,11 @@ import {
   Archive,
   Edit3,
   Type,
-  Users
+  Users,
+  ExternalLink,
+  Copy,
+  Link2,
+  BookOpenCheck
 } from 'lucide-react';
 import {
   SchoolProfile,
@@ -31,6 +35,7 @@ import {
 } from '../services/storageService';
 import { PemprovJatimLogo } from './OfficialStamps';
 import { resolveDirectImageUrl } from './ExamCardBarcode';
+import { KodeKlasifikasiModal } from './KodeKlasifikasiModal';
 
 interface SuketPipViewProps {
   profile: SchoolProfile;
@@ -40,6 +45,20 @@ interface SuketPipViewProps {
   fallbackStempelUrl?: string;
   onSaveToSuratKeluar?: (surat: SuratKeluar, isNew: boolean) => void;
 }
+
+const DEFAULT_SUKET_PIP_WPS_URL =
+  'https://ap.wps.com/cms/docs/d/cbPaemcya1fIDNwG?platform=pc&refer=copylink&sa=601.1359';
+
+const toSafeHttpUrl = (raw?: string): string => {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : '';
+  } catch {
+    return '';
+  }
+};
 
 const BULAN_INDO = [
   'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
@@ -111,6 +130,7 @@ const createDefaultRecord = (profile: SchoolProfile, blankMode = false): SuketPi
     rows: blankMode ? [createBlankRow()] : [createSampleRow()],
     showDotsWhenEmpty: true,
     useDigitalTtd: false,
+    wpsDocUrl: DEFAULT_SUKET_PIP_WPS_URL,
     updatedAt: nowIso
   };
 };
@@ -134,6 +154,7 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
   const [siswaSearch, setSiswaSearch] = useState('');
   const [toast, setToast] = useState<{ text: string; tone: 'success' | 'error' | 'info' } | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [showKodeModal, setShowKodeModal] = useState(false);
 
   const showToast = useCallback(
     (text: string, tone: 'success' | 'error' | 'info' = 'success') => {
@@ -144,6 +165,30 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
     },
     []
   );
+
+  const rawWpsUrl = draft.wpsDocUrl !== undefined ? draft.wpsDocUrl : DEFAULT_SUKET_PIP_WPS_URL;
+  const activeWpsUrl = toSafeHttpUrl(rawWpsUrl) || DEFAULT_SUKET_PIP_WPS_URL;
+
+  const handleCopyWpsUrl = useCallback(async () => {
+    const urlToCopy = activeWpsUrl;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(urlToCopy);
+      } else {
+        const temp = document.createElement('textarea');
+        temp.value = urlToCopy;
+        temp.style.position = 'fixed';
+        temp.style.opacity = '0';
+        document.body.appendChild(temp);
+        temp.select();
+        document.execCommand('copy');
+        document.body.removeChild(temp);
+      }
+      showToast('Link dokumen WPS berhasil disalin.');
+    } catch {
+      showToast('Gagal menyalin otomatis. Silakan salin dari kolom link.', 'error');
+    }
+  }, [activeWpsUrl, showToast]);
 
   const cleanWebsite = (profile.website || 'www.sman9sby.sch.id')
     .replace(/^https?:\/\//i, '')
@@ -418,6 +463,16 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
                 <span>Ke Surat Keluar</span>
               </button>
             )}
+            <a
+              href={activeWpsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Buka dokumen Suket PIP di WPS Docs"
+              className="px-3 py-1.5 text-xs font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg flex items-center gap-1.5 cursor-pointer"
+            >
+              <ExternalLink className="w-3.5 h-3.5 text-indigo-600" />
+              <span>Dokumen WPS</span>
+            </a>
             <button
               type="button"
               onClick={() => window.print()}
@@ -487,10 +542,65 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
                 )}
               </div>
 
+              {/* Link Dokumen WPS Acuan */}
+              <div className="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-bold text-[11px] text-indigo-950 flex items-center gap-1.5">
+                    <Link2 className="w-3.5 h-3.5 text-indigo-600" />
+                    <span>Link Dokumen WPS (Suket Aktivasi Bank PIP)</span>
+                  </div>
+                  {rawWpsUrl !== DEFAULT_SUKET_PIP_WPS_URL && (
+                    <button
+                      type="button"
+                      onClick={() => handlePatch({ wpsDocUrl: DEFAULT_SUKET_PIP_WPS_URL })}
+                      className="text-[10px] font-semibold text-indigo-700 hover:underline cursor-pointer"
+                    >
+                      Reset Default
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="url"
+                  value={rawWpsUrl}
+                  onChange={e => handlePatch({ wpsDocUrl: e.target.value })}
+                  placeholder={DEFAULT_SUKET_PIP_WPS_URL}
+                  className="w-full px-2.5 py-1.5 bg-white border border-indigo-200 rounded-md font-mono text-[10.5px] text-slate-700"
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={activeWpsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1 text-[11px] font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-md inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    <span>Buka Dokumen WPS</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={handleCopyWpsUrl}
+                    className="px-2.5 py-1 text-[11px] font-semibold bg-white hover:bg-indigo-50 text-indigo-800 border border-indigo-200 rounded-md inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Copy className="w-3 h-3" />
+                    <span>Salin Link</span>
+                  </button>
+                </div>
+              </div>
+
               {/* Nomor Surat */}
               <div className="space-y-2">
-                <div className="font-bold text-[11px] uppercase tracking-wider text-slate-500">
-                  1. Judul &amp; Nomor Surat
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-bold text-[11px] uppercase tracking-wider text-slate-500">
+                    1. Judul &amp; Nomor Surat
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowKodeModal(true)}
+                    className="px-2 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <BookOpenCheck className="w-3 h-3" />
+                    <span>Acuan Kode</span>
+                  </button>
                 </div>
                 <div className="grid grid-cols-4 gap-2">
                   <div>
@@ -1160,6 +1270,16 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
           </div>
         </section>
       </div>
+
+      <KodeKlasifikasiModal
+        isOpen={showKodeModal}
+        onClose={() => setShowKodeModal(false)}
+        currentKode={draft.nomorKodeDepan}
+        onSelect={(kode, uraian) => {
+          handlePatch({ nomorKodeDepan: kode });
+          showToast(`Kode ${kode} (${uraian}) diterapkan.`);
+        }}
+      />
     </div>
   );
 };

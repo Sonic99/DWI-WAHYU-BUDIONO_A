@@ -106,6 +106,8 @@ import { KontrakKerjaView } from './components/KontrakKerjaView';
 import { DirektoriKepegawaianView } from './components/DirektoriKepegawaianView';
 import { PensiunSkppView } from './components/PensiunSkppView';
 import { SuketPipView } from './components/SuketPipView';
+import { SuratRekomendasiView } from './components/SuratRekomendasiView';
+import { KodeKlasifikasiView } from './components/KodeKlasifikasiView';
 import { ProgramKerjaTuView } from './components/ProgramKerjaTuView';
 import { analyzeEmployeeBup } from './utils/pensiunSkppPresets';
 import {
@@ -1371,6 +1373,24 @@ export default function App() {
                 fallbackStempelUrl={kartuUjianSettings.stempelUrl}
                 onSaveToSuratKeluar={handleSaveSuratKeluar}
               />
+            )}
+
+            {/* View: Surat Rekomendasi (Eligible / PTN & Kolektif Lomba) */}
+            {currentTab === 'surat-rekomendasi' && (
+              <SuratRekomendasiView
+                key={`surat-rekomendasi-${dbRevision}`}
+                profile={schoolProfile}
+                currentUser={currentUser}
+                siswaList={siswaList}
+                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
+                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                onSaveToSuratKeluar={handleSaveSuratKeluar}
+              />
+            )}
+
+            {/* View: Acuan Kode Klasifikasi Penomoran Surat */}
+            {currentTab === 'kode-klasifikasi' && (
+              <KodeKlasifikasiView profile={schoolProfile} />
             )}
 
             {/* View: Program Kerja Tata Usaha Tahun 2026 */}
