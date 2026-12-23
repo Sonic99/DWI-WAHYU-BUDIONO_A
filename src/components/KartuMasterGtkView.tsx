@@ -894,7 +894,9 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
     const renderFront = () => (
       <article
         className={`relative overflow-hidden rounded-[12px] text-white select-none flex flex-col justify-between ${
-          forPrint ? 'w-[86mm] h-[54mm]' : 'w-full max-w-[430px] aspect-[86/54]'
+          forPrint
+            ? 'w-[86mm] h-[54mm]'
+            : 'w-full max-w-[430px] min-h-[214px] sm:min-h-[268px]'
         }`}
         style={{
           background: cardFrontBg,
@@ -915,13 +917,13 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
         {/* Header */}
         <div
           className={`relative z-10 flex items-center justify-between gap-2 ${
-            forPrint ? 'px-[3.5mm] pt-[2.8mm] pb-[1.2mm]' : 'px-4 pt-3.5 pb-1.5'
+            forPrint ? 'px-[3.5mm] pt-[2.8mm] pb-[1.2mm]' : 'px-3 sm:px-4 pt-2.5 sm:pt-3 pb-1 sm:pb-1.5'
           }`}
         >
           <div className="flex items-center gap-2 min-w-0">
             <div
               className={`rounded-full bg-white/95 shrink-0 flex items-center justify-center overflow-hidden border ${
-                forPrint ? 'w-[7mm] h-[7mm] p-[0.4mm]' : 'w-9 h-9 p-0.5'
+                forPrint ? 'w-[7mm] h-[7mm] p-[0.4mm]' : 'w-7 h-7 sm:w-9 sm:h-9 p-0.5'
               }`}
               style={{ borderColor: accentBorder }}
             >
@@ -981,13 +983,13 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
         {/* Body */}
         <div
           className={`relative z-10 flex items-center flex-1 ${
-            forPrint ? 'px-[3.5mm] py-[1.2mm] gap-[2.8mm]' : 'px-4 py-2 gap-3.5'
+            forPrint ? 'px-[3.5mm] py-[1.2mm] gap-[2.8mm]' : 'px-3 sm:px-4 py-1.5 sm:py-2 gap-2.5 sm:gap-3.5'
           }`}
         >
           {/* Portrait */}
           <div
             className={`relative rounded-[7px] bg-slate-900/60 overflow-hidden shrink-0 flex items-center justify-center group ${
-              forPrint ? 'w-[17.5mm] h-[23mm]' : 'w-[72px] h-[94px]'
+              forPrint ? 'w-[17.5mm] h-[23mm]' : 'w-[58px] h-[76px] sm:w-[70px] sm:h-[90px]'
             }`}
             style={{
               border: `2px solid ${photoBorder}`,
@@ -1022,14 +1024,14 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
             <div
               className={`font-extrabold leading-tight line-clamp-2 ${
                 isKs ? 'text-amber-50' : 'text-white'
-              } ${forPrint ? 'text-[7.6pt] mb-[0.6mm]' : 'text-[13px] mb-1'}`}
+              } ${forPrint ? 'text-[7.6pt] mb-[0.6mm]' : 'text-[11.5px] sm:text-[13px] mb-0.5 sm:mb-1'}`}
               style={isKs ? { fontFamily: "'Playfair Display', Georgia, serif" } : undefined}
             >
               {item.displayName}
             </div>
             <div
               className={`font-semibold truncate ${accentText} ${
-                forPrint ? 'text-[5.2pt] mb-[1mm]' : 'text-[9.5px] mb-1.5'
+                forPrint ? 'text-[5.2pt] mb-[1mm]' : 'text-[8.5px] sm:text-[9.5px] mb-1 sm:mb-1.5'
               }`}
             >
               {isKs ? item.pangkatGolongan : `${item.jabatan} · ${item.tugasUtama}`}
@@ -1039,7 +1041,7 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
               className={`grid text-slate-200 ${
                 forPrint
                   ? 'grid-cols-[10mm_1fr] gap-y-[0.4mm] text-[4.8pt]'
-                  : 'grid-cols-[44px_1fr] gap-y-0.5 text-[9.5px]'
+                  : 'grid-cols-[38px_1fr] sm:grid-cols-[44px_1fr] gap-y-0.5 text-[8.5px] sm:text-[9.5px]'
               }`}
             >
               <span className="opacity-70">NIP</span>
@@ -1064,41 +1066,45 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
         {/* Footer with QR Absen Masuk/Pulang */}
         <div
           className={`relative z-10 flex items-end justify-between gap-2 ${
-            forPrint ? 'px-[3.5mm] pb-[2.4mm]' : 'px-4 pb-3'
+            forPrint ? 'px-[3.5mm] pb-[2.4mm]' : 'px-3 sm:px-4 pb-2.5 sm:pb-3 pt-1'
           }`}
         >
-          <div className="min-w-0 leading-tight">
+          <div className="min-w-0 leading-tight pb-0.5">
             <div
               className={`font-semibold truncate ${accentText} ${
-                forPrint ? 'text-[4.6pt]' : 'text-[8.5px]'
+                forPrint ? 'text-[4.6pt]' : 'text-[7.5px] sm:text-[8.5px]'
               }`}
             >
               Absen Masuk / Pulang · Pembayaran QRIS
             </div>
             <div
               className={`text-slate-300/80 font-mono truncate ${
-                forPrint ? 'text-[4.2pt]' : 'text-[8px]'
+                forPrint ? 'text-[4.2pt]' : 'text-[7px] sm:text-[8px]'
               }`}
             >
-              {profile.website?.replace(/^https?:\/\//i, '') || 'sman9surabaya.sch.id'} · {item.hp}
+              {(profile.website?.replace(/^https?:\/\//i, '').replace(/sman9surabaya\.sch\.id/gi, 'sman9sby.sch.id') || 'sman9sby.sch.id')} · {item.hp}
             </div>
           </div>
 
           {showQrCode && (
             <div className="flex flex-col items-center shrink-0">
               <div
-                className="bg-white rounded p-[1.5px] border"
+                className={`bg-white rounded p-[2px] border flex items-center justify-center ${
+                  forPrint ? 'w-[8mm] h-[8mm]' : 'w-10 h-10 sm:w-12 sm:h-12'
+                }`}
                 style={{ borderColor: accentBorder }}
               >
                 <ExamCardBarcode
                   value={presensiUrl}
                   mode="qr_link"
-                  size={forPrint ? 26 : 38}
+                  size={forPrint ? 26 : 42}
+                  bare
+                  fluid
                 />
               </div>
               <span
-                className={`uppercase font-extrabold tracking-wider mt-[1px] ${accentText} ${
-                  forPrint ? 'text-[3.6pt]' : 'text-[6.5px]'
+                className={`uppercase font-extrabold tracking-wider mt-[2px] leading-none ${accentText} ${
+                  forPrint ? 'text-[3.6pt]' : 'text-[6px] sm:text-[6.5px]'
                 }`}
               >
                 QR Absen
@@ -1112,7 +1118,9 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
     const renderBack = () => (
       <article
         className={`relative overflow-hidden rounded-[12px] text-white select-none flex flex-col justify-between ${
-          forPrint ? 'w-[86mm] h-[54mm]' : 'w-full max-w-[430px] aspect-[86/54]'
+          forPrint
+            ? 'w-[86mm] h-[54mm]'
+            : 'w-full max-w-[430px] min-h-[214px] sm:min-h-[268px]'
         }`}
         style={{
           background: cardFrontBg,
@@ -1128,25 +1136,25 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
 
         <div
           className={`relative z-10 flex items-center justify-between gap-2 border-b ${
-            forPrint ? 'px-[3.5mm] pt-[2.8mm] pb-[1.2mm]' : 'px-4 pt-3 pb-1.5'
+            forPrint ? 'px-[3.5mm] pt-[2.8mm] pb-[1.2mm]' : 'px-3 sm:px-4 pt-2.5 sm:pt-3 pb-1 sm:pb-1.5'
           }`}
           style={{ borderColor: isKs ? 'rgba(212,175,55,0.35)' : 'rgba(148,163,184,0.28)' }}
         >
           <span
             className={`font-extrabold uppercase tracking-wider truncate ${accentText} ${
-              forPrint ? 'text-[5.4pt]' : 'text-[9.5px]'
+              forPrint ? 'text-[5.4pt]' : 'text-[8.5px] sm:text-[9.5px]'
             }`}
           >
             {isKs ? 'Executive QRIS & Pengesahan' : 'Kartu Absen & Penyandingan QRIS'}
           </span>
-          <span className={`font-mono font-bold ${accentText} ${forPrint ? 'text-[4.6pt]' : 'text-[8.5px]'}`}>
+          <span className={`font-mono font-bold shrink-0 ${accentText} ${forPrint ? 'text-[4.6pt]' : 'text-[7.5px] sm:text-[8.5px]'}`}>
             {qrisInfo.pairingCode}
           </span>
         </div>
 
         <div
-          className={`relative z-10 flex flex-1 items-center gap-3 ${
-            forPrint ? 'px-[3.5mm] py-[1.6mm]' : 'px-4 py-2.5'
+          className={`relative z-10 flex flex-1 items-center gap-2.5 sm:gap-3 ${
+            forPrint ? 'px-[3.5mm] py-[1.6mm]' : 'px-3 sm:px-4 py-1.5 sm:py-2.5'
           }`}
         >
           <div className="flex-1 min-w-0 space-y-1.5">
@@ -1179,33 +1187,43 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
 
           <div
             className={`bg-white rounded-lg shrink-0 flex flex-col items-center shadow-sm ${
-              forPrint ? 'p-[1.2mm] w-[24mm]' : 'p-2 w-[108px]'
+              forPrint ? 'p-[1.2mm] w-[24mm]' : 'p-1.5 sm:p-2 w-[88px] sm:w-[108px]'
             }`}
             style={{ border: `1.5px solid ${accentBorder}` }}
           >
             <div className="w-full flex items-center justify-between mb-0.5">
-              <span className={`font-black text-slate-950 ${forPrint ? 'text-[5pt]' : 'text-[9.5px]'}`}>
+              <span className={`font-black text-slate-950 ${forPrint ? 'text-[5pt]' : 'text-[8.5px] sm:text-[9.5px]'}`}>
                 QRIS
               </span>
-              <span className={`font-bold text-slate-500 ${forPrint ? 'text-[3.4pt]' : 'text-[6.5px]'}`}>
+              <span className={`font-bold text-slate-500 ${forPrint ? 'text-[3.4pt]' : 'text-[6px] sm:text-[6.5px]'}`}>
                 GPN
               </span>
             </div>
-            {integrationSettings.qrisMode === 'uploaded_image' &&
-            integrationSettings.qrisUploadedImageUrl ? (
-              <img
-                src={integrationSettings.qrisUploadedImageUrl}
-                alt="QRIS"
-                className={forPrint ? 'w-[18mm] h-[18mm] object-contain' : 'w-[76px] h-[76px] object-contain'}
-              />
-            ) : (
-              <ExamCardBarcode
-                value={qrisInfo.payload}
-                mode="qr_link"
-                size={forPrint ? 48 : 76}
-              />
-            )}
-            <span className={`font-mono font-bold text-slate-700 mt-0.5 truncate max-w-full ${forPrint ? 'text-[3.3pt]' : 'text-[6.5px]'}`}>
+            <div
+              className={
+                forPrint
+                  ? 'w-[18mm] h-[18mm] flex items-center justify-center'
+                  : 'w-[68px] h-[68px] sm:w-[80px] sm:h-[80px] flex items-center justify-center'
+              }
+            >
+              {integrationSettings.qrisMode === 'uploaded_image' &&
+              integrationSettings.qrisUploadedImageUrl ? (
+                <img
+                  src={integrationSettings.qrisUploadedImageUrl}
+                  alt="QRIS"
+                  className="w-full h-full object-contain"
+                />
+              ) : (
+                <ExamCardBarcode
+                  value={qrisInfo.payload}
+                  mode="qr_link"
+                  size={forPrint ? 48 : 76}
+                  bare
+                  fluid
+                />
+              )}
+            </div>
+            <span className={`font-mono font-bold text-slate-700 mt-0.5 truncate max-w-full ${forPrint ? 'text-[3.3pt]' : 'text-[6px] sm:text-[6.5px]'}`}>
               {qrisInfo.isOfficialEmvco ? 'CRC16 VALID' : qrisInfo.pairingCode}
             </span>
           </div>
@@ -1213,17 +1231,17 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
 
         <div
           className={`relative z-10 flex items-end justify-between gap-2 ${
-            forPrint ? 'px-[3.5mm] pb-[2.2mm]' : 'px-4 pb-2.5'
+            forPrint ? 'px-[3.5mm] pb-[2.2mm]' : 'px-3 sm:px-4 pb-2.5 sm:pb-3 pt-1'
           }`}
         >
-          <div className={`min-w-0 text-slate-300/80 ${forPrint ? 'text-[4pt]' : 'text-[7.5px]'}`}>
+          <div className={`min-w-0 leading-tight text-slate-300/80 ${forPrint ? 'text-[4pt]' : 'text-[6.8px] sm:text-[7.5px]'}`}>
             <div className="font-semibold text-white truncate">{profile.namaSekolah}</div>
             <div className="truncate">{profile.alamat || '-'}</div>
           </div>
           {showSignatureStamp && (
-            <div className={`text-right shrink-0 leading-tight ${forPrint ? 'text-[4pt]' : 'text-[7.5px]'}`}>
-              <div className="text-slate-400">Ditetapkan di {profile.kota || 'Surabaya'}</div>
-              <div className={`font-bold underline mt-0.5 ${accentText}`}>
+            <div className={`text-right shrink-0 leading-tight max-w-[46%] ${forPrint ? 'text-[4pt]' : 'text-[6.8px] sm:text-[7.5px]'}`}>
+              <div className="text-slate-400 truncate">Ditetapkan di {profile.kota || 'Surabaya'}</div>
+              <div className={`font-bold underline mt-0.5 truncate ${accentText}`}>
                 {profile.kepalaSekolah || 'Kepala Sekolah'}
               </div>
             </div>

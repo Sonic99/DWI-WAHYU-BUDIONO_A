@@ -858,11 +858,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <Mail className="w-3.5 h-3.5" />
                   </a>
                   <a
-                    href="https://sman9surabaya.sch.id"
+                    href="https://sman9sby.sch.id/"
                     target="_blank"
                     rel="noreferrer"
                     className="p-1 rounded hover:bg-slate-800 text-amber-400 hover:text-amber-300"
-                    title="sman9surabaya.sch.id"
+                    title="https://sman9sby.sch.id/"
                   >
                     <Globe className="w-3.5 h-3.5" />
                   </a>

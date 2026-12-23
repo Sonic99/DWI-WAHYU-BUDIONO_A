@@ -33,7 +33,15 @@ export const WebAddressModal: React.FC<WebAddressModalProps> = ({
   const serverHostingUrl = 'https://ais-pre-2waqh2e3rspoyfl7sl2xcz-924155175107.asia-east1.run.app';
   const currentOrigin = typeof window !== 'undefined' ? window.location.origin : sharedAppUrl;
   const devAppUrl = 'https://ais-dev-2waqh2e3rspoyfl7sl2xcz-924155175107.asia-east1.run.app';
-  const officialSchoolWeb = profile.website || 'https://sman9surabaya.sch.id';
+  const rawSchoolWeb = (profile.website || '').trim();
+  const normalizedSchoolWeb = rawSchoolWeb
+    .replace(/sman9surabaya\.sch\.id/gi, 'sman9sby.sch.id')
+    .replace(/\/+$/, '');
+  const officialSchoolWeb = normalizedSchoolWeb
+    ? /^https?:\/\//i.test(normalizedSchoolWeb)
+      ? `${normalizedSchoolWeb}/`
+      : `https://${normalizedSchoolWeb}/`
+    : 'https://sman9sby.sch.id/';
 
   const copyToClipboard = (text: string, key: string) => {
     navigator.clipboard.writeText(text);

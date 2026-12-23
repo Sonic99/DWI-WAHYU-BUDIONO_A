@@ -107,7 +107,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
             </span>
           </div>
           <p className="text-[11px] text-slate-400 pt-0.5">
-            Portal Sekolah: <a href="https://sman9surabaya.sch.id" target="_blank" rel="noreferrer" className="text-blue-300 hover:underline">https://sman9surabaya.sch.id</a> · Surel: <span className="text-slate-300 font-mono">{schoolProfile.email}</span>
+            Portal Sekolah: <a href="https://sman9sby.sch.id/" target="_blank" rel="noreferrer" className="text-blue-300 hover:underline">https://sman9sby.sch.id/</a> · Surel: <span className="text-slate-300 font-mono">{schoolProfile.email}</span>
           </p>
         </div>
 
@@ -354,8 +354,8 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
             </div>
             <div className="text-[11px] text-blue-300 flex items-center gap-2 mt-0.5">
               <span>Laman Web:</span>
-              <a href="https://sman9surabaya.sch.id" target="_blank" rel="noreferrer" className="underline hover:text-white">
-                https://sman9surabaya.sch.id
+              <a href="https://sman9sby.sch.id/" target="_blank" rel="noreferrer" className="underline hover:text-white">
+                https://sman9sby.sch.id/
               </a>
               <span>·</span>
               <span>Web App:</span>

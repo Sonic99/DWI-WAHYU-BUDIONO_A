@@ -101,13 +101,17 @@ interface ExamCardBarcodeProps {
   mode: 'qr_link' | 'barcode_1d' | 'gambar_url';
   size?: number;
   className?: string;
+  bare?: boolean;
+  fluid?: boolean;
 }
 
 export const ExamCardBarcode: React.FC<ExamCardBarcodeProps> = ({
   value,
   mode,
   size = 44,
-  className = ''
+  className = '',
+  bare = false,
+  fluid = false
 }) => {
   const safeValue = (value || '').trim() || 'SMAN9SBY';
 
@@ -208,8 +212,10 @@ export const ExamCardBarcode: React.FC<ExamCardBarcodeProps> = ({
 
   return (
     <div
-      style={{ width: size, height: size }}
-      className={`bg-white p-0.5 border border-slate-300 shrink-0 ${className}`}
+      style={fluid ? undefined : { width: size, height: size }}
+      className={`bg-white shrink-0 ${
+        bare ? '' : 'p-0.5 border border-slate-300'
+      } ${fluid ? 'w-full h-full' : ''} ${className}`}
       title={safeValue}
     >
       <svg

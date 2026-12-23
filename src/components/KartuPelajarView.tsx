@@ -351,7 +351,9 @@ export const KartuPelajarView: React.FC<KartuPelajarViewProps> = ({
     return (
       <div
         className={`relative overflow-hidden rounded-[10px] select-none flex flex-col justify-between ${
-          forPrint ? 'w-[85.6mm] h-[54mm]' : 'w-full max-w-[430px] aspect-[85.6/54]'
+          forPrint
+            ? 'w-[85.6mm] h-[54mm]'
+            : 'w-full max-w-[430px] min-h-[214px] sm:min-h-[268px]'
         }`}
         style={{
           background: theme.bgGradient,
@@ -554,16 +556,22 @@ export const KartuPelajarView: React.FC<KartuPelajarViewProps> = ({
 
           {showPresensiOnFront && integration.presensiBarcodeMode === 'qr_link' && (
             <div className="flex flex-col items-center shrink-0">
-              <div className="bg-white/95 rounded p-[1.5px] border border-white/80 shadow-2xs">
+              <div
+                className={`bg-white/95 rounded p-[2px] border border-white/80 shadow-2xs flex items-center justify-center ${
+                  forPrint ? 'w-[8.5mm] h-[8.5mm]' : 'w-10 h-10 sm:w-12 sm:h-12'
+                }`}
+              >
                 <ExamCardBarcode
                   value={presensiVal}
                   mode="qr_link"
-                  size={forPrint ? 28 : 40}
+                  size={forPrint ? 28 : 42}
+                  bare
+                  fluid
                 />
               </div>
               <span
-                className={`font-extrabold uppercase tracking-wider mt-[1px] ${
-                  forPrint ? 'text-[3.8pt]' : 'text-[7px]'
+                className={`font-extrabold uppercase tracking-wider mt-[2px] leading-none ${
+                  forPrint ? 'text-[3.8pt]' : 'text-[6px] sm:text-[7px]'
                 }`}
                 style={{ color: theme.headerTextColor }}
               >
@@ -574,24 +582,30 @@ export const KartuPelajarView: React.FC<KartuPelajarViewProps> = ({
 
           {showQrisOnFrontOnly && (
             <div className="flex flex-col items-center shrink-0">
-              <div className="bg-white/95 rounded p-[1.5px] border border-white/80 shadow-2xs">
+              <div
+                className={`bg-white/95 rounded p-[2px] border border-white/80 shadow-2xs flex items-center justify-center ${
+                  forPrint ? 'w-[8.5mm] h-[8.5mm]' : 'w-10 h-10 sm:w-12 sm:h-12'
+                }`}
+              >
                 {integration.qrisMode === 'uploaded_image' && integration.qrisUploadedImageUrl ? (
                   <img
                     src={integration.qrisUploadedImageUrl}
                     alt="QRIS"
-                    className={forPrint ? 'w-[10mm] h-[10mm] object-contain' : 'w-10 h-10 object-contain'}
+                    className="w-full h-full object-contain"
                   />
                 ) : (
                   <ExamCardBarcode
                     value={qrisInfo.payload}
                     mode="qr_link"
-                    size={forPrint ? 28 : 40}
+                    size={forPrint ? 28 : 42}
+                    bare
+                    fluid
                   />
                 )}
               </div>
               <span
-                className={`font-black uppercase tracking-wider mt-[1px] ${
-                  forPrint ? 'text-[3.8pt]' : 'text-[7px]'
+                className={`font-black uppercase tracking-wider mt-[2px] leading-none ${
+                  forPrint ? 'text-[3.8pt]' : 'text-[6px] sm:text-[7px]'
                 }`}
                 style={{ color: theme.headerTextColor }}
               >
@@ -618,7 +632,9 @@ export const KartuPelajarView: React.FC<KartuPelajarViewProps> = ({
     return (
       <div
         className={`relative overflow-hidden rounded-[10px] select-none flex flex-col justify-between ${
-          forPrint ? 'w-[85.6mm] h-[54mm]' : 'w-full max-w-[430px] aspect-[85.6/54]'
+          forPrint
+            ? 'w-[85.6mm] h-[54mm]'
+            : 'w-full max-w-[430px] min-h-[214px] sm:min-h-[268px]'
         }`}
         style={{
           background: theme.backBgGradient,
@@ -709,14 +725,14 @@ export const KartuPelajarView: React.FC<KartuPelajarViewProps> = ({
           {showQrisPanel && (
             <div
               className={`bg-white/95 rounded-lg border shrink-0 flex flex-col items-center shadow-2xs ${
-                forPrint ? 'p-[1.2mm] w-[24mm]' : 'p-2 w-[108px]'
+                forPrint ? 'p-[1.2mm] w-[24mm]' : 'p-1.5 sm:p-2 w-[88px] sm:w-[108px]'
               }`}
               style={{ borderColor: theme.borderColor }}
             >
               <div className="w-full flex items-center justify-between mb-0.5">
                 <span
                   className={`font-black tracking-tight ${
-                    forPrint ? 'text-[5.2pt]' : 'text-[9.5px]'
+                    forPrint ? 'text-[5.2pt]' : 'text-[8.5px] sm:text-[9.5px]'
                   }`}
                   style={{ color: '#0f172a' }}
                 >
@@ -724,29 +740,39 @@ export const KartuPelajarView: React.FC<KartuPelajarViewProps> = ({
                 </span>
                 <span
                   className={`font-bold uppercase ${
-                    forPrint ? 'text-[3.4pt]' : 'text-[6.5px]'
+                    forPrint ? 'text-[3.4pt]' : 'text-[6px] sm:text-[6.5px]'
                   }`}
                   style={{ color: theme.accentDarkHex }}
                 >
                   GPN
                 </span>
               </div>
-              {integration.qrisMode === 'uploaded_image' && integration.qrisUploadedImageUrl ? (
-                <img
-                  src={integration.qrisUploadedImageUrl}
-                  alt="QRIS Pembayaran"
-                  className={forPrint ? 'w-[18mm] h-[18mm] object-contain' : 'w-[76px] h-[76px] object-contain'}
-                />
-              ) : (
-                <ExamCardBarcode
-                  value={qrisInfo.payload}
-                  mode="qr_link"
-                  size={forPrint ? 50 : 76}
-                />
-              )}
+              <div
+                className={
+                  forPrint
+                    ? 'w-[18mm] h-[18mm] flex items-center justify-center'
+                    : 'w-[68px] h-[68px] sm:w-[80px] sm:h-[80px] flex items-center justify-center'
+                }
+              >
+                {integration.qrisMode === 'uploaded_image' && integration.qrisUploadedImageUrl ? (
+                  <img
+                    src={integration.qrisUploadedImageUrl}
+                    alt="QRIS Pembayaran"
+                    className="w-full h-full object-contain"
+                  />
+                ) : (
+                  <ExamCardBarcode
+                    value={qrisInfo.payload}
+                    mode="qr_link"
+                    size={forPrint ? 50 : 76}
+                    bare
+                    fluid
+                  />
+                )}
+              </div>
               <div
                 className={`font-mono font-bold text-slate-700 truncate max-w-full mt-0.5 ${
-                  forPrint ? 'text-[3.4pt]' : 'text-[6.5px]'
+                  forPrint ? 'text-[3.4pt]' : 'text-[6px] sm:text-[6.5px]'
                 }`}
               >
                 {qrisInfo.isOfficialEmvco ? 'CRC16 VALID' : qrisInfo.pairingCode}
