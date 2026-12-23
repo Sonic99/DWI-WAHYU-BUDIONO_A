@@ -1998,7 +1998,7 @@ export const StrukturOrganisasiView: React.FC<StrukturOrganisasiViewProps> = ({
   const standaloneUrl =
     typeof window !== 'undefined'
       ? `${window.location.origin}/?view=struktur-organisasi`
-      : 'https://sman9sby.sch.id/?view=struktur-organisasi';
+      : 'https://s.id/sipsman9/?view=struktur-organisasi';
 
   const handleCopyLink = () => {
     navigator.clipboard.writeText(standaloneUrl);

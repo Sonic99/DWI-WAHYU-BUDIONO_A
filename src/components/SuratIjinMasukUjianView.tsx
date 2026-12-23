@@ -345,7 +345,7 @@ export const SuratIjinMasukUjianView: React.FC<SuratIjinMasukUjianViewProps> = (
     const origin =
       typeof window !== 'undefined' && window.location?.origin
         ? window.location.origin
-        : 'https://sman9sby.sch.id';
+        : 'https://s.id/sipsman9';
     return `${origin}/?view=izin-ujian`;
   }, []);
 

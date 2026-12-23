@@ -56,13 +56,16 @@ export interface QrisParsedMeta {
 const STORAGE_SETTINGS_KEY = 'sip_tu_kartu_pelajar_bridge_v1';
 const STORAGE_LOGS_KEY = 'sip_tu_presensi_siswa_qr_logs_v1';
 
+const LEGACY_PRESENSI_TEMPLATE =
+  '{origin}?portal=presensi-siswa&nisn={nisn}&id={id}&kelas={kelas}&kode={kode}';
+export const SHORT_PRESENSI_TEMPLATE = '{origin}/?ps={kode}';
+
 export const DEFAULT_KARTU_PELAJAR_SETTINGS: KartuPelajarIntegrationSettings = {
   cardBarcodePurpose: 'dual',
   presensiBarcodeMode: 'qr_link',
   presensiBaseUrl: '',
   presensiJamMasukBatas: '07:00',
-  presensiLinkTemplate:
-    '{origin}?portal=presensi-siswa&nisn={nisn}&id={id}&kelas={kelas}&kode={kode}',
+  presensiLinkTemplate: SHORT_PRESENSI_TEMPLATE,
   qrisEnabled: true,
   qrisMode: 'emvco_payload',
   qrisMerchantName: '',
@@ -77,15 +80,32 @@ export const DEFAULT_KARTU_PELAJAR_SETTINGS: KartuPelajarIntegrationSettings = {
   updatedAt: ''
 };
 
+export const getShortOrigin = (settings: KartuPelajarIntegrationSettings): string => {
+  const raw =
+    settings.presensiBaseUrl.trim() ||
+    (typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname}`
+      : 'https://s.id/sipsman9');
+  return raw
+    .split('?')[0]
+    .split('#')[0]
+    .replace(/\/index\.html$/i, '')
+    .replace(/\/+$/, '');
+};
+
 export const getStoredKartuPelajarSettings = (): KartuPelajarIntegrationSettings => {
   try {
     const raw = localStorage.getItem(STORAGE_SETTINGS_KEY);
     if (!raw) return DEFAULT_KARTU_PELAJAR_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<KartuPelajarIntegrationSettings>;
-    return {
+    const merged: KartuPelajarIntegrationSettings = {
       ...DEFAULT_KARTU_PELAJAR_SETTINGS,
       ...parsed
     };
+    if (merged.presensiLinkTemplate.trim() === LEGACY_PRESENSI_TEMPLATE) {
+      merged.presensiLinkTemplate = SHORT_PRESENSI_TEMPLATE;
+    }
+    return merged;
   } catch {
     return DEFAULT_KARTU_PELAJAR_SETTINGS;
   }
@@ -187,15 +207,13 @@ export const buildStudentPresensiValue = (
     return cleanCode || kode;
   }
 
-  const origin =
-    settings.presensiBaseUrl.trim() ||
-    (typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '');
+  const origin = getShortOrigin(settings);
   const template =
     settings.presensiLinkTemplate.trim() ||
     DEFAULT_KARTU_PELAJAR_SETTINGS.presensiLinkTemplate;
 
   return template
-    .replace(/\{origin\}/gi, origin.replace(/\/$/, ''))
+    .replace(/\{origin\}/gi, origin)
     .replace(/\{nisn\}/gi, encodeURIComponent(siswa.nisn || ''))
     .replace(/\{nis\}/gi, encodeURIComponent(nis))
     .replace(/\{nipd\}/gi, encodeURIComponent(nipd))
@@ -521,11 +539,8 @@ export const buildGtkPresensiValue = (
   }
 ): string => {
   const kode = getGtkPairingCode(gtk.id, gtk.nip, gtk.roleLabel);
-  const origin =
-    settings.presensiBaseUrl.trim() ||
-    (typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '');
-  const cleanOrigin = origin.replace(/\/$/, '');
-  return `${cleanOrigin}?portal=presensi-gtk&id=${encodeURIComponent(gtk.id)}&nip=${encodeURIComponent(gtk.nip || '')}&role=${encodeURIComponent(gtk.roleLabel)}&kode=${encodeURIComponent(kode)}`;
+  const cleanOrigin = getShortOrigin(settings);
+  return `${cleanOrigin}/?pg=${encodeURIComponent(kode)}`;
 };
 
 export const buildGtkQrisPayload = (

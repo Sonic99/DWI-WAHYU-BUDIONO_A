@@ -1455,23 +1455,36 @@ export const KartuPelajarView: React.FC<KartuPelajarViewProps> = ({
                 type="url"
                 value={integration.presensiBaseUrl}
                 onChange={e => updateIntegration({ presensiBaseUrl: e.target.value })}
-                placeholder="Kosongkan untuk otomatis memakai alamat aplikasi sekolah ini"
+                placeholder="Kosongkan untuk otomatis memakai alamat aplikasi ini (mis. https://s.id/sipsman9)"
                 className="w-full px-2.5 py-2 border border-slate-300 rounded-md font-mono"
               />
+              <p className="text-[10.5px] text-slate-500 mt-1">
+                Isi dengan domain singkat sekolah Anda agar alamat di QR kartu semakin pendek dan cepat dipindai.
+              </p>
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">
-                Template Tautan Presensi Siswa
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="block font-semibold text-slate-700">
+                  Template Tautan Presensi Siswa
+                </label>
+                <button
+                  type="button"
+                  onClick={() => updateIntegration({ presensiLinkTemplate: '{origin}/?ps={kode}' })}
+                  className="text-[10.5px] font-semibold text-emerald-700 hover:underline cursor-pointer"
+                >
+                  Pakai Link Singkat
+                </button>
+              </div>
               <input
                 type="text"
                 value={integration.presensiLinkTemplate}
                 onChange={e => updateIntegration({ presensiLinkTemplate: e.target.value })}
+                placeholder="{origin}/?ps={kode}"
                 className="w-full px-2.5 py-2 border border-slate-300 rounded-md font-mono text-[11px]"
               />
               <p className="text-[10.5px] text-slate-500 mt-1">
-                Variabel didukung: <code>{'{origin}'}</code>, <code>{'{nisn}'}</code>, <code>{'{nis}'}</code>, <code>{'{nipd}'}</code>, <code>{'{id}'}</code>, <code>{'{kelas}'}</code>, <code>{'{kode}'}</code>, <code>{'{nama}'}</code>.
+                Format singkat bawaan: <code>{'{origin}/?ps={kode}'}</code>. Variabel lain: <code>{'{nisn}'}</code>, <code>{'{nis}'}</code>, <code>{'{nipd}'}</code>, <code>{'{id}'}</code>, <code>{'{kelas}'}</code>, <code>{'{nama}'}</code>.
               </p>
             </div>
 
@@ -1662,7 +1675,7 @@ export const KartuPelajarView: React.FC<KartuPelajarViewProps> = ({
                   type="text"
                   value={integration.qrisPaymentLinkTemplate}
                   onChange={e => updateIntegration({ qrisPaymentLinkTemplate: e.target.value })}
-                  placeholder="https://pay.sekolah.sch.id/qris?nmid={nmid}&nisn={nisn}&kode={kode}"
+                  placeholder="https://pay.sekolah.sch.id/?k={kode}"
                   className="w-full px-2.5 py-2 border border-slate-300 rounded-md font-mono text-[11px]"
                 />
               </div>

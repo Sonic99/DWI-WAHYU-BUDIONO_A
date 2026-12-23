@@ -28,6 +28,8 @@ interface DashboardOverviewProps {
   onOpenPrintDisposisi: (surat: SuratMasuk) => void;
 }
 
+const APP_WEB_URL = 'https://s.id/sipsman9';
+
 export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
   suratMasuk,
   suratKeluar,
@@ -39,6 +41,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
   onTriggerEmailBackup,
   onOpenPrintDisposisi
 }) => {
+  const [copiedWebUrl, setCopiedWebUrl] = React.useState(false);
   const butuhDisposisi = suratMasuk.filter(s => s.status === 'Baru' || s.status === 'Menunggu Disposisi');
   const prosesDisposisi = suratMasuk.filter(s => s.status === 'Didisposisikan' || s.status === 'Dalam Proses');
   const suratKeluarDraf = suratKeluar.filter(s => s.status === 'Draf' || s.status === 'Review KTU');
@@ -100,7 +103,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
           <div className="flex flex-wrap items-center gap-2 pt-1 font-mono text-xs md:text-sm text-blue-200 select-all">
             <span className="text-white font-bold">URL Aplikasi:</span>
             <span className="bg-slate-950/70 px-2.5 py-1 rounded border border-blue-800/60 text-amber-300 break-all">
-              https://ais-pre-2waqh2e3rspoyfl7sl2xcz-924155175107.asia-east1.run.app
+              {APP_WEB_URL}
             </span>
           </div>
           <p className="text-[11px] text-slate-400 pt-0.5">
@@ -111,15 +114,16 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
         <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={() => {
-              navigator.clipboard.writeText('https://ais-pre-2waqh2e3rspoyfl7sl2xcz-924155175107.asia-east1.run.app');
-              alert('Alamat web aplikasi berhasil disalin ke clipboard:\nhttps://ais-pre-2waqh2e3rspoyfl7sl2xcz-924155175107.asia-east1.run.app');
+              navigator.clipboard.writeText(APP_WEB_URL).catch(() => {});
+              setCopiedWebUrl(true);
+              window.setTimeout(() => setCopiedWebUrl(false), 2500);
             }}
-            className="px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs rounded transition-colors flex items-center gap-1.5 shadow-xs whitespace-nowrap"
+            className="px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs rounded transition-colors flex items-center gap-1.5 shadow-xs whitespace-nowrap cursor-pointer"
           >
-            <span>Salin Alamat Web</span>
+            <span>{copiedWebUrl ? 'Alamat Tersalin!' : 'Salin Alamat Web'}</span>
           </button>
           <a
-            href="https://ais-pre-2waqh2e3rspoyfl7sl2xcz-924155175107.asia-east1.run.app"
+            href={APP_WEB_URL}
             target="_blank"
             rel="noreferrer"
             className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white font-medium text-xs rounded border border-slate-700 transition-colors flex items-center gap-1.5 whitespace-nowrap"
@@ -355,8 +359,8 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               </a>
               <span>·</span>
               <span>Web App:</span>
-              <a href="https://ais-pre-2waqh2e3rspoyfl7sl2xcz-924155175107.asia-east1.run.app" target="_blank" rel="noreferrer" className="text-amber-300 underline hover:text-white truncate max-w-xs">
-                https://ais-pre-2waqh2e3rspoyfl7sl2xcz-924155175107.asia-east1.run.app
+              <a href={APP_WEB_URL} target="_blank" rel="noreferrer" className="text-amber-300 underline hover:text-white truncate max-w-xs">
+                {APP_WEB_URL}
               </a>
             </div>
           </div>

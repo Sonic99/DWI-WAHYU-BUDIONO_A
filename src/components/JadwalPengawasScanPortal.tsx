@@ -62,7 +62,7 @@ export const buildProctorScheduleScanUrl = (
   const origin =
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
-      : 'https://sman9sby.sch.id';
+      : 'https://s.id/sipsman9';
   const effectiveSlots = slots.length > 0 ? slots : DEFAULT_JADWAL_PENGAWAS_SLOTS;
   const serializedAssignments = effectiveSlots
     .map(s => (item.jadwalMengawas?.[s.id] || '').trim())

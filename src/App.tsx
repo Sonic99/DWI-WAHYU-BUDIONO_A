@@ -802,6 +802,24 @@ export default function App() {
     typeof window !== 'undefined'
       ? (() => {
           const p = new URLSearchParams(window.location.search);
+          const ps = p.get('ps');
+          if (ps) {
+            return {
+              type: 'presensi-siswa' as const,
+              id: p.get('id') || '',
+              nisn: p.get('nisn') || '',
+              kode: ps
+            };
+          }
+          const pg = p.get('pg');
+          if (pg) {
+            return {
+              type: 'presensi-gtk' as const,
+              id: p.get('id') || '',
+              nip: p.get('nip') || '',
+              kode: pg
+            };
+          }
           const portal = (p.get('portal') || '').toLowerCase();
           if (portal === 'presensi-siswa') {
             return {

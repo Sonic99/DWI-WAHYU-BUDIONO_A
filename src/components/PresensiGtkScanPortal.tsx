@@ -231,12 +231,14 @@ export const PresensiGtkScanPortal: React.FC<PresensiGtkScanPortalProps> = ({
     let searchId = '';
     let searchNip = '';
     let searchKode = '';
-    if (raw.includes('portal=presensi-gtk') || raw.startsWith('http')) {
+    const isQrUrl =
+      raw.includes('pg=') || raw.includes('portal=presensi-gtk') || raw.startsWith('http');
+    if (isQrUrl) {
       try {
         const u = new URL(raw);
         searchId = u.searchParams.get('id') || '';
         searchNip = u.searchParams.get('nip') || '';
-        searchKode = u.searchParams.get('kode') || '';
+        searchKode = u.searchParams.get('pg') || u.searchParams.get('kode') || '';
       } catch {
         // ignore
       }
@@ -266,7 +268,8 @@ export const PresensiGtkScanPortal: React.FC<PresensiGtkScanPortalProps> = ({
       return;
     }
 
-    recordAttendance(found, actionMode, raw.includes('portal=presensi-gtk') ? 'Scan QR Kartu' : 'Input Kode');
+    const fromQr = raw.includes('pg=') || raw.includes('portal=presensi-gtk');
+    recordAttendance(found, actionMode, fromQr ? 'Scan QR Kartu' : 'Input Kode');
     setScanInput('');
   };
 

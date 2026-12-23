@@ -28,9 +28,10 @@ export const WebAddressModal: React.FC<WebAddressModalProps> = ({
 
   if (!isOpen) return null;
 
-  // Real App URLs from deployment environment
-  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://ais-pre-2waqh2e3rspoyfl7sl2xcz-924155175107.asia-east1.run.app';
-  const sharedAppUrl = 'https://ais-pre-2waqh2e3rspoyfl7sl2xcz-924155175107.asia-east1.run.app';
+  // Primary short web app URL + real deployment fallback
+  const sharedAppUrl = 'https://s.id/sipsman9';
+  const serverHostingUrl = 'https://ais-pre-2waqh2e3rspoyfl7sl2xcz-924155175107.asia-east1.run.app';
+  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : sharedAppUrl;
   const devAppUrl = 'https://ais-dev-2waqh2e3rspoyfl7sl2xcz-924155175107.asia-east1.run.app';
   const officialSchoolWeb = profile.website || 'https://sman9surabaya.sch.id';
 
@@ -115,7 +116,10 @@ export const WebAddressModal: React.FC<WebAddressModalProps> = ({
               </a>
             </div>
             <p className="text-[10px] text-slate-500">
-              * Tautan publik resmi untuk seluruh guru & staf mengakses agenda persuratan dan lembar disposisi.
+              * Tautan pendek resmi untuk seluruh guru &amp; staf mengakses agenda persuratan dan lembar disposisi.
+              <span className="block mt-0.5 text-[9.5px] text-slate-400 break-all">
+                Alamat server langsung: {serverHostingUrl}
+              </span>
             </p>
           </div>
 

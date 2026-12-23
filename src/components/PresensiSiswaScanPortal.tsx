@@ -126,12 +126,14 @@ export const PresensiSiswaScanPortal: React.FC<PresensiSiswaScanPortalProps> = (
     let searchNisn = '';
     let searchId = '';
     let searchKode = '';
-    if (raw.includes('portal=presensi-siswa') || raw.startsWith('http')) {
+    const isQrUrl =
+      raw.includes('ps=') || raw.includes('portal=presensi-siswa') || raw.startsWith('http');
+    if (isQrUrl) {
       try {
         const parsed = new URL(raw);
         searchNisn = parsed.searchParams.get('nisn') || '';
         searchId = parsed.searchParams.get('id') || '';
-        searchKode = parsed.searchParams.get('kode') || '';
+        searchKode = parsed.searchParams.get('ps') || parsed.searchParams.get('kode') || '';
       } catch {
         // fallback to plain match
       }
@@ -163,7 +165,8 @@ export const PresensiSiswaScanPortal: React.FC<PresensiSiswaScanPortalProps> = (
       return;
     }
 
-    recordCheckIn(found, raw.includes('portal=presensi-siswa') ? 'Scan QR Kartu' : 'Input Barcode');
+    const fromQr = raw.includes('ps=') || raw.includes('portal=presensi-siswa');
+    recordCheckIn(found, fromQr ? 'Scan QR Kartu' : 'Input Barcode');
     setScanInput('');
   };
 
