@@ -2139,6 +2139,25 @@ export type SiswaMutasiKategori =
 
 export type SiswaMutasiTingkat = 'X' | 'XI' | 'XII';
 
+export type MutasiInstansiPenerbit = 'Sekolah' | 'Cabdin' | 'Dinas Provinsi';
+
+export interface SiswaMutasiLampiran {
+  id: string; // Also used as key in berkasVaultStorage IndexedDB
+  jenisDokumen:
+    | 'surat_diterima_sekolah_lain'
+    | 'surat_keluar_sekolah_lain'
+    | 'surat_pendukung';
+  instansiPenerbit: MutasiInstansiPenerbit;
+  namaInstansi?: string;
+  nomorDokumen?: string;
+  tanggalDokumen?: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  hasBinaryBlob: boolean;
+  uploadedAt: string;
+}
+
 export interface SiswaMutasiRecord {
   id: string;
   siswaId?: string;
@@ -2163,6 +2182,7 @@ export interface SiswaMutasiRecord {
   statusSebelum?: string;
   syncedToMaster?: boolean;
   recordedToSuratKeluar?: boolean;
+  lampiranSurat?: SiswaMutasiLampiran;
   catatan?: string;
   createdAt: string;
   createdBy: string;

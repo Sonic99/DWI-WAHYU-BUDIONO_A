@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   UserX,
@@ -19,14 +19,22 @@ import {
   RefreshCw,
   ArrowDownLeft,
   ArrowUpRight,
-  Filter
+  Filter,
+  UploadCloud,
+  FileText,
+  Eye,
+  Paperclip,
+  Building2,
+  ShieldAlert
 } from 'lucide-react';
 import {
+  MutasiInstansiPenerbit,
   SchoolProfile,
   Siswa,
   SiswaKeluarMasukBundle,
   SiswaKohortBaseline,
   SiswaMutasiKategori,
+  SiswaMutasiLampiran,
   SiswaMutasiRecord,
   SiswaMutasiTingkat,
   SuratKeluar,
@@ -38,6 +46,12 @@ import {
   saveStoredSiswaKeluarMasuk
 } from '../services/storageService';
 import {
+  deleteBerkasVaultFile,
+  formatFileSizeBytes,
+  getBerkasVaultFile,
+  saveBerkasVaultFile
+} from '../services/berkasVaultStorage';
+import {
   computeKohortRows,
   countActiveSiswaByTingkat,
   countLiveSiswaByTingkat,
@@ -47,8 +61,12 @@ import {
   formatTanggalIndo,
   generateMutasiSuratHint,
   getCurrentAcademicYearStart,
+  getDefaultJenisDokumenForKategori,
+  getLampiranJenisLabel,
   inferTahunKohortMasuk,
-  MUTASI_CATEGORY_META
+  isLampiranRequiredForKategori,
+  MUTASI_CATEGORY_META,
+  MUTASI_INSTANSI_OPTIONS
 } from '../utils/siswaKohortHelpers';
 import { SiswaKohortChart } from './SiswaKohortChart';
 import { OfficialKopSurat } from './OfficialKopSurat';
@@ -87,8 +105,25 @@ interface MutasiFormState {
   catatan: string;
   syncToMaster: boolean;
   recordToSuratKeluar: boolean;
+  lampiranInstansiPenerbit: MutasiInstansiPenerbit;
+  lampiranNamaInstansi: string;
+  lampiranNomorDokumen: string;
+  lampiranTanggalDokumen: string;
+  existingLampiran?: SiswaMutasiLampiran;
+  pendingFile: File | null;
+  isSaving: boolean;
   error: string;
 }
+
+interface PreviewDocState {
+  record: SiswaMutasiRecord;
+  lampiran: SiswaMutasiLampiran;
+  objectUrl: string | null;
+  missingBlob: boolean;
+}
+
+const MAX_LAMPIRAN_BYTES = 10 * 1024 * 1024; // 10 MB
+const ALLOWED_EXT_REGEX = /\.(pdf|jpe?g|png|webp|doc|docx)$/i;
 
 const getCategoryIcon = (kategori: SiswaMutasiKategori) => {
   switch (kategori) {
@@ -122,6 +157,86 @@ export const SiswaKeluarMasukView: React.FC<SiswaKeluarMasukViewProps> = ({
   const [deleteTarget, setDeleteTarget] = useState<SiswaMutasiRecord | null>(null);
   const [banner, setBanner] = useState<{ text: string; isError?: boolean } | null>(null);
   const [showPrintMode, setShowPrintMode] = useState(false);
+  const [previewDoc, setPreviewDoc] = useState<PreviewDocState | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (previewDoc?.objectUrl) {
+        URL.revokeObjectURL(previewDoc.objectUrl);
+      }
+    };
+  }, [previewDoc]);
+
+  const closePreviewModal = () => {
+    if (previewDoc?.objectUrl) {
+      URL.revokeObjectURL(previewDoc.objectUrl);
+    }
+    setPreviewDoc(null);
+  };
+
+  const handleOpenLampiranPreview = async (record: SiswaMutasiRecord) => {
+    const lampiran = record.lampiranSurat;
+    if (!lampiran) return;
+    if (previewDoc?.objectUrl) {
+      URL.revokeObjectURL(previewDoc.objectUrl);
+    }
+    const stored = await getBerkasVaultFile(lampiran.id);
+    if (!stored) {
+      setPreviewDoc({ record, lampiran, objectUrl: null, missingBlob: true });
+      return;
+    }
+    const blob = new Blob([stored.buffer], { type: stored.mimeType || lampiran.mimeType });
+    const url = URL.createObjectURL(blob);
+    setPreviewDoc({ record, lampiran, objectUrl: url, missingBlob: false });
+  };
+
+  const handleDownloadLampiran = async (lampiran: SiswaMutasiLampiran) => {
+    const stored = await getBerkasVaultFile(lampiran.id);
+    if (!stored) {
+      setBanner({
+        text: `File "${lampiran.fileName}" tidak ditemukan di penyimpanan perangkat ini. Silakan unggah ulang pada tombol Edit.`,
+        isError: true
+      });
+      return;
+    }
+    const blob = new Blob([stored.buffer], { type: stored.mimeType || lampiran.mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = lampiran.fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handlePickLampiranFile = (file: File | null | undefined) => {
+    if (!file) return;
+    if (!ALLOWED_EXT_REGEX.test(file.name)) {
+      setFormState(prev =>
+        prev
+          ? {
+              ...prev,
+              error: 'Format file tidak didukung. Unggah file PDF, JPG, PNG, WebP, DOC, atau DOCX.'
+            }
+          : prev
+      );
+      return;
+    }
+    if (file.size > MAX_LAMPIRAN_BYTES) {
+      setFormState(prev =>
+        prev
+          ? {
+              ...prev,
+              error: `Ukuran file terlalu besar (${formatFileSizeBytes(file.size)}). Maksimal 10 MB.`
+            }
+          : prev
+      );
+      return;
+    }
+    setFormState(prev => (prev ? { ...prev, pendingFile: file, error: '' } : prev));
+  };
 
   const persistBundle = (next: SiswaKeluarMasukBundle) => {
     const stamped: SiswaKeluarMasukBundle = {
@@ -262,6 +377,14 @@ export const SiswaKeluarMasukView: React.FC<SiswaKeluarMasukViewProps> = ({
         catatan: editRecord.catatan || '',
         syncToMaster: Boolean(editRecord.syncedToMaster),
         recordToSuratKeluar: false,
+        lampiranInstansiPenerbit: editRecord.lampiranSurat?.instansiPenerbit || 'Sekolah',
+        lampiranNamaInstansi: editRecord.lampiranSurat?.namaInstansi || '',
+        lampiranNomorDokumen: editRecord.lampiranSurat?.nomorDokumen || '',
+        lampiranTanggalDokumen:
+          editRecord.lampiranSurat?.tanggalDokumen || editRecord.tanggalKejadian || todayIso,
+        existingLampiran: editRecord.lampiranSurat,
+        pendingFile: null,
+        isSaving: false,
         error: ''
       });
       return;
@@ -292,6 +415,13 @@ export const SiswaKeluarMasukView: React.FC<SiswaKeluarMasukViewProps> = ({
       catatan: '',
       syncToMaster: true,
       recordToSuratKeluar: false,
+      lampiranInstansiPenerbit: 'Sekolah',
+      lampiranNamaInstansi: '',
+      lampiranNomorDokumen: '',
+      lampiranTanggalDokumen: todayIso,
+      existingLampiran: undefined,
+      pendingFile: null,
+      isSaving: false,
       error: ''
     });
   };
@@ -320,9 +450,9 @@ export const SiswaKeluarMasukView: React.FC<SiswaKeluarMasukViewProps> = ({
     });
   };
 
-  const handleSubmitForm = (e: React.FormEvent) => {
+  const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formState) return;
+    if (!formState || formState.isSaving) return;
 
     const cleanNama = formState.nama.trim().toUpperCase();
     if (!cleanNama) {
@@ -349,6 +479,25 @@ export const SiswaKeluarMasukView: React.FC<SiswaKeluarMasukViewProps> = ({
       );
       return;
     }
+    if (
+      isLampiranRequiredForKategori(formState.kategori) &&
+      !formState.pendingFile &&
+      !formState.existingLampiran
+    ) {
+      const docName =
+        formState.kategori === 'mutasi_keluar'
+          ? 'Surat Diterima di Sekolah Lain'
+          : 'Surat Keluar dari Sekolah Lain';
+      setFormState(prev =>
+        prev
+          ? {
+              ...prev,
+              error: `Wajib melampirkan file ${docName} (diterbitkan oleh Sekolah, Cabdin, atau Dinas Provinsi).`
+            }
+          : prev
+      );
+      return;
+    }
     if (formState.kategori === 'kejar_paket_c' && !formState.lembagaPaketC.trim()) {
       setFormState(prev =>
         prev ? { ...prev, error: 'Nama PKBM / SKB penyelenggara Kejar Paket C wajib diisi.' } : prev
@@ -360,6 +509,62 @@ export const SiswaKeluarMasukView: React.FC<SiswaKeluarMasukViewProps> = ({
         prev ? { ...prev, error: 'Alasan putus sekolah wajib diisi.' } : prev
       );
       return;
+    }
+
+    setFormState(prev => (prev ? { ...prev, isSaving: true, error: '' } : prev));
+
+    // Persist attachment file binary to IndexedDB first
+    let nextLampiran: SiswaMutasiLampiran | undefined = formState.existingLampiran
+      ? {
+          ...formState.existingLampiran,
+          jenisDokumen: getDefaultJenisDokumenForKategori(formState.kategori),
+          instansiPenerbit: formState.lampiranInstansiPenerbit,
+          namaInstansi: formState.lampiranNamaInstansi.trim() || undefined,
+          nomorDokumen: formState.lampiranNomorDokumen.trim() || undefined,
+          tanggalDokumen: formState.lampiranTanggalDokumen || undefined
+        }
+      : undefined;
+
+    if (formState.pendingFile) {
+      const newLampiranId = `mutasi_doc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      try {
+        const saved = await saveBerkasVaultFile(newLampiranId, formState.pendingFile);
+        const oldId = formState.existingLampiran?.id;
+        nextLampiran = {
+          id: newLampiranId,
+          jenisDokumen: getDefaultJenisDokumenForKategori(formState.kategori),
+          instansiPenerbit: formState.lampiranInstansiPenerbit,
+          namaInstansi:
+            formState.lampiranNamaInstansi.trim() ||
+            (formState.lampiranInstansiPenerbit === 'Sekolah'
+              ? formState.kategori === 'mutasi_masuk'
+                ? formState.asalSekolah.trim()
+                : formState.tujuanSekolah.trim()
+              : undefined) ||
+            undefined,
+          nomorDokumen: formState.lampiranNomorDokumen.trim() || undefined,
+          tanggalDokumen: formState.lampiranTanggalDokumen || undefined,
+          fileName: saved.fileName,
+          mimeType: saved.mimeType,
+          sizeBytes: saved.sizeBytes,
+          hasBinaryBlob: saved.storedInIdb,
+          uploadedAt: new Date().toISOString()
+        };
+        if (oldId && oldId !== newLampiranId) {
+          void deleteBerkasVaultFile(oldId);
+        }
+      } catch {
+        setFormState(prev =>
+          prev
+            ? {
+                ...prev,
+                isSaving: false,
+                error: 'Gagal menyimpan file lampiran. Coba pilih file kembali.'
+              }
+            : prev
+        );
+        return;
+      }
     }
 
     const kohortYearNum =
@@ -459,6 +664,7 @@ export const SiswaKeluarMasukView: React.FC<SiswaKeluarMasukViewProps> = ({
       syncedToMaster: syncedToMaster || existingRecord?.syncedToMaster,
       recordedToSuratKeluar:
         formState.recordToSuratKeluar || existingRecord?.recordedToSuratKeluar,
+      lampiranSurat: nextLampiran,
       catatan: formState.catatan.trim() || undefined,
       createdAt: existingRecord?.createdAt || nowIso,
       createdBy: existingRecord?.createdBy || currentUser.name,
@@ -517,6 +723,9 @@ export const SiswaKeluarMasukView: React.FC<SiswaKeluarMasukViewProps> = ({
 
   const handleConfirmDelete = (restoreMasterToActive: boolean) => {
     if (!deleteTarget) return;
+    if (deleteTarget.lampiranSurat?.id) {
+      void deleteBerkasVaultFile(deleteTarget.lampiranSurat.id);
+    }
     const nextRecords = bundle.records.filter(r => r.id !== deleteTarget.id);
     persistBundle({ ...bundle, records: nextRecords });
 
@@ -979,6 +1188,7 @@ export const SiswaKeluarMasukView: React.FC<SiswaKeluarMasukViewProps> = ({
                     <th className="px-3 py-2.5 text-left">Siswa (NISN / NIS)</th>
                     <th className="px-3 py-2.5 text-left">Kelas / Kohort</th>
                     <th className="px-3 py-2.5 text-left">Asal / Tujuan / PKBM &amp; Alasan</th>
+                    <th className="px-3 py-2.5 text-left">Lampiran Surat</th>
                     <th className="px-3 py-2.5 text-left">No. Surat</th>
                     <th className="px-3 py-2.5 text-center">Aksi</th>
                   </tr>
@@ -1041,6 +1251,59 @@ export const SiswaKeluarMasukView: React.FC<SiswaKeluarMasukViewProps> = ({
                             <div className="font-semibold text-slate-800">{institutionLabel}</div>
                           )}
                           <div className="text-slate-600">{r.alasanDetail || '-'}</div>
+                        </td>
+                        <td className="px-3 py-2.5 max-w-[220px]">
+                          {r.lampiranSurat ? (
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-1 flex-wrap">
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-800 text-[10px] font-bold">
+                                  <Building2 className="w-2.5 h-2.5" />
+                                  <span>{r.lampiranSurat.instansiPenerbit}</span>
+                                </span>
+                                <span className="text-[10px] text-slate-400 font-mono">
+                                  {formatFileSizeBytes(r.lampiranSurat.sizeBytes)}
+                                </span>
+                              </div>
+                              <div
+                                className="text-[11px] font-medium text-slate-700 truncate flex items-center gap-1"
+                                title={r.lampiranSurat.fileName}
+                              >
+                                <Paperclip className="w-3 h-3 text-slate-400 shrink-0" />
+                                <span className="truncate">{r.lampiranSurat.fileName}</span>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleOpenLampiranPreview(r)}
+                                  className="text-[10.5px] font-semibold text-blue-700 hover:text-blue-900 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+                                >
+                                  <Eye className="w-3 h-3" />
+                                  <span>Lihat</span>
+                                </button>
+                                <span className="text-slate-300">·</span>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDownloadLampiran(r.lampiranSurat!)}
+                                  className="text-[10.5px] font-semibold text-emerald-700 hover:text-emerald-900 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+                                >
+                                  <Download className="w-3 h-3" />
+                                  <span>Unduh</span>
+                                </button>
+                              </div>
+                            </div>
+                          ) : isLampiranRequiredForKategori(r.kategori) ? (
+                            <button
+                              type="button"
+                              onClick={() => openActionModal(r.kategori, r)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-[10.5px] font-bold cursor-pointer"
+                              title="Unggah file surat diterima / surat keluar dari Sekolah, Cabdin, atau Dinas Provinsi"
+                            >
+                              <ShieldAlert className="w-3 h-3 text-amber-700 shrink-0" />
+                              <span>Wajib Unggah</span>
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">-</span>
+                          )}
                         </td>
                         <td className="px-3 py-2.5 whitespace-nowrap font-mono text-[11px] text-slate-700">
                           {r.nomorSurat || '-'}
@@ -1160,6 +1423,7 @@ export const SiswaKeluarMasukView: React.FC<SiswaKeluarMasukViewProps> = ({
                 <th className="border border-black px-1 py-1 text-left">NISN</th>
                 <th className="border border-black px-1 py-1 text-left">Kelas</th>
                 <th className="border border-black px-1.5 py-1 text-left">Asal / Tujuan / PKBM</th>
+                <th className="border border-black px-1.5 py-1 text-left">Lampiran &amp; Penerbit</th>
                 <th className="border border-black px-1.5 py-1 text-left">Alasan / No. Surat</th>
               </tr>
             </thead>
@@ -1178,6 +1442,13 @@ export const SiswaKeluarMasukView: React.FC<SiswaKeluarMasukViewProps> = ({
                   <td className="border border-black px-1 py-1">{r.kelas}</td>
                   <td className="border border-black px-1.5 py-1">
                     {r.asalSekolah || r.lembagaPaketC || r.tujuanSekolah || '-'}
+                  </td>
+                  <td className="border border-black px-1.5 py-1">
+                    {r.lampiranSurat
+                      ? `${r.lampiranSurat.instansiPenerbit}: ${r.lampiranSurat.fileName}`
+                      : isLampiranRequiredForKategori(r.kategori)
+                        ? 'Belum dilampirkan'
+                        : '-'}
                   </td>
                   <td className="border border-black px-1.5 py-1">
                     {r.alasanDetail}
@@ -1638,6 +1909,246 @@ export const SiswaKeluarMasukView: React.FC<SiswaKeluarMasukViewProps> = ({
                 />
               </div>
 
+              {/* Mandatory / Optional Letter Attachment Section */}
+              {(() => {
+                const isRequired = isLampiranRequiredForKategori(formState.kategori);
+                const docLabel = getLampiranJenisLabel(
+                  getDefaultJenisDokumenForKategori(formState.kategori)
+                );
+                const hasAttachment = Boolean(formState.pendingFile || formState.existingLampiran);
+
+                return (
+                  <div
+                    className={`p-3.5 rounded-xl border space-y-3 ${
+                      isRequired && !hasAttachment
+                        ? 'bg-amber-50/70 border-amber-300'
+                        : 'bg-blue-50/40 border-blue-200'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Paperclip className="w-4 h-4 text-blue-700 shrink-0" />
+                        <span className="font-bold text-slate-900">
+                          Lampiran: {docLabel}
+                        </span>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide ${
+                          isRequired
+                            ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                            : 'bg-slate-200 text-slate-700'
+                        }`}
+                      >
+                        {isRequired ? 'Wajib Dilampirkan' : 'Opsional'}
+                      </span>
+                    </div>
+
+                    <p className="text-[11px] text-slate-600 leading-relaxed">
+                      {formState.kategori === 'mutasi_keluar'
+                        ? 'Wajib mengunggah bukti Surat Diterima di Sekolah Lain yang diterbitkan oleh Sekolah tujuan, Cabdin, atau Dinas Pendidikan Provinsi.'
+                        : formState.kategori === 'mutasi_masuk'
+                          ? 'Wajib mengunggah bukti Surat Keluar / Pindah dari Sekolah Lain yang diterbitkan oleh Sekolah asal, Cabdin, atau Dinas Pendidikan Provinsi.'
+                          : 'Anda dapat melampirkan surat keterangan pendukung (mis. surat kematian, surat PKBM, atau dokumen terkait).'}
+                    </p>
+
+                    {/* Instansi Penerbit Selector: Sekolah / Cabdin / Dinas Provinsi */}
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1.5">
+                        Instansi Penerbit Surat {isRequired ? '*' : ''}
+                      </label>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        {MUTASI_INSTANSI_OPTIONS.map(opt => {
+                          const active = formState.lampiranInstansiPenerbit === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() =>
+                                setFormState(prev =>
+                                  prev
+                                    ? { ...prev, lampiranInstansiPenerbit: opt.value, error: '' }
+                                    : prev
+                                )
+                              }
+                              className={`px-2.5 py-2 rounded-lg border text-left transition-all cursor-pointer ${
+                                active
+                                  ? 'bg-blue-700 text-white border-blue-700 shadow-2xs'
+                                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                              }`}
+                            >
+                              <div className="text-[11.5px] font-bold">{opt.shortLabel}</div>
+                              <div
+                                className={`text-[9.5px] leading-tight mt-0.5 ${
+                                  active ? 'text-blue-100' : 'text-slate-500'
+                                }`}
+                              >
+                                {opt.value === 'Sekolah'
+                                  ? formState.kategori === 'mutasi_masuk'
+                                    ? 'Sekolah asal'
+                                    : 'Sekolah tujuan'
+                                  : opt.value === 'Cabdin'
+                                    ? 'Cabang Dinas'
+                                    : 'Dispendik Prov.'}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Optional Metadata for the Letter */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div>
+                        <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">
+                          Nama Instansi Penerbit
+                        </label>
+                        <input
+                          type="text"
+                          value={formState.lampiranNamaInstansi}
+                          onChange={e =>
+                            setFormState(prev =>
+                              prev ? { ...prev, lampiranNamaInstansi: e.target.value } : prev
+                            )
+                          }
+                          className="w-full px-2.5 py-1.5 text-[11.5px] bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                          placeholder={
+                            formState.lampiranInstansiPenerbit === 'Cabdin'
+                              ? 'Cabdin Wilayah Surabaya'
+                              : formState.lampiranInstansiPenerbit === 'Dinas Provinsi'
+                                ? 'Dispendik Prov. Jatim'
+                                : 'Nama sekolah'
+                          }
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">
+                          Nomor Surat Lampiran
+                        </label>
+                        <input
+                          type="text"
+                          value={formState.lampiranNomorDokumen}
+                          onChange={e =>
+                            setFormState(prev =>
+                              prev ? { ...prev, lampiranNomorDokumen: e.target.value } : prev
+                            )
+                          }
+                          className="w-full px-2.5 py-1.5 text-[11.5px] font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                          placeholder="421.3/..."
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">
+                          Tanggal Surat Lampiran
+                        </label>
+                        <input
+                          type="date"
+                          value={formState.lampiranTanggalDokumen}
+                          onChange={e =>
+                            setFormState(prev =>
+                              prev ? { ...prev, lampiranTanggalDokumen: e.target.value } : prev
+                            )
+                          }
+                          className="w-full px-2.5 py-1.5 text-[11.5px] bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Hidden File Input */}
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx"
+                      className="hidden"
+                      onChange={e => {
+                        handlePickLampiranFile(e.target.files?.[0]);
+                        e.currentTarget.value = '';
+                      }}
+                    />
+
+                    {/* Current / Pending File Preview Card */}
+                    {formState.pendingFile ? (
+                      <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-300 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <FileText className="w-4 h-4 text-emerald-700 shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-[11.5px] font-bold text-emerald-950 truncate">
+                              {formState.pendingFile.name}
+                            </div>
+                            <div className="text-[10px] text-emerald-700">
+                              Siap disimpan · {formatFileSizeBytes(formState.pendingFile.size)}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className="px-2 py-1 text-[10.5px] font-semibold text-blue-700 bg-white border border-blue-200 rounded hover:bg-blue-50 cursor-pointer"
+                          >
+                            Ganti
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFormState(prev => (prev ? { ...prev, pendingFile: null } : prev))
+                            }
+                            className="p-1 text-slate-500 hover:text-rose-700 rounded cursor-pointer"
+                            title="Batalkan file terpilih"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ) : formState.existingLampiran ? (
+                      <div className="p-2.5 rounded-lg bg-white border border-emerald-200 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-[11.5px] font-bold text-slate-900 truncate">
+                              {formState.existingLampiran.fileName}
+                            </div>
+                            <div className="text-[10px] text-slate-500">
+                              Tersimpan · {formState.existingLampiran.instansiPenerbit} ·{' '}
+                              {formatFileSizeBytes(formState.existingLampiran.sizeBytes)}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => void handleDownloadLampiran(formState.existingLampiran!)}
+                            className="px-2 py-1 text-[10.5px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded hover:bg-emerald-100 cursor-pointer"
+                          >
+                            Unduh
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className="px-2 py-1 text-[10.5px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 cursor-pointer"
+                          >
+                            Ganti File
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="w-full py-4 px-3 rounded-lg border-2 border-dashed border-slate-300 hover:border-blue-500 bg-white hover:bg-blue-50/40 transition-colors flex flex-col items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <UploadCloud className="w-6 h-6 text-blue-600" />
+                        <span className="text-xs font-bold text-slate-800">
+                          Klik untuk Unggah {docLabel}
+                        </span>
+                        <span className="text-[10.5px] text-slate-500">
+                          Format PDF, JPG, PNG, WebP, DOC, DOCX · Maksimal 10 MB
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
+
               {/* Integration Options */}
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                 <label className="flex items-start gap-2 cursor-pointer">
@@ -1697,10 +2208,11 @@ export const SiswaKeluarMasukView: React.FC<SiswaKeluarMasukViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className={`px-4 py-2 text-xs font-bold rounded-lg flex items-center gap-1.5 cursor-pointer ${MUTASI_CATEGORY_META[formState.kategori].buttonBg} ${MUTASI_CATEGORY_META[formState.kategori].buttonHover} ${MUTASI_CATEGORY_META[formState.kategori].buttonText}`}
+                  disabled={formState.isSaving}
+                  className={`px-4 py-2 text-xs font-bold rounded-lg flex items-center gap-1.5 cursor-pointer disabled:opacity-60 ${MUTASI_CATEGORY_META[formState.kategori].buttonBg} ${MUTASI_CATEGORY_META[formState.kategori].buttonHover} ${MUTASI_CATEGORY_META[formState.kategori].buttonText}`}
                 >
                   <Save className="w-3.5 h-3.5" />
-                  <span>Simpan Catatan</span>
+                  <span>{formState.isSaving ? 'Menyimpan...' : 'Simpan Catatan'}</span>
                 </button>
               </div>
             </form>
@@ -1749,6 +2261,87 @@ export const SiswaKeluarMasukView: React.FC<SiswaKeluarMasukViewProps> = ({
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>Hapus &amp; Aktifkan Siswa</span>
                 </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+      {/* IN-APP ATTACHMENT PREVIEW MODAL */}
+      {previewDoc && (
+        <div className="no-print print:hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-900 border border-blue-200 text-[10.5px] font-bold">
+                    {previewDoc.lampiran.instansiPenerbit}
+                  </span>
+                  <h3 className="text-sm font-bold text-slate-900 truncate">
+                    {getLampiranJenisLabel(previewDoc.lampiran.jenisDokumen)} — {previewDoc.record.nama}
+                  </h3>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                  {previewDoc.lampiran.fileName} ({formatFileSizeBytes(previewDoc.lampiran.sizeBytes)})
+                  {previewDoc.lampiran.namaInstansi ? ` · ${previewDoc.lampiran.namaInstansi}` : ''}
+                  {previewDoc.lampiran.nomorDokumen ? ` · No: ${previewDoc.lampiran.nomorDokumen}` : ''}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {!previewDoc.missingBlob && (
+                  <button
+                    type="button"
+                    onClick={() => void handleDownloadLampiran(previewDoc.lampiran)}
+                    className="px-3 py-1.5 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Unduh File</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={closePreviewModal}
+                  className="p-1.5 text-slate-500 hover:text-slate-900 bg-white border border-slate-300 rounded-lg cursor-pointer"
+                  title="Tutup pratinjau"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 min-h-[360px] bg-slate-100 overflow-auto p-4 flex items-center justify-center">
+              {previewDoc.missingBlob || !previewDoc.objectUrl ? (
+                <div className="bg-white border border-amber-200 rounded-xl p-6 max-w-md text-center space-y-2.5">
+                  <AlertTriangle className="w-8 h-8 text-amber-600 mx-auto" />
+                  <div className="text-sm font-bold text-slate-900">
+                    File tidak tersimpan di perangkat ini
+                  </div>
+                  <p className="text-xs text-slate-600">
+                    Metadata lampiran tercatat, namun berkas fisiknya tersimpan lokal pada perangkat tempat unggah awal. Silakan unggah ulang melalui tombol Edit jika ingin menyimpan di perangkat ini.
+                  </p>
+                </div>
+              ) : previewDoc.lampiran.mimeType.startsWith('image/') ? (
+                <img
+                  src={previewDoc.objectUrl}
+                  alt={previewDoc.lampiran.fileName}
+                  className="max-w-full max-h-[70vh] object-contain rounded-lg shadow-md bg-white"
+                />
+              ) : previewDoc.lampiran.mimeType === 'application/pdf' ||
+                /\.pdf$/i.test(previewDoc.lampiran.fileName) ? (
+                <iframe
+                  src={previewDoc.objectUrl}
+                  title={previewDoc.lampiran.fileName}
+                  className="w-full h-[70vh] rounded-lg border border-slate-300 bg-white"
+                />
+              ) : (
+                <div className="bg-white border border-slate-200 rounded-xl p-6 max-w-md text-center space-y-3">
+                  <FileText className="w-10 h-10 text-blue-600 mx-auto" />
+                  <div className="text-sm font-bold text-slate-900">
+                    {previewDoc.lampiran.fileName}
+                  </div>
+                  <p className="text-xs text-slate-600">
+                    Format dokumen ini tidak dapat dipratinjau langsung di peramban. Klik tombol <strong>Unduh File</strong> di kanan atas untuk membukanya.
+                  </p>
+                </div>
               )}
             </div>
           </div>

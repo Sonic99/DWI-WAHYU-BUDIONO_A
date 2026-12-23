@@ -1,8 +1,10 @@
 import * as XLSX from 'xlsx';
 import {
+  MutasiInstansiPenerbit,
   Siswa,
   SiswaKohortBaseline,
   SiswaMutasiKategori,
+  SiswaMutasiLampiran,
   SiswaMutasiRecord,
   SiswaMutasiTingkat
 } from '../types';
@@ -413,6 +415,14 @@ export const exportSiswaMutasiAndKohortExcel = (
           ? r.lembagaPaketC || r.tujuanSekolah || '-'
           : r.tujuanSekolah || '-',
     'Alasan / Keterangan': r.alasanDetail || '-',
+    'Lampiran Surat': r.lampiranSurat
+      ? `${getLampiranJenisLabel(r.lampiranSurat.jenisDokumen)} (${r.lampiranSurat.fileName})`
+      : isLampiranRequiredForKategori(r.kategori)
+        ? 'BELUM DILAMPIRKAN'
+        : '-',
+    'Instansi Penerbit Surat': r.lampiranSurat
+      ? `${r.lampiranSurat.instansiPenerbit}${r.lampiranSurat.namaInstansi ? ` — ${r.lampiranSurat.namaInstansi}` : ''}`
+      : '-',
     'Nama Orang Tua/Wali': r.namaOrtu || '-',
     Dicatat: r.createdBy || '-'
   }));
@@ -495,6 +505,51 @@ export const exportSiswaMutasiAndKohortExcel = (
   const safeName = schoolName.replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 32);
   const stamp = new Date().toISOString().slice(0, 10);
   XLSX.writeFile(wb, `Siswa_Keluar_Masuk_Kohort_${safeName}_${stamp}.xlsx`);
+};
+
+export const MUTASI_INSTANSI_OPTIONS: Array<{
+  value: MutasiInstansiPenerbit;
+  label: string;
+  shortLabel: string;
+  hint: string;
+}> = [
+  {
+    value: 'Sekolah',
+    label: 'Sekolah (Asal / Tujuan)',
+    shortLabel: 'Sekolah',
+    hint: 'Surat diterbitkan langsung oleh sekolah asal atau tujuan'
+  },
+  {
+    value: 'Cabdin',
+    label: 'Cabdin (Cabang Dinas)',
+    shortLabel: 'Cabdin',
+    hint: 'Surat rekomendasi / keterangan dari Cabang Dinas Pendidikan'
+  },
+  {
+    value: 'Dinas Provinsi',
+    label: 'Dinas Pendidikan Provinsi',
+    shortLabel: 'Dinas Provinsi',
+    hint: 'Surat rekomendasi / persetujuan dari Dinas Pendidikan Provinsi'
+  }
+];
+
+export const isLampiranRequiredForKategori = (kategori: SiswaMutasiKategori): boolean =>
+  kategori === 'mutasi_keluar' || kategori === 'mutasi_masuk';
+
+export const getDefaultJenisDokumenForKategori = (
+  kategori: SiswaMutasiKategori
+): SiswaMutasiLampiran['jenisDokumen'] => {
+  if (kategori === 'mutasi_keluar') return 'surat_diterima_sekolah_lain';
+  if (kategori === 'mutasi_masuk') return 'surat_keluar_sekolah_lain';
+  return 'surat_pendukung';
+};
+
+export const getLampiranJenisLabel = (
+  jenis: SiswaMutasiLampiran['jenisDokumen']
+): string => {
+  if (jenis === 'surat_diterima_sekolah_lain') return 'Surat Diterima di Sekolah Lain';
+  if (jenis === 'surat_keluar_sekolah_lain') return 'Surat Keluar dari Sekolah Lain';
+  return 'Surat Keterangan Pendukung';
 };
 
 export const generateMutasiSuratHint = (
