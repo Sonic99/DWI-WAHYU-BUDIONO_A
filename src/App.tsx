@@ -108,6 +108,7 @@ import { PensiunSkppView } from './components/PensiunSkppView';
 import { SuketPipView } from './components/SuketPipView';
 import { SuratRekomendasiView } from './components/SuratRekomendasiView';
 import { SuratPerjanjianView } from './components/SuratPerjanjianView';
+import { SiswaKeluarMasukView } from './components/SiswaKeluarMasukView';
 import { KodeKlasifikasiView } from './components/KodeKlasifikasiView';
 import { ProgramKerjaTuView } from './components/ProgramKerjaTuView';
 import { analyzeEmployeeBup } from './utils/pensiunSkppPresets';
@@ -1201,6 +1202,18 @@ export default function App() {
                 guruList={guruList}
                 fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
                 fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+              />
+            )}
+
+            {/* View: Siswa Keluar Masuk & Bagan Kohort Tahunan */}
+            {currentTab === 'siswa-keluar-masuk' && (
+              <SiswaKeluarMasukView
+                key={`siswa-keluar-masuk-${dbRevision}`}
+                profile={schoolProfile}
+                currentUser={currentUser}
+                siswaList={siswaList}
+                onUpdateSiswa={handleUpdateSiswa}
+                onSaveToSuratKeluar={handleSaveSuratKeluar}
               />
             )}
 

@@ -43,7 +43,8 @@ import {
   PensiunSkppBundle,
   SuketPipRecord,
   SuratRekomendasiRecord,
-  SuratPerjanjianRecord
+  SuratPerjanjianRecord,
+  SiswaKeluarMasukBundle
 } from '../types';
 import { createInitialSkpRecords } from '../utils/skpPresets';
 import {
@@ -187,7 +188,8 @@ const STORAGE_KEYS = {
   PENSIUN_SKPP: 'sip_tu_pensiun_skpp_v1',
   SUKET_PIP_RECORDS: 'sip_tu_suket_pip_records_v1',
   SURAT_REKOMENDASI_RECORDS: 'sip_tu_surat_rekomendasi_records_v1',
-  SURAT_PERJANJIAN_RECORDS: 'sip_tu_surat_perjanjian_records_v1'
+  SURAT_PERJANJIAN_RECORDS: 'sip_tu_surat_perjanjian_records_v1',
+  SISWA_KELUAR_MASUK: 'sip_tu_siswa_keluar_masuk_v1'
 };
 
 export type PurgableDatabaseModule =
@@ -6738,6 +6740,41 @@ export const saveStoredSuratPerjanjianRecords = (items: SuratPerjanjianRecord[])
   emitRepositoryMutation('surat_perjanjian_records');
 };
 
+export const getStoredSiswaKeluarMasuk = (): SiswaKeluarMasukBundle => {
+  const fallback: SiswaKeluarMasukBundle = {
+    records: [],
+    kohortBaselines: [],
+    updatedAt: ''
+  };
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.SISWA_KELUAR_MASUK);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return fallback;
+    return {
+      records: Array.isArray(parsed.records) ? parsed.records : [],
+      kohortBaselines: Array.isArray(parsed.kohortBaselines) ? parsed.kohortBaselines : [],
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : ''
+    };
+  } catch {
+    return fallback;
+  }
+};
+
+export const saveStoredSiswaKeluarMasuk = (bundle: SiswaKeluarMasukBundle): void => {
+  try {
+    const next: SiswaKeluarMasukBundle = {
+      records: Array.isArray(bundle.records) ? bundle.records : [],
+      kohortBaselines: Array.isArray(bundle.kohortBaselines) ? bundle.kohortBaselines : [],
+      updatedAt: bundle.updatedAt || new Date().toISOString()
+    };
+    localStorage.setItem(STORAGE_KEYS.SISWA_KELUAR_MASUK, JSON.stringify(next));
+  } catch {
+    // ignore quota fallback
+  }
+  emitRepositoryMutation('siswa_mutasi_kohort');
+};
+
 export interface RepositoryModuleExportItem {
   moduleKey: string;
   recordCount: number;
@@ -6775,6 +6812,7 @@ export const exportAllRepositoryModulesBundle = (overrides?: {
   const suketPipRecords = getStoredSuketPipRecords();
   const suratRekomendasiRecords = getStoredSuratRekomendasiRecords();
   const suratPerjanjianRecords = getStoredSuratPerjanjianRecords();
+  const siswaKeluarMasuk = getStoredSiswaKeluarMasuk();
   const panitia = getStoredPanitiaPengawas();
   const auditLogs = getStoredAuditLogs();
   const backupHistory = getStoredBackupHistory();
@@ -6943,6 +6981,12 @@ export const exportAllRepositoryModulesBundle = (overrides?: {
       moduleKey: 'surat_perjanjian_records',
       recordCount: suratPerjanjianRecords.length,
       payload: { items: suratPerjanjianRecords }
+    },
+    {
+      moduleKey: 'siswa_mutasi_kohort',
+      recordCount:
+        siswaKeluarMasuk.records.length + siswaKeluarMasuk.kohortBaselines.length,
+      payload: { bundle: siswaKeluarMasuk }
     },
     {
       moduleKey: 'audit_logs',
@@ -7194,6 +7238,16 @@ export const applyAllRepositoryModulesBundle = (
         JSON.stringify(modulesByKey.surat_perjanjian_records.items)
       );
     }
+    if (
+      modulesByKey.siswa_mutasi_kohort &&
+      modulesByKey.siswa_mutasi_kohort.bundle &&
+      typeof modulesByKey.siswa_mutasi_kohort.bundle === 'object'
+    ) {
+      localStorage.setItem(
+        STORAGE_KEYS.SISWA_KELUAR_MASUK,
+        JSON.stringify(modulesByKey.siswa_mutasi_kohort.bundle)
+      );
+    }
     if (modulesByKey.audit_logs && Array.isArray(modulesByKey.audit_logs.items)) {
       if (modulesByKey.audit_logs.items.length === 0) markModulesDummyPurged(['audit']);
       localStorage.setItem(
@@ -7246,6 +7300,10 @@ export const clearEntireDatabaseToZero = (): { clearedCount: number } => {
     );
     localStorage.setItem(STORAGE_KEYS.BERITA_ACARA_UJIAN, JSON.stringify([]));
     localStorage.setItem(STORAGE_KEYS.PRESENSI_MONTHLY_REPO, JSON.stringify([]));
+    localStorage.setItem(
+      STORAGE_KEYS.SISWA_KELUAR_MASUK,
+      JSON.stringify({ records: [], kohortBaselines: [], updatedAt: '' })
+    );
     void clearAllPresensiIdbStores();
   } finally {
     suppressMutationBroadcast = false;

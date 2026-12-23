@@ -167,8 +167,8 @@ export interface Siswa {
   namaOrtu?: string;
   alamat?: string;
   prestasi?: string | string[];
-  status: 'Aktif' | 'Alumni' | 'Pindah' | 'Mutasi' | 'Berhenti' | string;
-  jenisKeluar?: 'Mutasi' | 'Berhenti Sekolah' | 'Lulus';
+  status: 'Aktif' | 'Alumni' | 'Pindah' | 'Mutasi' | 'Berhenti' | 'Meninggal Dunia' | 'Putus Sekolah' | 'Kejar Paket C' | string;
+  jenisKeluar?: 'Mutasi' | 'Berhenti Sekolah' | 'Meninggal Dunia' | 'Putus Sekolah' | 'Kejar Paket C' | 'Lulus';
   tanggalKeluar?: string;
   tujuanMutasi?: string;
   alasanKeluar?: string;
@@ -2124,6 +2124,65 @@ export interface DatabaseSnapshot {
   direktoriKepegawaian?: DirektoriKepegawaianBundle;
   pensiunSkpp?: PensiunSkppBundle;
   suketPipRecords?: SuketPipRecord[];
+  siswaKeluarMasuk?: SiswaKeluarMasukBundle;
   auditLogs: AuditLog[];
   backupHistory: BackupRecord[];
+}
+
+// ================= SISWA KELUAR MASUK & BAGAN KOHORT =================
+export type SiswaMutasiKategori =
+  | 'mutasi_masuk'
+  | 'mutasi_keluar'
+  | 'meninggal'
+  | 'putus_sekolah'
+  | 'kejar_paket_c';
+
+export type SiswaMutasiTingkat = 'X' | 'XI' | 'XII';
+
+export interface SiswaMutasiRecord {
+  id: string;
+  siswaId?: string;
+  nisn: string;
+  nis: string;
+  nama: string;
+  jenisKelamin: 'L' | 'P';
+  kelas: string;
+  tingkat: SiswaMutasiTingkat;
+  jurusan?: string;
+  tahunAjaran: string; // e.g. '2026/2027'
+  tahunKohortMasuk: number; // e.g. 2024
+  kategori: SiswaMutasiKategori;
+  tanggalKejadian: string; // ISO YYYY-MM-DD
+  nomorSurat?: string;
+  asalSekolah?: string;
+  tujuanSekolah?: string;
+  lembagaPaketC?: string;
+  alasanDetail: string;
+  namaOrtu?: string;
+  alamat?: string;
+  statusSebelum?: string;
+  syncedToMaster?: boolean;
+  recordedToSuratKeluar?: boolean;
+  catatan?: string;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+}
+
+export interface SiswaKohortBaseline {
+  id: string;
+  tahunMasuk: number; // e.g. 2024 (Angkatan masuk kelas X tahun 2024/2025)
+  labelAngkatan: string; // e.g. 'Angkatan 2024/2027'
+  jumlahAwalX: number; // Jumlah siswa masuk awal kelas X
+  overrideAwalXI?: number; // Opsional jika data historis kelas XI berbeda
+  overrideAwalXII?: number; // Opsional jika data historis kelas XII berbeda
+  jumlahLulus?: number; // Jumlah lulus di akhir tahun ke-3 (kelas XII)
+  catatan?: string;
+  updatedAt: string;
+}
+
+export interface SiswaKeluarMasukBundle {
+  records: SiswaMutasiRecord[];
+  kohortBaselines: SiswaKohortBaseline[];
+  updatedAt: string;
 }

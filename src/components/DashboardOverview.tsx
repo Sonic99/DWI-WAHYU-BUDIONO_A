@@ -14,6 +14,7 @@ import {
   HardDriveDownload
 } from 'lucide-react';
 import { SuratMasuk, SuratKeluar, User, SchoolProfile } from '../types';
+import { PersuratanMonthlyChart } from './PersuratanMonthlyChart';
 
 interface DashboardOverviewProps {
   suratMasuk: SuratMasuk[];
@@ -203,6 +204,13 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Monthly Correspondence Volume Chart (Recharts) */}
+      <PersuratanMonthlyChart
+        suratMasuk={suratMasuk}
+        suratKeluar={suratKeluar}
+        onNavigate={onNavigate}
+      />
 
       {/* Main Two-Column Workflow Area */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

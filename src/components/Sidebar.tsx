@@ -45,7 +45,8 @@ import {
   FolderKanban,
   Briefcase,
   FolderArchive,
-  UserMinus
+  UserMinus,
+  ArrowLeftRight
 } from 'lucide-react';
 import { UserRole } from '../types';
 import type { RepositorySyncStatus } from '../services/repositorySyncService';
@@ -324,6 +325,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
             label: 'Detail Nilai Rapor (Smt 1–6)',
             shortLabel: 'Rapor Induk',
             icon: BookOpenCheck,
+            roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
+          },
+          {
+            id: 'siswa-keluar-masuk',
+            label: 'Siswa Keluar Masuk & Kohort',
+            shortLabel: 'Kohort Siswa',
+            icon: ArrowLeftRight,
             roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
           }
         ]

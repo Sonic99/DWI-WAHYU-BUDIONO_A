@@ -85,6 +85,17 @@ const formatSiswaExitSummary = (s: Siswa): string => {
     const alasan = s.alasanKeluar ? ` — ${s.alasanKeluar}` : '';
     return `Mutasi${tujuan}${alasan}`;
   }
+  if (s.status === 'Meninggal Dunia' || s.jenisKeluar === 'Meninggal Dunia') {
+    return `Meninggal Dunia${s.alasanKeluar ? ` — ${s.alasanKeluar}` : ''}`;
+  }
+  if (s.status === 'Putus Sekolah' || s.jenisKeluar === 'Putus Sekolah') {
+    return `Putus Sekolah${s.alasanKeluar ? `: ${s.alasanKeluar}` : ''}`;
+  }
+  if (s.status === 'Kejar Paket C' || s.jenisKeluar === 'Kejar Paket C') {
+    const tujuan = s.tujuanMutasi ? ` (${s.tujuanMutasi})` : '';
+    const alasan = s.alasanKeluar ? ` — ${s.alasanKeluar}` : '';
+    return `Ikut Kejar Paket C${tujuan}${alasan}`;
+  }
   if (s.status === 'Berhenti' || s.jenisKeluar === 'Berhenti Sekolah') {
     return `Berhenti Sekolah${s.alasanKeluar ? `: ${s.alasanKeluar}` : ''}`;
   }
