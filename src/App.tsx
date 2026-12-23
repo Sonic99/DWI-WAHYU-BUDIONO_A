@@ -109,6 +109,10 @@ import { SuketPipView } from './components/SuketPipView';
 import { SuratRekomendasiView } from './components/SuratRekomendasiView';
 import { SuratPerjanjianView } from './components/SuratPerjanjianView';
 import { SiswaKeluarMasukView } from './components/SiswaKeluarMasukView';
+import { KartuPelajarView } from './components/KartuPelajarView';
+import { PresensiSiswaScanPortal } from './components/PresensiSiswaScanPortal';
+import { PresensiGtkScanPortal } from './components/PresensiGtkScanPortal';
+import { getStoredKartuPelajarSettings } from './utils/kartuPelajarBridge';
 import { KodeKlasifikasiView } from './components/KodeKlasifikasiView';
 import { ProgramKerjaTuView } from './components/ProgramKerjaTuView';
 import { analyzeEmployeeBup } from './utils/pensiunSkppPresets';
@@ -794,6 +798,80 @@ export default function App() {
     );
   }
 
+  const standalonePortalInfo =
+    typeof window !== 'undefined'
+      ? (() => {
+          const p = new URLSearchParams(window.location.search);
+          const portal = (p.get('portal') || '').toLowerCase();
+          if (portal === 'presensi-siswa') {
+            return {
+              type: 'presensi-siswa' as const,
+              id: p.get('id') || '',
+              nisn: p.get('nisn') || '',
+              kode: p.get('kode') || ''
+            };
+          }
+          if (portal === 'presensi-gtk') {
+            return {
+              type: 'presensi-gtk' as const,
+              id: p.get('id') || '',
+              nip: p.get('nip') || '',
+              kode: p.get('kode') || ''
+            };
+          }
+          return null;
+        })()
+      : null;
+
+  if (standalonePortalInfo?.type === 'presensi-siswa') {
+    return (
+      <PresensiSiswaScanPortal
+        profile={schoolProfile}
+        siswaList={siswaList}
+        settings={getStoredKartuPelajarSettings()}
+        isStandalone
+        initialSiswaParam={{
+          id: standalonePortalInfo.id,
+          nisn: standalonePortalInfo.nisn,
+          kode: standalonePortalInfo.kode
+        }}
+        onBackToApp={() => {
+          if (typeof window !== 'undefined') {
+            const url = new URL(window.location.href);
+            url.search = '';
+            window.history.replaceState({}, '', url.toString());
+            window.location.reload();
+          }
+        }}
+      />
+    );
+  }
+
+  if (standalonePortalInfo?.type === 'presensi-gtk') {
+    return (
+      <PresensiGtkScanPortal
+        profile={schoolProfile}
+        guruList={guruList}
+        tendikList={tendikList}
+        settings={getStoredKartuPelajarSettings()}
+        isStandalone
+        initialParam={{
+          id: standalonePortalInfo.id,
+          nip: standalonePortalInfo.nip,
+          kode: standalonePortalInfo.kode
+        }}
+        onBackToApp={() => {
+          if (typeof window !== 'undefined') {
+            const url = new URL(window.location.href);
+            url.search = '';
+            window.history.replaceState({}, '', url.toString());
+            window.location.reload();
+          }
+        }}
+      />
+    );
+  }
+
   const isStandaloneIjinUjian =
     typeof window !== 'undefined' &&
     (() => {
@@ -1214,6 +1292,18 @@ export default function App() {
                 siswaList={siswaList}
                 onUpdateSiswa={handleUpdateSiswa}
                 onSaveToSuratKeluar={handleSaveSuratKeluar}
+              />
+            )}
+
+            {/* View: Kartu Pelajar per Jenjang (X Hijau, XI Kuning, XII Merah), Presensi QR & QRIS */}
+            {currentTab === 'kartu-pelajar' && (
+              <KartuPelajarView
+                profile={schoolProfile}
+                currentUser={currentUser}
+                siswaList={siswaList}
+                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
+                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                onUpdateSiswa={handleUpdateSiswa}
               />
             )}
 

@@ -10,6 +10,18 @@ import {
   Sman9SurabayaLogoSvg
 } from './OfficialStamps';
 import { ExamCardBarcode, resolveDirectImageUrl } from './ExamCardBarcode';
+import {
+  GtkFuturisticVectorBackdrop,
+  KepalaSekolahExclusiveBackdrop,
+  SmartCardChipSvg
+} from './CardVectorOrnaments';
+import { PresensiGtkScanPortal } from './PresensiGtkScanPortal';
+import {
+  buildGtkPresensiValue,
+  buildGtkQrisPayload,
+  formatRupiah,
+  getStoredKartuPelajarSettings
+} from '../utils/kartuPelajarBridge';
 import { PrintTypographyBar } from './PrintTypographyBar';
 import {
   PrintTypographySettings,
@@ -26,6 +38,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Contact2,
+  Crown,
   FileText,
   Grid2X2,
   IdCard,
@@ -36,6 +49,7 @@ import {
   Phone,
   Printer,
   QrCode,
+  ScanLine,
   Search,
   Shield,
   Sparkles,
@@ -82,11 +96,15 @@ type UnifiedGtkItem = {
   telepon: string;
   email: string;
   fotoUrl: string;
+  isKepalaSekolah?: boolean;
+  isSyntheticKs?: boolean;
+  roleLabel: 'Kepala Sekolah' | 'Guru' | 'Tendik';
 };
 
 type CardLayoutMode = 'profil_individu' | 'kartu_id';
+type CardSideMode = 'both' | 'front' | 'back';
 type ScreenBrowseMode = 'fokus' | 'galeri';
-type CategoryFilter = 'all' | 'guru' | 'tendik';
+type CategoryFilter = 'all' | 'kepala_sekolah' | 'guru' | 'tendik';
 type StatusFilter = 'all' | 'PNS' | 'PPPK' | 'HONORER';
 type PhotoFilter = 'all' | 'has_photo' | 'no_photo';
 type PaperSizeOption = 'A4' | 'F4';
@@ -201,8 +219,19 @@ const buildUnifiedItem = (g: Guru | Tendik, entityType: 'guru' | 'tendik'): Unif
     hp: (g.hp || g.noHp || '').trim() || '-',
     telepon: (g.telepon || '').trim() || '-',
     email: (g.email || '').trim() || '-',
-    fotoUrl: resolveDirectImageUrl(g.fotoUrl)
+    fotoUrl: resolveDirectImageUrl(g.fotoUrl),
+    isKepalaSekolah: false,
+    roleLabel: entityType === 'guru' ? 'Guru' : 'Tendik'
   };
+};
+
+const detectIsKepalaSekolah = (g: Guru, profile: SchoolProfile): boolean => {
+  const jab = `${g.jenisPtk || ''} ${g.jabatan || ''} ${g.tugasTambahan || ''}`.toLowerCase();
+  if (jab.includes('kepala sekolah')) return true;
+  const cleanNip = (g.nip || '').replace(/\s+/g, '');
+  const ksNip = (profile.nipKepalaSekolah || '').replace(/\s+/g, '');
+  if (cleanNip && ksNip && cleanNip === ksNip) return true;
+  return false;
 };
 
 export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
@@ -224,9 +253,12 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
   const [photoFilter, setPhotoFilter] = useState<PhotoFilter>('all');
   const [searchTerm, setSearchTerm] = useState('');
 
-  const [cardMode, setCardMode] = useState<CardLayoutMode>('profil_individu');
+  const [cardMode, setCardMode] = useState<CardLayoutMode>('kartu_id');
+  const [sideMode, setSideMode] = useState<CardSideMode>('both');
+  const [showGtkScanPanel, setShowGtkScanPanel] = useState<boolean>(false);
   const [browseMode, setBrowseMode] = useState<ScreenBrowseMode>('fokus');
   const [paperSize, setPaperSize] = useState<PaperSizeOption>('A4');
+  const integrationSettings = useMemo(() => getStoredKartuPelajarSettings(), []);
 
   const [showKop, setShowKop] = useState(true);
   const [showQrCode, setShowQrCode] = useState(true);
@@ -260,10 +292,49 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
   const pendingUploadTargetRef = useRef<UnifiedGtkItem | null>(null);
 
   const unifiedList = useMemo<UnifiedGtkItem[]>(() => {
-    const gurus = guruList.map(g => buildUnifiedItem(g, 'guru'));
+    let foundKs = false;
+    const gurus = guruList.map(g => {
+      const ks = detectIsKepalaSekolah(g, profile);
+      if (ks) foundKs = true;
+      const item = buildUnifiedItem(g, 'guru');
+      return {
+        ...item,
+        isKepalaSekolah: ks,
+        roleLabel: ks ? ('Kepala Sekolah' as const) : ('Guru' as const)
+      };
+    });
     const tendiks = tendikList.map(t => buildUnifiedItem(t, 'tendik'));
-    return [...gurus, ...tendiks];
-  }, [guruList, tendikList]);
+    const result = [...gurus, ...tendiks];
+
+    if (!foundKs && (profile.kepalaSekolah || '').trim()) {
+      const synthKs: Guru = {
+        id: 'kepsek_profile',
+        nama: profile.kepalaSekolah,
+        nip: profile.nipKepalaSekolah || '',
+        jabatan: 'Kepala Sekolah',
+        jenisPtk: 'Kepala Sekolah',
+        mataPelajaran: 'Pimpinan Satuan Pendidikan',
+        pangkatGolongan: profile.pangkatKepsek || 'Pembina Tk. I / IV b',
+        statusKepegawaian: 'PNS',
+        jenisKelamin: 'L',
+        statusAktif: 'Aktif'
+      };
+      result.unshift({
+        ...buildUnifiedItem(synthKs, 'guru'),
+        isKepalaSekolah: true,
+        isSyntheticKs: true,
+        roleLabel: 'Kepala Sekolah',
+        jabatan: 'Kepala Sekolah',
+        tugasUtama: profile.pangkatKepsek || 'Pimpinan Satuan Pendidikan',
+        email: (profile.email || '').trim() || '-',
+        telepon: (profile.telepon || '').trim() || '-'
+      });
+    } else {
+      // Pin KS to top of list for immediate visibility
+      result.sort((a, b) => Number(Boolean(b.isKepalaSekolah)) - Number(Boolean(a.isKepalaSekolah)));
+    }
+    return result;
+  }, [guruList, tendikList, profile]);
 
   useEffect(() => {
     if (initialSelectedGtkId && unifiedList.some(item => item.id === initialSelectedGtkId)) {
@@ -275,7 +346,9 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
   const filteredList = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     return unifiedList.filter(item => {
-      if (categoryFilter !== 'all' && item.entityType !== categoryFilter) return false;
+      if (categoryFilter === 'kepala_sekolah' && !item.isKepalaSekolah) return false;
+      if (categoryFilter === 'guru' && (item.entityType !== 'guru' || item.isKepalaSekolah)) return false;
+      if (categoryFilter === 'tendik' && item.entityType !== 'tendik') return false;
       if (statusFilter !== 'all' && item.statusBucket !== statusFilter) return false;
       if (photoFilter === 'has_photo' && !item.fotoUrl) return false;
       if (photoFilter === 'no_photo' && !!item.fotoUrl) return false;
@@ -316,6 +389,13 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
   };
 
   const applyPhotoToGtk = (target: UnifiedGtkItem, nextFotoUrl: string, auditLabel: string) => {
+    if (target.isSyntheticKs) {
+      setFeedback({
+        type: 'error',
+        message: 'Tambahkan data Kepala Sekolah di menu Master Data Guru agar pas foto tersimpan permanen.'
+      });
+      return;
+    }
     const trimmed = nextFotoUrl.trim();
     if (target.entityType === 'guru') {
       const updated = guruList.map(g => (g.id === target.id ? { ...g, fotoUrl: trimmed } : g));
@@ -765,25 +845,86 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
     );
   };
 
-  // Compact ID-Profile Card (2x2 per page or Gallery Card)
+  // Compact ID Card:
+  // - Kepala Sekolah: Exclusive Royal Obsidian & 24K Champagne Gold Executive Card
+  // - Guru: Futuristic Cyber-Indigo & Luminous Cyan Glass-Mesh Card
+  // - Tendik: Futuristic Obsidian-Teal & Aurora Mint Matrix Card
+  // Supports Front (Identity + QR Absen Masuk/Pulang) & Back (QRIS Pembayaran + Pengesahan)
   const renderCompactIdCard = (item: UnifiedGtkItem, interactive: boolean) => {
+    const isKs = Boolean(item.isKepalaSekolah);
     const isGuru = item.entityType === 'guru';
-    const qrPayload = `GTK|${item.entityType.toUpperCase()}|${item.displayName}|NIP:${item.nip}|${profile.namaSekolah}`;
+    const presensiUrl = buildGtkPresensiValue(integrationSettings, {
+      id: item.id,
+      nama: item.displayName,
+      nip: item.nip,
+      roleLabel: item.roleLabel
+    });
+    const qrisInfo = buildGtkQrisPayload(
+      integrationSettings,
+      {
+        id: item.id,
+        nama: item.displayName,
+        nip: item.nip,
+        roleLabel: item.roleLabel
+      },
+      profile.namaSekolah
+    );
 
-    return (
+    const cardFrontBg = isKs
+      ? 'linear-gradient(145deg, #171412 0%, #241e19 48%, #0d0b0a 100%)'
+      : isGuru
+      ? 'linear-gradient(140deg, #0b1224 0%, #112240 55%, #0c2b48 100%)'
+      : 'linear-gradient(140deg, #061b1a 0%, #0b2f2d 55%, #0f3f3a 100%)';
+
+    const accentBorder = isKs
+      ? '#d4af37'
+      : isGuru
+      ? 'rgba(56, 189, 248, 0.55)'
+      : 'rgba(45, 212, 191, 0.55)';
+
+    const accentText = isKs ? 'text-amber-300' : isGuru ? 'text-cyan-300' : 'text-emerald-300';
+    const accentBadge = isKs
+      ? 'bg-amber-400/15 border-amber-300/60 text-amber-200'
+      : isGuru
+      ? 'bg-cyan-400/15 border-cyan-300/45 text-cyan-100'
+      : 'bg-emerald-400/15 border-emerald-300/45 text-emerald-100';
+    const photoBorder = isKs ? '#eab308' : isGuru ? '#38bdf8' : '#2dd4bf';
+    const forPrint = !interactive;
+
+    const renderFront = () => (
       <article
-        key={item.id}
-        className="print-card-avoid bg-white border border-slate-400 rounded-md overflow-hidden text-slate-900 shadow-xs print:shadow-none flex flex-col justify-between"
-        style={getPrintTypographyStyleVars(printTypography)}
+        className={`relative overflow-hidden rounded-[12px] text-white select-none flex flex-col justify-between ${
+          forPrint ? 'w-[86mm] h-[54mm]' : 'w-full max-w-[430px] aspect-[86/54]'
+        }`}
+        style={{
+          background: cardFrontBg,
+          border: `${isKs ? '1.5px' : '1px'} solid ${accentBorder}`,
+          boxShadow: forPrint
+            ? 'none'
+            : isKs
+            ? '0 14px 32px -12px rgba(212, 175, 55, 0.35)'
+            : '0 12px 28px -14px rgba(15, 23, 42, 0.45)'
+        }}
       >
-        {/* Header Resmi Instansi */}
+        {isKs ? (
+          <KepalaSekolahExclusiveBackdrop />
+        ) : (
+          <GtkFuturisticVectorBackdrop variant={isGuru ? 'guru' : 'tendik'} />
+        )}
+
+        {/* Header */}
         <div
-          className={`px-3.5 py-2.5 text-white flex items-center justify-between gap-2.5 ${
-            isGuru ? 'bg-slate-900' : 'bg-emerald-900'
+          className={`relative z-10 flex items-center justify-between gap-2 ${
+            forPrint ? 'px-[3.5mm] pt-[2.8mm] pb-[1.2mm]' : 'px-4 pt-3.5 pb-1.5'
           }`}
         >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded bg-white/95 p-0.5 shrink-0 flex items-center justify-center overflow-hidden">
+          <div className="flex items-center gap-2 min-w-0">
+            <div
+              className={`rounded-full bg-white/95 shrink-0 flex items-center justify-center overflow-hidden border ${
+                forPrint ? 'w-[7mm] h-[7mm] p-[0.4mm]' : 'w-9 h-9 p-0.5'
+              }`}
+              style={{ borderColor: accentBorder }}
+            >
               {resolvedSchoolLogo ? (
                 <img
                   src={resolvedSchoolLogo}
@@ -791,102 +932,317 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
                   className="w-full h-full object-contain"
                 />
               ) : profile.logoType === 'default' || profile.logoType === 'default_vector' ? (
-                <Sman9SurabayaLogoSvg className="w-7 h-7" />
+                <Sman9SurabayaLogoSvg className="w-full h-full" />
               ) : (
-                <PemprovJatimLogo className="w-7 h-7" />
+                <PemprovJatimLogo className="w-full h-full" />
               )}
             </div>
-            <div className="min-w-0">
-              <div className="text-[9px] uppercase tracking-widest text-slate-300 font-semibold truncate">
-                Kartu Master Data {isGuru ? 'Guru' : 'Tendik'}
+            <div className="min-w-0 leading-tight">
+              <div
+                className={`uppercase tracking-[0.16em] font-bold truncate flex items-center gap-1 ${accentText} ${
+                  forPrint ? 'text-[4.6pt]' : 'text-[8px]'
+                }`}
+              >
+                {isKs && <Crown className={forPrint ? 'w-[2.2mm] h-[2.2mm]' : 'w-3 h-3'} />}
+                <span>
+                  {isKs
+                    ? 'Executive Leadership ID'
+                    : isGuru
+                    ? 'Kartu Digital Pendidik'
+                    : 'Kartu Digital Tendik'}
+                </span>
               </div>
-              <div className="text-xs font-extrabold uppercase tracking-tight truncate">
+              <div
+                className={`font-black uppercase tracking-tight truncate text-white ${
+                  forPrint ? 'text-[7.2pt]' : 'text-[12px]'
+                }`}
+                style={isKs ? { fontFamily: "'Cinzel', 'Playfair Display', Georgia, serif" } : undefined}
+              >
                 {profile.namaSekolah}
               </div>
             </div>
           </div>
 
-          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-white/15 border border-white/25 shrink-0">
-            {item.statusBucket}
+          <div className="flex flex-col items-end gap-0.5 shrink-0">
+            <SmartCardChipSvg
+              tone={isKs ? 'gold' : isGuru ? 'cyan' : 'emerald'}
+              className={forPrint ? 'w-[6.5mm] h-[4.6mm]' : 'w-7 h-5'}
+            />
+            <span
+              className={`rounded font-mono font-bold border uppercase ${accentBadge} ${
+                forPrint ? 'px-[1.2mm] py-[0.2mm] text-[4pt]' : 'px-1.5 py-0 text-[7.5px]'
+              }`}
+            >
+              {isKs ? 'KEPALA SEKOLAH' : item.statusBucket}
+            </span>
+          </div>
+        </div>
+
+        {/* Body */}
+        <div
+          className={`relative z-10 flex items-center flex-1 ${
+            forPrint ? 'px-[3.5mm] py-[1.2mm] gap-[2.8mm]' : 'px-4 py-2 gap-3.5'
+          }`}
+        >
+          {/* Portrait */}
+          <div
+            className={`relative rounded-[7px] bg-slate-900/60 overflow-hidden shrink-0 flex items-center justify-center group ${
+              forPrint ? 'w-[17.5mm] h-[23mm]' : 'w-[72px] h-[94px]'
+            }`}
+            style={{
+              border: `2px solid ${photoBorder}`,
+              boxShadow: isKs && !forPrint ? '0 0 0 2px rgba(212,175,55,0.28)' : undefined
+            }}
+          >
+            {item.fotoUrl ? (
+              <img
+                src={item.fotoUrl}
+                alt={item.displayName}
+                className="w-full h-full object-cover object-top"
+              />
+            ) : (
+              <span className={`font-extrabold ${accentText} ${forPrint ? 'text-[9pt]' : 'text-lg'}`}>
+                {getInitials(item.displayName)}
+              </span>
+            )}
+            {interactive && canEdit && !item.isSyntheticKs && (
+              <button
+                type="button"
+                onClick={() => triggerPhotoUploadFor(item)}
+                className="absolute inset-0 bg-slate-950/70 text-white opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center text-[9px] font-semibold cursor-pointer"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                <span>Foto</span>
+              </button>
+            )}
+          </div>
+
+          {/* Info */}
+          <div className="flex-1 min-w-0 leading-snug">
+            <div
+              className={`font-extrabold leading-tight line-clamp-2 ${
+                isKs ? 'text-amber-50' : 'text-white'
+              } ${forPrint ? 'text-[7.6pt] mb-[0.6mm]' : 'text-[13px] mb-1'}`}
+              style={isKs ? { fontFamily: "'Playfair Display', Georgia, serif" } : undefined}
+            >
+              {item.displayName}
+            </div>
+            <div
+              className={`font-semibold truncate ${accentText} ${
+                forPrint ? 'text-[5.2pt] mb-[1mm]' : 'text-[9.5px] mb-1.5'
+              }`}
+            >
+              {isKs ? item.pangkatGolongan : `${item.jabatan} · ${item.tugasUtama}`}
+            </div>
+
+            <div
+              className={`grid text-slate-200 ${
+                forPrint
+                  ? 'grid-cols-[10mm_1fr] gap-y-[0.4mm] text-[4.8pt]'
+                  : 'grid-cols-[44px_1fr] gap-y-0.5 text-[9.5px]'
+              }`}
+            >
+              <span className="opacity-70">NIP</span>
+              <span className="font-mono font-bold tabular-nums truncate">: {item.nip}</span>
+
+              <span className="opacity-70">{isKs ? 'NPSN' : 'NUPTK'}</span>
+              <span className="font-mono tabular-nums truncate">
+                : {isKs ? profile.npsn || '-' : item.nuptk}
+              </span>
+
+              <span className="opacity-70">Gol.</span>
+              <span className="truncate">: {item.pangkatGolongan}</span>
+
+              <span className="opacity-70">ID</span>
+              <span className={`font-mono font-bold truncate ${accentText}`}>
+                : {qrisInfo.pairingCode}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Footer with QR Absen Masuk/Pulang */}
+        <div
+          className={`relative z-10 flex items-end justify-between gap-2 ${
+            forPrint ? 'px-[3.5mm] pb-[2.4mm]' : 'px-4 pb-3'
+          }`}
+        >
+          <div className="min-w-0 leading-tight">
+            <div
+              className={`font-semibold truncate ${accentText} ${
+                forPrint ? 'text-[4.6pt]' : 'text-[8.5px]'
+              }`}
+            >
+              Absen Masuk / Pulang · Pembayaran QRIS
+            </div>
+            <div
+              className={`text-slate-300/80 font-mono truncate ${
+                forPrint ? 'text-[4.2pt]' : 'text-[8px]'
+              }`}
+            >
+              {profile.website?.replace(/^https?:\/\//i, '') || 'sman9surabaya.sch.id'} · {item.hp}
+            </div>
+          </div>
+
+          {showQrCode && (
+            <div className="flex flex-col items-center shrink-0">
+              <div
+                className="bg-white rounded p-[1.5px] border"
+                style={{ borderColor: accentBorder }}
+              >
+                <ExamCardBarcode
+                  value={presensiUrl}
+                  mode="qr_link"
+                  size={forPrint ? 26 : 38}
+                />
+              </div>
+              <span
+                className={`uppercase font-extrabold tracking-wider mt-[1px] ${accentText} ${
+                  forPrint ? 'text-[3.6pt]' : 'text-[6.5px]'
+                }`}
+              >
+                QR Absen
+              </span>
+            </div>
+          )}
+        </div>
+      </article>
+    );
+
+    const renderBack = () => (
+      <article
+        className={`relative overflow-hidden rounded-[12px] text-white select-none flex flex-col justify-between ${
+          forPrint ? 'w-[86mm] h-[54mm]' : 'w-full max-w-[430px] aspect-[86/54]'
+        }`}
+        style={{
+          background: cardFrontBg,
+          border: `${isKs ? '1.5px' : '1px'} solid ${accentBorder}`,
+          boxShadow: forPrint ? 'none' : '0 12px 28px -14px rgba(15, 23, 42, 0.45)'
+        }}
+      >
+        {isKs ? (
+          <KepalaSekolahExclusiveBackdrop />
+        ) : (
+          <GtkFuturisticVectorBackdrop variant={isGuru ? 'guru' : 'tendik'} />
+        )}
+
+        <div
+          className={`relative z-10 flex items-center justify-between gap-2 border-b ${
+            forPrint ? 'px-[3.5mm] pt-[2.8mm] pb-[1.2mm]' : 'px-4 pt-3 pb-1.5'
+          }`}
+          style={{ borderColor: isKs ? 'rgba(212,175,55,0.35)' : 'rgba(148,163,184,0.28)' }}
+        >
+          <span
+            className={`font-extrabold uppercase tracking-wider truncate ${accentText} ${
+              forPrint ? 'text-[5.4pt]' : 'text-[9.5px]'
+            }`}
+          >
+            {isKs ? 'Executive QRIS & Pengesahan' : 'Kartu Absen & Penyandingan QRIS'}
+          </span>
+          <span className={`font-mono font-bold ${accentText} ${forPrint ? 'text-[4.6pt]' : 'text-[8.5px]'}`}>
+            {qrisInfo.pairingCode}
           </span>
         </div>
 
-        {/* Body Kartu: Foto 3:4 + Identitas Utama */}
-        <div className="p-3.5 flex gap-3.5 items-start flex-1">
-          {renderPhotoBox(item, 'w-22 h-29', interactive)}
+        <div
+          className={`relative z-10 flex flex-1 items-center gap-3 ${
+            forPrint ? 'px-[3.5mm] py-[1.6mm]' : 'px-4 py-2.5'
+          }`}
+        >
+          <div className="flex-1 min-w-0 space-y-1.5">
+            <ol
+              className={`list-decimal list-inside space-y-0.5 text-slate-200 ${
+                forPrint ? 'text-[4.4pt] leading-tight' : 'text-[8.2px] leading-snug'
+              }`}
+            >
+              <li>Pindai QR sisi depan untuk Absen Masuk &amp; Pulang.</li>
+              <li>Pindai QRIS ini untuk transaksi koperasi/kantin sekolah.</li>
+              <li>Identitas resmi {item.roleLabel} {profile.namaSekolah}.</li>
+            </ol>
 
-          <div className="flex-1 min-w-0 space-y-1.5 text-[11px]">
-            <div>
-              <div className="font-extrabold text-slate-950 text-[13px] leading-tight">
-                {item.displayName}
+            <div
+              className={`pt-1.5 border-t border-white/15 ${
+                forPrint ? 'text-[4.2pt]' : 'text-[7.8px]'
+              }`}
+            >
+              <div className={`font-bold truncate ${accentText}`}>
+                {integrationSettings.qrisMerchantName || `Koperasi / Kantin ${profile.namaSekolah}`}
               </div>
-              <div className="text-[10px] font-semibold text-slate-600 mt-0.5">
-                {item.jabatan} · {item.tugasUtama}
+              <div className="font-mono text-slate-300 truncate">
+                NMID: {integrationSettings.qrisNmid || 'Atur di Kartu Pelajar › QRIS'}
+              </div>
+              <div className="text-slate-400 truncate">
+                Limit {formatRupiah(integrationSettings.qrisDailyLimit)}/hr · {integrationSettings.qrisPeruntukan || 'Multi-fungsi'}
               </div>
             </div>
+          </div>
 
-            <div className="grid grid-cols-[72px_1fr] gap-y-0.5 text-[10.5px] pt-1 border-t border-slate-200">
-              <span className="text-slate-500">NIP</span>
-              <span className="font-mono font-bold text-slate-900 tabular-nums truncate">
-                : {item.nip}
+          <div
+            className={`bg-white rounded-lg shrink-0 flex flex-col items-center shadow-sm ${
+              forPrint ? 'p-[1.2mm] w-[24mm]' : 'p-2 w-[108px]'
+            }`}
+            style={{ border: `1.5px solid ${accentBorder}` }}
+          >
+            <div className="w-full flex items-center justify-between mb-0.5">
+              <span className={`font-black text-slate-950 ${forPrint ? 'text-[5pt]' : 'text-[9.5px]'}`}>
+                QRIS
               </span>
-
-              <span className="text-slate-500">NUPTK</span>
-              <span className="font-mono text-slate-800 tabular-nums truncate">
-                : {item.nuptk}
-              </span>
-
-              <span className="text-slate-500">Golongan</span>
-              <span className="font-medium text-slate-900 truncate">
-                : {item.pangkatGolongan} ({item.statusPegawai})
-              </span>
-
-              <span className="text-slate-500">TTL</span>
-              <span className="text-slate-800 truncate">
-                : {item.tempatLahir}, {item.tanggalLahir}
-              </span>
-
-              <span className="text-slate-500">Kontak HP</span>
-              <span className="font-mono text-slate-900 tabular-nums truncate">
-                : {item.hp}
-              </span>
-
-              <span className="text-slate-500">Alamat</span>
-              <span className="text-slate-700 line-clamp-2 leading-tight">
-                : {item.alamatLengkap}
+              <span className={`font-bold text-slate-500 ${forPrint ? 'text-[3.4pt]' : 'text-[6.5px]'}`}>
+                GPN
               </span>
             </div>
+            {integrationSettings.qrisMode === 'uploaded_image' &&
+            integrationSettings.qrisUploadedImageUrl ? (
+              <img
+                src={integrationSettings.qrisUploadedImageUrl}
+                alt="QRIS"
+                className={forPrint ? 'w-[18mm] h-[18mm] object-contain' : 'w-[76px] h-[76px] object-contain'}
+              />
+            ) : (
+              <ExamCardBarcode
+                value={qrisInfo.payload}
+                mode="qr_link"
+                size={forPrint ? 48 : 76}
+              />
+            )}
+            <span className={`font-mono font-bold text-slate-700 mt-0.5 truncate max-w-full ${forPrint ? 'text-[3.3pt]' : 'text-[6.5px]'}`}>
+              {qrisInfo.isOfficialEmvco ? 'CRC16 VALID' : qrisInfo.pairingCode}
+            </span>
           </div>
         </div>
 
-        {/* Footer Kartu: QR Verifikasi & Pengesahan Mini */}
-        <div className="px-3.5 py-2 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 text-[9.5px]">
-          <div className="flex items-center gap-2 min-w-0">
-            {showQrCode && (
-              <div className="bg-white p-0.5 border border-slate-200 rounded shrink-0">
-                <ExamCardBarcode value={qrPayload} mode="qr_link" size={34} />
-              </div>
-            )}
-            <div className="min-w-0 text-slate-600 leading-tight">
-              <div className="font-semibold text-slate-800 truncate">
-                {profile.website?.replace(/^https?:\/\//i, '') || 'sman9surabaya.sch.id'}
-              </div>
-              <div className="font-mono text-[9px] text-slate-500 truncate">
-                Email: {item.email}
-              </div>
-            </div>
+        <div
+          className={`relative z-10 flex items-end justify-between gap-2 ${
+            forPrint ? 'px-[3.5mm] pb-[2.2mm]' : 'px-4 pb-2.5'
+          }`}
+        >
+          <div className={`min-w-0 text-slate-300/80 ${forPrint ? 'text-[4pt]' : 'text-[7.5px]'}`}>
+            <div className="font-semibold text-white truncate">{profile.namaSekolah}</div>
+            <div className="truncate">{profile.alamat || '-'}</div>
           </div>
-
           {showSignatureStamp && (
-            <div className="text-right shrink-0 leading-tight">
-              <div className="text-[8.5px] text-slate-500">Kepala Sekolah,</div>
-              <div className="font-bold text-slate-900 text-[9.5px] mt-1 underline">
+            <div className={`text-right shrink-0 leading-tight ${forPrint ? 'text-[4pt]' : 'text-[7.5px]'}`}>
+              <div className="text-slate-400">Ditetapkan di {profile.kota || 'Surabaya'}</div>
+              <div className={`font-bold underline mt-0.5 ${accentText}`}>
                 {profile.kepalaSekolah || 'Kepala Sekolah'}
               </div>
             </div>
           )}
         </div>
       </article>
+    );
+
+    return (
+      <div
+        key={item.id}
+        className={`print-card-avoid flex flex-wrap items-center justify-center ${
+          forPrint ? 'gap-[4mm]' : 'gap-4'
+        }`}
+        style={getPrintTypographyStyleVars(printTypography)}
+      >
+        {(sideMode === 'both' || sideMode === 'front') && renderFront()}
+        {(sideMode === 'both' || sideMode === 'back') && renderBack()}
+      </div>
     );
   };
 
@@ -984,6 +1340,19 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
                 <span>Galeri Kartu</span>
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setShowGtkScanPanel(prev => !prev)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border cursor-pointer ${
+                showGtkScanPanel
+                  ? 'bg-cyan-700 text-white border-cyan-700'
+                  : 'bg-cyan-50 hover:bg-cyan-100 text-cyan-900 border-cyan-300'
+              }`}
+            >
+              <ScanLine className="w-3.5 h-3.5" />
+              <span>{showGtkScanPanel ? 'Tutup Scan Absen' : 'Scan Absen Masuk/Pulang'}</span>
+            </button>
 
             <button
               type="button"
@@ -1086,9 +1455,10 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
             className="px-2.5 py-1.5 border border-slate-300 rounded-md bg-white font-medium text-slate-800"
             aria-label="Filter Kategori GTK"
           >
-            <option value="all">Semua GTK ({stats.total})</option>
-            <option value="guru">Guru / Pendidik ({stats.guruCount})</option>
-            <option value="tendik">Tendik / Karyawan ({stats.tendikCount})</option>
+            <option value="all">Semua GTK &amp; KS ({unifiedList.length})</option>
+            <option value="kepala_sekolah">Kepala Sekolah (Eksklusif)</option>
+            <option value="guru">Guru / Pendidik (Futuristis)</option>
+            <option value="tendik">Tendik / Karyawan (Futuristis)</option>
           </select>
 
           <select
@@ -1120,9 +1490,22 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
             className="px-2.5 py-1.5 border border-blue-300 rounded-md bg-blue-50 font-semibold text-blue-900"
             aria-label="Format Kartu"
           >
-            <option value="profil_individu">Format 1: Profil Biodata Lengkap (1/Hal)</option>
-            <option value="kartu_id">Format 2: Kartu ID GTK Ringkas (4/Hal)</option>
+            <option value="kartu_id">Kartu ID Futuristis &amp; Eksklusif (CR80)</option>
+            <option value="profil_individu">Profil Biodata Lengkap (1/Hal)</option>
           </select>
+
+          {cardMode === 'kartu_id' && (
+            <select
+              value={sideMode}
+              onChange={e => setSideMode(e.target.value as CardSideMode)}
+              className="px-2.5 py-1.5 border border-cyan-300 rounded-md bg-cyan-50 font-semibold text-cyan-900"
+              aria-label="Sisi Kartu"
+            >
+              <option value="both">Depan &amp; Belakang (QRIS)</option>
+              <option value="front">Depan (Absen QR)</option>
+              <option value="back">Belakang (QRIS)</option>
+            </select>
+          )}
 
           <select
             value={paperSize}
@@ -1208,6 +1591,18 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
           />
         </div>
       </div>
+
+      {/* Optional Embedded GTK Scan Absen Masuk & Pulang Portal */}
+      {showGtkScanPanel && (
+        <div className="no-print">
+          <PresensiGtkScanPortal
+            profile={profile}
+            guruList={guruList}
+            tendikList={tendikList}
+            settings={integrationSettings}
+          />
+        </div>
+      )}
 
       {/* Main Content Area (No Print - Screen Workspace) */}
       <div className="no-print">
@@ -1360,7 +1755,7 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
                 {cardMode === 'profil_individu' ? (
                   renderProfilIndividuCard(selectedItem, true)
                 ) : (
-                  <div className="max-w-lg mx-auto">
+                  <div className="bg-white border border-slate-200 rounded-lg p-6 shadow-xs">
                     {renderCompactIdCard(selectedItem, true)}
                   </div>
                 )}
@@ -1425,9 +1820,9 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-4">
+          <div className="flex flex-col gap-[5mm] items-center">
             {printItems.map(item => (
-              <div key={`print-id-${item.id}`} className="print-card-avoid">
+              <div key={`print-id-${item.id}`} className="print-card-avoid p-[2mm] border border-dashed border-slate-300">
                 {renderCompactIdCard(item, false)}
               </div>
             ))}

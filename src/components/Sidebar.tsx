@@ -333,6 +333,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
             shortLabel: 'Kohort Siswa',
             icon: ArrowLeftRight,
             roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
+          },
+          {
+            id: 'kartu-pelajar',
+            label: 'Kartu Pelajar (X, XI, XII & QRIS)',
+            shortLabel: 'Kartu Pelajar',
+            icon: IdCard,
+            roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
           }
         ]
       },
