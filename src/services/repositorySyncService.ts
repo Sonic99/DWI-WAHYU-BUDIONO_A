@@ -721,7 +721,7 @@ class RepositorySyncEngine {
       archCursor = snap.docs[snap.docs.length - 1];
     }
 
-    // Fetch latest page of activityLogs IDs to deduplicate log writes
+    // Fetch latest page of active activityLogs IDs (matches composite index in firestore.indexes.json)
     try {
       const logSnap = await getDocs(
         query(
@@ -787,20 +787,34 @@ class RepositorySyncEngine {
       await this.ensureCloudInventoryScanned(user);
 
       const nowMs = Date.now();
-      const deviceId = getOrCreateDeviceId();
+      const deviceId = getOrCreateDeviceId().trim().slice(0, 128) || `dev-${nowMs.toString(36)}`;
       const profile = getStoredSchoolProfile();
       const metaPath = `repositories/${user.uid}`;
       const metaRef = doc(db, 'repositories', user.uid);
-      const parentExists = this.knownCloudDocsExist.has('__meta__');
 
+      // Guard against stale cache when metaRef already exists remotely (prevents set() overwriting immutable createdAt)
+      let parentExists = this.knownCloudDocsExist.has('__meta__');
+      if (!parentExists) {
+        try {
+          const checkMetaSnap = await getDoc(metaRef);
+          if (checkMetaSnap.exists()) {
+            parentExists = true;
+            this.knownCloudDocsExist.add('__meta__');
+          }
+        } catch (err) {
+          handleFirestoreError(err, OperationType.GET, metaPath);
+        }
+      }
+
+      const safeModules = snap.modules.slice(0, 50);
       const baseMetaFields = {
         ownerId: user.uid,
-        checksum: snap.checksum,
-        totalRecords: Math.max(0, Math.trunc(snap.totalRecords)),
-        moduleCount: snap.modules.length,
+        checksum: (snap.checksum || 'v1-empty').slice(0, 128),
+        totalRecords: Math.min(1_000_000, Math.max(0, Math.trunc(Number(snap.totalRecords) || 0))),
+        moduleCount: Math.min(50, Math.max(0, safeModules.length)),
         isCleared: Boolean(snap.isCleared),
         deviceId,
-        lastSyncEpochMs: nowMs,
+        lastSyncEpochMs: Math.max(0, Math.trunc(nowMs)),
         schoolName: (profile.namaSekolah || 'SMA Negeri 9 Surabaya').slice(0, 200),
         ownerEmail: (user.email || '').slice(0, 200)
       };
@@ -836,26 +850,37 @@ class RepositorySyncEngine {
       });
 
       // 2. Changed Module Documents
-      for (const mod of snap.modules) {
+      const seenModuleKeys = new Set<string>();
+      for (const mod of safeModules) {
+        const safeModKey = toValidFirestoreId(mod.moduleKey, 'mod').slice(0, 64);
+        if (!safeModKey || seenModuleKeys.has(safeModKey)) continue;
+        seenModuleKeys.add(safeModKey);
+
         const compactPayload = fitCloudPayloadWithinLimit(mod.moduleKey, mod.payload);
-        const modChecksum = computeDeterministicHash([mod.recordCount, compactPayload]);
-        if (this.knownCloudModuleChecksums[mod.moduleKey] === modChecksum && !snap.isCleared) {
+        // Ensure payload map never exceeds firestore.rules 40-key limit
+        const payloadKeys = Object.keys(compactPayload);
+        if (payloadKeys.length > 40) continue;
+
+        const modChecksum = computeDeterministicHash([mod.recordCount, compactPayload]).slice(0, 128);
+        if (this.knownCloudModuleChecksums[safeModKey] === modChecksum && !snap.isCleared) {
           continue;
         }
 
-        const modRef = doc(db, 'repositories', user.uid, 'modules', mod.moduleKey);
-        const modExists = this.knownCloudDocsExist.has(`mod:${mod.moduleKey}`);
+        const modRef = doc(db, 'repositories', user.uid, 'modules', safeModKey);
+        const modExists = this.knownCloudDocsExist.has(`mod:${safeModKey}`);
         const isModCleared = snap.isCleared && OPERATIONAL_MODULE_KEYS.has(mod.moduleKey);
-        const safeRecordCount = isModCleared ? 0 : Math.max(0, Math.trunc(mod.recordCount || 0));
+        const safeRecordCount = isModCleared
+          ? 0
+          : Math.min(500_000, Math.max(0, Math.trunc(Number(mod.recordCount) || 0)));
         const modGroup = getModuleGroup(mod.moduleKey);
 
-        pendingModuleChecksums[mod.moduleKey] = modChecksum;
+        pendingModuleChecksums[safeModKey] = modChecksum;
 
         ops.push(batch => {
           if (!modExists) {
             batch.set(modRef, {
               ownerId: user.uid,
-              moduleKey: mod.moduleKey,
+              moduleKey: safeModKey,
               moduleGroup: modGroup,
               checksum: modChecksum,
               recordCount: safeRecordCount,
@@ -892,10 +917,11 @@ class RepositorySyncEngine {
           rawItem?.id || `${rawItem?.year || 2026}_${rawItem?.month || 1}`,
           'arch'
         );
+        if (activeArchiveIds.has(archiveId)) continue;
         activeArchiveIds.add(archiveId);
         const year = Math.min(2100, Math.max(2000, Math.trunc(Number(rawItem?.year) || 2026)));
         const month = Math.min(12, Math.max(1, Math.trunc(Number(rawItem?.month) || 1)));
-        const label = String(rawItem?.label || `${month}/${year}`).slice(0, 160);
+        const label = (String(rawItem?.label || '').trim() || `${month}/${year}`).slice(0, 160);
         const employeeCount = Math.min(
           5000,
           Math.max(
@@ -991,23 +1017,60 @@ class RepositorySyncEngine {
         });
       }
 
-      // 4. Normalized Subcollection: activityLogs/{logId} (only push newly created/unseen log items!)
+      // 4. Normalized Subcollection: activityLogs/{logId}
+      // Deduplicate IDs and verify existence for uncached candidate IDs so batch.set() never overwrites an existing log doc.
       const auditMod = snap.modules.find(m => m.moduleKey === 'audit_logs');
       const auditItems = Array.isArray(auditMod?.payload?.items)
         ? (auditMod.payload.items as any[])
         : [];
+      const candidateLogs: Array<{ id: string; raw: any }> = [];
+      const seenLogIds = new Set<string>();
       for (const rawLog of auditItems.slice(0, 40)) {
         const logId = toValidFirestoreId(rawLog?.id, 'log');
+        if (seenLogIds.has(logId)) continue;
+        seenLogIds.add(logId);
         if (this.knownCloudLogIds.has(logId) && !snap.isCleared) continue;
+        candidateLogs.push({ id: logId, raw: rawLog });
+      }
+
+      // Check Firestore existence via direct getDoc (index-free, catches cleared & older logs too)
+      const uncachedLogIds = candidateLogs
+        .map(c => c.id)
+        .filter(id => !this.knownCloudDocsExist.has(`log:${id}`));
+      for (let start = 0; start < uncachedLogIds.length; start += 10) {
+        const slice = uncachedLogIds.slice(start, start + 10);
+        try {
+          const snaps = await Promise.all(
+            slice.map(id => getDoc(doc(db, 'repositories', user.uid, 'activityLogs', id)))
+          );
+          snaps.forEach((docSnap, idx) => {
+            if (docSnap.exists()) {
+              const id = slice[idx];
+              this.knownCloudDocsExist.add(`log:${id}`);
+              this.knownCloudLogIds.add(id);
+            }
+          });
+        } catch (err) {
+          handleFirestoreError(err, OperationType.GET, `repositories/${user.uid}/activityLogs`);
+        }
+      }
+
+      for (const { id: logId, raw: rawLog } of candidateLogs) {
+        const logExists = this.knownCloudDocsExist.has(`log:${logId}`);
+        if (logExists && !snap.isCleared) continue;
 
         const logRef = doc(db, 'repositories', user.uid, 'activityLogs', logId);
-        const logExists = this.knownCloudDocsExist.has(`log:${logId}`);
-        const timestampIso = String(rawLog?.timestamp || new Date().toISOString()).slice(0, 48);
+        const rawTs = String(rawLog?.timestamp || '').trim().slice(0, 48);
+        const timestampIso = rawTs.length >= 10 ? rawTs : new Date().toISOString();
         const parsedMs = Date.parse(timestampIso);
         const timestampMs = Number.isFinite(parsedMs) && parsedMs >= 0 ? Math.trunc(parsedMs) : nowMs;
-        const action = String(rawLog?.action || 'AKTIVITAS').slice(0, 80);
-        const actor = String(rawLog?.actor || user.displayName || 'Operator').slice(0, 120);
-        const detail = String(rawLog?.detail || '-').slice(0, 500);
+        const action = (String(rawLog?.action || '').trim() || 'AKTIVITAS').slice(0, 80);
+        const actor = (
+          String(rawLog?.actor || rawLog?.userName || '').trim() ||
+          String(user.displayName || '').trim() ||
+          'Operator'
+        ).slice(0, 120);
+        const detail = (String(rawLog?.detail || rawLog?.details || '').trim() || '-').slice(0, 500);
 
         pendingLogIds.push(logId);
         ops.push(batch => {
@@ -1163,6 +1226,7 @@ class RepositorySyncEngine {
         isClearedZero: localSnap.isCleared
       };
     }
+    this.knownCloudDocsExist.add('__meta__');
     const data = metaSnap.data();
     if (data.isCleared) {
       clearEntireDatabaseToZero();
@@ -1337,7 +1401,11 @@ class RepositorySyncEngine {
       handleFirestoreError(err, OperationType.LIST, `repositories/${user.uid}/activityLogs`);
     }
 
-    this.hasScannedCloudInventory = true;
+    // Only mark inventory scanned after a full (non-incremental) pull;
+    // incremental pulls skip unchanged docs so they cannot prove absence of older docs.
+    if (!incrementalOnly) {
+      this.hasScannedCloudInventory = false;
+    }
     const restoredModules = Object.keys(downloadedModulesMap).length;
     if (restoredModules > 0) {
       applyAllRepositoryModulesBundle(downloadedModulesMap);
@@ -1402,6 +1470,7 @@ class RepositorySyncEngine {
       metaRef,
       snapshot => {
         if (!snapshot.exists()) return;
+        this.knownCloudDocsExist.add('__meta__');
         const data = snapshot.data();
         const remoteChecksum = String(data.checksum || '');
         const remoteDeviceId = String(data.deviceId || '');
@@ -1606,6 +1675,63 @@ class RepositorySyncEngine {
       cursor: pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] : null,
       hasMore
     };
+  }
+
+  /**
+   * Membaca seluruh log audit cloud untuk satu jenis aksi tertentu (terpaginasi aman, maks 500 entri)
+   * memanfaatkan indeks komposit (ownerId, isCleared, action, timestampMs desc, __name__).
+   */
+  public async fetchAllCloudActivityLogsByAction(
+    action: string,
+    maxEntries = 500
+  ): Promise<CloudActivityLogItem[]> {
+    const user = this.currentFirebaseUser || auth.currentUser;
+    if (!user || !user.emailVerified) {
+      return [];
+    }
+    const results: CloudActivityLogItem[] = [];
+    let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+    const cap = Math.min(500, Math.max(10, maxEntries));
+    const pageSize = 50;
+
+    while (results.length < cap) {
+      const constraints: QueryConstraint[] = [
+        where('ownerId', '==', user.uid),
+        where('isCleared', '==', false),
+        where('action', '==', action),
+        orderBy('timestampMs', 'desc'),
+        orderBy(documentId()),
+        limit(pageSize)
+      ];
+      if (cursor) constraints.push(startAfter(cursor));
+
+      let snap;
+      try {
+        snap = await getDocs(
+          query(collection(db, 'repositories', user.uid, 'activityLogs'), ...constraints)
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, `repositories/${user.uid}/activityLogs`);
+      }
+
+      snap.forEach(d => {
+        const data = d.data();
+        results.push({
+          logId: String(data.logId || d.id),
+          action: String(data.action || '-'),
+          actor: String(data.actor || '-'),
+          detail: String(data.detail || '-'),
+          timestampIso: String(data.timestampIso || ''),
+          timestampMs: Number(data.timestampMs || 0),
+          isCleared: Boolean(data.isCleared)
+        });
+      });
+
+      if (snap.docs.length < pageSize) break;
+      cursor = snap.docs[snap.docs.length - 1];
+    }
+
+    return results.slice(0, cap);
   }
 
   /**

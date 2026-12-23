@@ -1983,7 +1983,12 @@ export interface SuketPipRecord {
   showDotsWhenEmpty: boolean;
   useDigitalTtd?: boolean;
   wpsDocUrl?: string;
+  createdAt?: string;
   updatedAt: string;
+  nomorUrutNumeric?: number;
+  statusArsip?: 'Aktif' | 'Direvisi' | 'Dipulihkan';
+  recoveredFrom?: 'audit_log_cloud' | 'audit_log_local' | 'surat_keluar' | 'internal_backup' | 'revision_vault';
+  recoveryNote?: string;
 }
 
 export interface SuratRekomendasiEligibleRow {

@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   AlertTriangle,
   X,
-  RotateCcw,
   Eraser,
   Archive,
   Edit3,
@@ -22,7 +21,13 @@ import {
   UserCheck,
   Landmark,
   ListChecks,
-  FolderArchive
+  FolderArchive,
+  ArchiveRestore,
+  FilePlus2,
+  Search,
+  Download,
+  CopyPlus,
+  AlertCircle
 } from 'lucide-react';
 import {
   SchoolProfile,
@@ -37,10 +42,26 @@ import {
   saveStoredSuketPipRecords,
   appendAuditLog
 } from '../services/storageService';
+import {
+  DEFAULT_SUKET_PIP_WPS_URL,
+  SuketArchiveSortMode,
+  cleanNomorUrutRaw,
+  computeSequenceSummary,
+  exportSuketPipArchiveExcel,
+  formatFullNomorSurat,
+  formatTanggalDashIndo,
+  generateNewSuketId,
+  getNomorSequenceKey,
+  getSuketStudentName,
+  parseNomorUrutNumber,
+  pushSuketRevisionVault,
+  sortSuketArchive
+} from '../services/suketPipArchiveService';
 import { PemprovJatimLogo } from './OfficialStamps';
 import { resolveDirectImageUrl } from './ExamCardBarcode';
 import { KodeKlasifikasiModal } from './KodeKlasifikasiModal';
 import { KeperluanSuratModal } from './KeperluanSuratModal';
+import { SuketPipRecoveryModal } from './SuketPipRecoveryModal';
 
 interface SuketPipViewProps {
   profile: SchoolProfile;
@@ -52,9 +73,6 @@ interface SuketPipViewProps {
   onOpenPiagamPipFolder?: () => void;
 }
 
-const DEFAULT_SUKET_PIP_WPS_URL =
-  'https://ap.wps.com/cms/docs/d/cbPaemcya1fIDNwG?platform=pc&refer=copylink&sa=601.1359';
-
 const toSafeHttpUrl = (raw?: string): string => {
   const trimmed = (raw || '').trim();
   if (!trimmed) return '';
@@ -64,18 +82,6 @@ const toSafeHttpUrl = (raw?: string): string => {
   } catch {
     return '';
   }
-};
-
-const BULAN_INDO = [
-  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
-  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
-];
-
-const formatTanggalDashIndo = (iso?: string): string => {
-  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return '';
-  const [y, m, d] = iso.split('-').map(Number);
-  if (!y || !m || !d) return iso;
-  return `${String(d).padStart(2, '0')}-${BULAN_INDO[m - 1]}-${y}`;
 };
 
 const createSampleRow = (): SuketPipRowItem => ({
@@ -169,24 +175,24 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
   onOpenPiagamPipFolder
 }) => {
   const [archive, setArchive] = useState<SuketPipRecord[]>(getStoredSuketPipRecords);
-  const [draft, setDraft] = useState<SuketPipRecord>(() => {
-    const existing = getStoredSuketPipRecords();
-    if (existing[0]) {
-      return {
-        ...createDefaultRecord(profile, false, existing[0].mode || 'pip_bank'),
-        ...existing[0]
-      };
-    }
-    return createDefaultRecord(profile, false, 'pip_bank');
-  });
+  // Start with a fresh draft (never preload existing[0] with its old ID) to prevent accidental overwrites.
+  const [draft, setDraft] = useState<SuketPipRecord>(() =>
+    createDefaultRecord(profile, false, 'pip_bank')
+  );
+  const [editingArchiveId, setEditingArchiveId] = useState<string | null>(null);
   const [sideTab, setSideTab] = useState<'form' | 'arsip'>('form');
   const [fontSizePt, setFontSizePt] = useState<number>(11);
   const [spacingMode, setSpacingMode] = useState<'rapat' | 'ideal' | 'lega'>('ideal');
   const [siswaSearch, setSiswaSearch] = useState('');
+  const [archiveSearch, setArchiveSearch] = useState('');
+  const [archiveModeFilter, setArchiveModeFilter] = useState<'ALL' | 'pip_bank' | 'siswa_aktif'>('ALL');
+  const [archiveYearFilter, setArchiveYearFilter] = useState<string>('ALL');
+  const [archiveSort, setArchiveSort] = useState<SuketArchiveSortMode>('nomor_desc');
   const [toast, setToast] = useState<{ text: string; tone: 'success' | 'error' | 'info' } | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [showKodeModal, setShowKodeModal] = useState(false);
   const [showKeperluanModal, setShowKeperluanModal] = useState(false);
+  const [showRecoveryModal, setShowRecoveryModal] = useState(false);
 
   const activeMode: 'pip_bank' | 'siswa_aktif' =
     draft.mode === 'siswa_aktif' ? 'siswa_aktif' : 'pip_bank';
@@ -266,9 +272,78 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
     return <span className="inline-block" style={{ minWidth: `${dotLen * 3.5}px` }}>&nbsp;</span>;
   };
 
-  const fullNomorSurat = `${draft.nomorKodeDepan || '400.3.8.8'} / ${
-    draft.nomorUrut?.trim() ? draft.nomorUrut.trim() : draft.showDotsWhenEmpty ? '...............' : '     '
-  } / ${draft.nomorKodeSatuan || '101.8.1.9'} / ${draft.nomorTahun || new Date().getFullYear()}`;
+  const fullNomorSurat = formatFullNomorSurat(
+    { ...draft, mode: activeMode },
+    draft.showDotsWhenEmpty
+  );
+
+  const archiveYears = useMemo(() => {
+    const years = new Set<string>();
+    archive.forEach(item => {
+      const y = (item.nomorTahun || '').trim();
+      if (y) years.add(y);
+    });
+    return Array.from(years).sort((a, b) => b.localeCompare(a));
+  }, [archive]);
+
+  const sequenceSummary = useMemo(
+    () => computeSequenceSummary(archive, archiveYearFilter === 'ALL' ? draft.nomorTahun : archiveYearFilter),
+    [archive, archiveYearFilter, draft.nomorTahun]
+  );
+
+  const archiveSeqSummaryView = useMemo(
+    () => computeSequenceSummary(archive, archiveYearFilter),
+    [archive, archiveYearFilter]
+  );
+
+  const duplicateNomorMatch = useMemo(() => {
+    const key = getNomorSequenceKey({ ...draft, mode: activeMode });
+    if (!key) return null;
+    return (
+      archive.find(
+        item =>
+          item.id !== editingArchiveId &&
+          getNomorSequenceKey(item) === key
+      ) || null
+    );
+  }, [archive, draft, activeMode, editingArchiveId]);
+
+  const duplicateKeySet = useMemo(
+    () => new Set(archiveSeqSummaryView.duplicateNomorKeys),
+    [archiveSeqSummaryView.duplicateNomorKeys]
+  );
+
+  const filteredSortedArchive = useMemo(() => {
+    const q = archiveSearch.trim().toLowerCase();
+    const filtered = archive.filter(item => {
+      const itemMode = item.mode === 'siswa_aktif' ? 'siswa_aktif' : 'pip_bank';
+      if (archiveModeFilter !== 'ALL' && itemMode !== archiveModeFilter) return false;
+      if (archiveYearFilter !== 'ALL' && (item.nomorTahun || '').trim() !== archiveYearFilter) return false;
+      if (!q) return true;
+      const hay = [
+        getSuketStudentName(item),
+        formatFullNomorSurat(item, false),
+        item.nomorUrut || '',
+        item.kelas || '',
+        item.nisn || '',
+        item.siswaNis || '',
+        item.keperluanKhusus || '',
+        item.namaBank || '',
+        item.nomorSkPip || '',
+        item.tanggalSuratText || item.tanggalSurat || '',
+        item.recoveryNote || ''
+      ]
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(q);
+    });
+    return sortSuketArchive(filtered, archiveSort);
+  }, [archive, archiveModeFilter, archiveYearFilter, archiveSearch, archiveSort]);
+
+  const editingRecord = useMemo(
+    () => (editingArchiveId ? archive.find(a => a.id === editingArchiveId) || null : null),
+    [archive, editingArchiveId]
+  );
 
   const displayTanggal = draft.useCustomTanggalText && draft.tanggalSuratText?.trim()
     ? draft.tanggalSuratText.trim()
@@ -301,23 +376,18 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
 
   const handleSwitchMode = (target: 'pip_bank' | 'siswa_aktif') => {
     if (target === activeMode) return;
-    const savedOfMode = archive.find(a => (a.mode || 'pip_bank') === target);
-    if (savedOfMode) {
-      setDraft({
-        ...createDefaultRecord(profile, false, target),
-        ...savedOfMode
-      });
-      showToast(
-        `Arsip ${target === 'siswa_aktif' ? 'Suket Siswa Aktif / Keperluan Khusus' : 'Suket Aktivasi Bank PIP'} dimuat.`,
-        'info'
-      );
-    } else {
-      setDraft(createDefaultRecord(profile, false, target));
-      showToast(
-        `Beralih ke format ${target === 'siswa_aktif' ? 'Suket Siswa Aktif / Kehilangan Buku Tabungan' : 'Suket Aktivasi Bank (PIP)'}.`,
-        'info'
-      );
+    // Always open a fresh draft when switching mode so existing archives are never accidentally overwritten
+    const nextDraft = createDefaultRecord(profile, false, target);
+    const seq = computeSequenceSummary(archive, nextDraft.nomorTahun);
+    if (seq.numberedCount > 0) {
+      nextDraft.nomorUrut = seq.nextSuggestedNomorUrut;
     }
+    setEditingArchiveId(null);
+    setDraft(nextDraft);
+    showToast(
+      `Beralih ke draf baru ${target === 'siswa_aktif' ? 'Suket Siswa Aktif / Kehilangan Tabungan' : 'Suket Aktivasi Bank (PIP)'}.`,
+      'info'
+    );
   };
 
   const handlePickSiswa = (siswaId: string) => {
@@ -371,42 +441,153 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
     showToast(`Data siswa ${s.nama.toUpperCase()} dimuat ke surat.`);
   };
 
+  // ALWAYS append a brand-new archive entry — NEVER overwrite an existing record
   const handleSaveToArchive = () => {
-    const stamped: SuketPipRecord = {
+    const nowIso = new Date().toISOString();
+    const newId = generateNewSuketId(activeMode);
+    const nomorClean = cleanNomorUrutRaw(draft.nomorUrut);
+    const newRecord: SuketPipRecord = {
       ...draft,
       mode: activeMode,
-      id: draft.id || `suket-${activeMode}-${Date.now()}`,
-      updatedAt: new Date().toISOString()
+      id: newId,
+      nomorUrut: nomorClean,
+      nomorUrutNumeric: parseNomorUrutNumber(nomorClean) ?? undefined,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      statusArsip: 'Aktif',
+      recoveredFrom: undefined,
+      recoveryNote: undefined
     };
-    const exists = archive.some(a => a.id === stamped.id);
-    const next = exists
-      ? archive.map(a => (a.id === stamped.id ? stamped : a))
-      : [stamped, ...archive];
-    setDraft(stamped);
+    const next = [newRecord, ...archive];
     setArchive(next);
     saveStoredSuketPipRecords(next);
+    // Keep editor in "new draft" state with a fresh ID so subsequent saves also append
+    setEditingArchiveId(null);
+    setDraft(prev => ({
+      ...prev,
+      id: generateNewSuketId(activeMode),
+      statusArsip: 'Aktif'
+    }));
+    const savedNomor = formatFullNomorSurat(newRecord, false);
+    const labelName = getSuketStudentName(newRecord) || 'Blanko';
     appendAuditLog(
       'SIMPAN_SUKET_PIP',
       activeMode === 'siswa_aktif'
-        ? `Menyimpan Suket Siswa Aktif (${stamped.siswaNama || 'Blanko'}) Nomor: ${fullNomorSurat}.`
-        : `Menyimpan Suket Aktivasi Bank/PIP (${stamped.rows[0]?.namaSiswa || 'Blanko'}) Nomor: ${fullNomorSurat}.`
+        ? `Menyimpan Suket Siswa Aktif (${labelName}) Nomor: ${savedNomor}.`
+        : `Menyimpan Suket Aktivasi Bank/PIP (${labelName}) Nomor: ${savedNomor}.`
     );
-    showToast(exists ? 'Arsip Surat Keterangan diperbarui.' : 'Surat Keterangan disimpan ke arsip.');
+    showToast(
+      `Tersimpan sebagai arsip baru (#${next.length}) — Nomor: ${savedNomor}. Arsip lama aman dan tidak tertimpa.`
+    );
+  };
+
+  // Explicit update ONLY when user intentionally loaded an existing archive record;
+  // automatically saves the previous version to the immutable revision vault first.
+  const handleUpdateEditingArchive = () => {
+    if (!editingArchiveId) return;
+    const oldRecord = archive.find(a => a.id === editingArchiveId);
+    if (!oldRecord) {
+      handleSaveToArchive();
+      return;
+    }
+    pushSuketRevisionVault(oldRecord, 'revisi');
+    const nowIso = new Date().toISOString();
+    const nomorClean = cleanNomorUrutRaw(draft.nomorUrut);
+    const updatedRecord: SuketPipRecord = {
+      ...draft,
+      mode: activeMode,
+      id: oldRecord.id,
+      nomorUrut: nomorClean,
+      nomorUrutNumeric: parseNomorUrutNumber(nomorClean) ?? undefined,
+      createdAt: oldRecord.createdAt || oldRecord.updatedAt || nowIso,
+      updatedAt: nowIso,
+      statusArsip: 'Direvisi'
+    };
+    const next = archive.map(a => (a.id === oldRecord.id ? updatedRecord : a));
+    setArchive(next);
+    saveStoredSuketPipRecords(next);
+    setDraft(updatedRecord);
+    const savedNomor = formatFullNomorSurat(updatedRecord, false);
+    const labelName = getSuketStudentName(updatedRecord) || 'Blanko';
+    appendAuditLog(
+      'SIMPAN_SUKET_PIP',
+      activeMode === 'siswa_aktif'
+        ? `Menyimpan Suket Siswa Aktif (${labelName}) Nomor: ${savedNomor}.`
+        : `Menyimpan Suket Aktivasi Bank/PIP (${labelName}) Nomor: ${savedNomor}.`
+    );
+    showToast(
+      'Arsip diperbarui. Versi sebelumnya otomatis diamankan ke Riwayat Revisi (dapat dipulihkan).',
+      'info'
+    );
+  };
+
+  const handleStartNewDraft = (blankMode = false) => {
+    const nextDraft = createDefaultRecord(profile, blankMode, activeMode);
+    if (!blankMode) {
+      const seq = computeSequenceSummary(archive, nextDraft.nomorTahun);
+      if (seq.numberedCount > 0) {
+        nextDraft.nomorUrut = seq.nextSuggestedNomorUrut;
+      }
+    }
+    setEditingArchiveId(null);
+    setDraft(nextDraft);
+    setSideTab('form');
+    showToast(
+      blankMode
+        ? 'Mode blanko titik-titik (.....) baru diaktifkan.'
+        : `Draf surat baru siap dibuat${nextDraft.nomorUrut ? ` (Saran No. Urut: ${nextDraft.nomorUrut})` : ''}.`,
+      'info'
+    );
+  };
+
+  const handleDuplicateArchive = (item: SuketPipRecord) => {
+    const mode = item.mode === 'siswa_aktif' ? 'siswa_aktif' : 'pip_bank';
+    const seq = computeSequenceSummary(archive, item.nomorTahun);
+    const copied: SuketPipRecord = {
+      ...createDefaultRecord(profile, false, mode),
+      ...item,
+      id: generateNewSuketId(mode),
+      nomorUrut: seq.numberedCount > 0 ? seq.nextSuggestedNomorUrut : '',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      statusArsip: 'Aktif',
+      recoveredFrom: undefined,
+      recoveryNote: undefined
+    };
+    setEditingArchiveId(null);
+    setDraft(copied);
+    setSideTab('form');
+    showToast('Salinan arsip baru dibuat (tidak menimpa arsip lama).', 'info');
+  };
+
+  const handleRestoreRecovered = (records: SuketPipRecord[]) => {
+    if (records.length === 0) return;
+    const existingIds = new Set(archive.map(a => a.id));
+    const prepared = records.map(r => {
+      const mode: 'pip_bank' | 'siswa_aktif' = r.mode === 'siswa_aktif' ? 'siswa_aktif' : 'pip_bank';
+      const safeId = existingIds.has(r.id) ? generateNewSuketId(mode) : r.id;
+      existingIds.add(safeId);
+      return {
+        ...r,
+        id: safeId,
+        nomorUrutNumeric: parseNomorUrutNumber(r.nomorUrut) ?? undefined,
+        statusArsip: 'Dipulihkan' as const
+      };
+    });
+    const next = [...prepared, ...archive];
+    setArchive(next);
+    saveStoredSuketPipRecords(next);
+    setArchiveSort('nomor_asc');
+    setSideTab('arsip');
+    appendAuditLog(
+      'PULIHKAN_SUKET_PIP',
+      `Memulihkan ${prepared.length} arsip Suket PIP yang tertimpa/hilang.`
+    );
+    showToast(`Berhasil memulihkan ${prepared.length} arsip Suket PIP ke daftar arsip!`);
   };
 
   const handleCreateBlank = () => {
-    setDraft(createDefaultRecord(profile, true, activeMode));
-    showToast('Mode blanko titik-titik (.....) diaktifkan.', 'info');
-  };
-
-  const handleLoadSample = () => {
-    setDraft(createDefaultRecord(profile, false, activeMode));
-    showToast(
-      activeMode === 'siswa_aktif'
-        ? 'Contoh Suket Siswa Aktif (kehilangan buku tabungan BNI PIP) dimuat.'
-        : 'Contoh Surat Keterangan PIP dimuat.',
-      'info'
-    );
+    handleStartNewDraft(true);
   };
 
   const handleSaveToSuratKeluar = () => {
@@ -449,11 +630,18 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
   };
 
   const handleDeleteArchive = (id: string) => {
+    const target = archive.find(a => a.id === id);
+    if (target) {
+      pushSuketRevisionVault(target, 'hapus');
+    }
     const next = archive.filter(a => a.id !== id);
     setArchive(next);
     saveStoredSuketPipRecords(next);
+    if (editingArchiveId === id) {
+      setEditingArchiveId(null);
+    }
     setConfirmDeleteId(null);
-    showToast('Arsip Suket PIP dihapus.');
+    showToast('Arsip dipindahkan dari daftar utama (salinan aman di Riwayat Hapus / Pulihkan Arsip).');
   };
 
   // Spaced city label for header (e.g. "S U R A B A Y A")
@@ -529,6 +717,15 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
             </select>
             <button
               type="button"
+              onClick={() => handleStartNewDraft(false)}
+              title="Buat draf surat baru dengan saran nomor urut berikutnya"
+              className="px-3 py-1.5 text-xs font-semibold bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-300 rounded-lg flex items-center gap-1.5 cursor-pointer"
+            >
+              <FilePlus2 className="w-3.5 h-3.5 text-sky-700" />
+              <span>Surat Baru</span>
+            </button>
+            <button
+              type="button"
               onClick={handleCreateBlank}
               className="px-3 py-1.5 text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg flex items-center gap-1.5 cursor-pointer"
             >
@@ -537,19 +734,21 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
             </button>
             <button
               type="button"
-              onClick={handleLoadSample}
-              className="px-3 py-1.5 text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-lg flex items-center gap-1.5 cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Contoh</span>
-            </button>
-            <button
-              type="button"
               onClick={handleSaveToArchive}
+              title="Selalu menyimpan sebagai arsip baru tanpa menimpa arsip sebelumnya"
               className="px-3 py-1.5 text-xs font-bold bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg flex items-center gap-1.5 cursor-pointer"
             >
               <Save className="w-3.5 h-3.5" />
-              <span>Simpan Arsip</span>
+              <span>Simpan Arsip Baru</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowRecoveryModal(true)}
+              title="Pindai dan pulihkan arsip Suket PIP yang tertimpa dari Log Audit, Surat Keluar, dan Backup"
+              className="px-3 py-1.5 text-xs font-semibold bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-300 rounded-lg flex items-center gap-1.5 cursor-pointer"
+            >
+              <ArchiveRestore className="w-3.5 h-3.5 text-purple-700" />
+              <span>Pulihkan Arsip</span>
             </button>
             {onSaveToSuratKeluar && (
               <button
@@ -659,6 +858,42 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
 
           {sideTab === 'form' ? (
             <div className="p-4 space-y-4 max-h-[82vh] overflow-y-auto text-xs">
+              {/* Banner when editing an existing archive record */}
+              {editingRecord && (
+                <div className="p-3 rounded-xl bg-sky-50 border border-sky-300 text-sky-950 space-y-2">
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 text-sky-700 shrink-0 mt-0.5" />
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold text-[11px]">
+                        Membuka Arsip: {getSuketStudentName(editingRecord) || '(Blanko)'}
+                      </div>
+                      <div className="text-[10.5px] font-mono text-sky-800">
+                        {formatFullNomorSurat(editingRecord, false)}
+                      </div>
+                      <p className="text-[10.5px] text-sky-900 mt-1">
+                        Tombol hijau <strong>Simpan Arsip Baru</strong> akan membuat arsip terpisah (tidak menimpa). Gunakan <strong>Perbarui Arsip Ini</strong> hanya jika ingin merevisi surat yang sama (versi lama otomatis tersimpan di Riwayat Revisi).
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleUpdateEditingArchive}
+                      className="px-2.5 py-1 text-[10.5px] font-bold bg-sky-700 hover:bg-sky-800 text-white rounded-lg cursor-pointer"
+                    >
+                      Perbarui Arsip Ini (Simpan Versi Lama)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleStartNewDraft(false)}
+                      className="px-2.5 py-1 text-[10.5px] font-semibold bg-white hover:bg-sky-100 text-sky-900 border border-sky-300 rounded-lg cursor-pointer"
+                    >
+                      Batal / Buat Draf Baru
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Toggle Dots & TTD */}
               <div className="flex flex-wrap items-center gap-3 p-2.5 rounded-xl bg-amber-50/70 border border-amber-200">
                 <label className="flex items-center gap-2 font-semibold text-amber-950 cursor-pointer">
@@ -782,6 +1017,37 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
                     />
                   </div>
                 </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+                  <button
+                    type="button"
+                    onClick={() => handlePatch({ nomorUrut: sequenceSummary.nextSuggestedNomorUrut })}
+                    className="px-2 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer"
+                  >
+                    Pakai No. Berikutnya: {sequenceSummary.nextSuggestedNomorUrut}
+                  </button>
+                  {sequenceSummary.lastNomorUrut && (
+                    <span className="text-slate-500 font-mono">
+                      Terakhir tercatat: <strong>{sequenceSummary.lastNomorUrut}</strong>
+                    </span>
+                  )}
+                </div>
+                {duplicateNomorMatch && (
+                  <div className="p-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-[10.5px] flex items-start gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                    <span>
+                      No. Urut <strong>{cleanNomorUrutRaw(draft.nomorUrut)}</strong> sudah dipakai oleh arsip{' '}
+                      <strong>{getSuketStudentName(duplicateNomorMatch) || '(Blanko)'}</strong>. Gunakan nomor berikutnya{' '}
+                      <button
+                        type="button"
+                        onClick={() => handlePatch({ nomorUrut: sequenceSummary.nextSuggestedNomorUrut })}
+                        className="underline font-bold cursor-pointer"
+                      >
+                        {sequenceSummary.nextSuggestedNomorUrut}
+                      </button>{' '}
+                      agar urutan surat rapi.
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Penandatangan */}
@@ -1275,72 +1541,232 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
               </div>
             </div>
           ) : (
-            <div className="divide-y divide-slate-100 max-h-[82vh] overflow-y-auto">
-              {archive.length === 0 ? (
-                <div className="p-8 text-center text-xs text-slate-500 space-y-2">
-                  <Archive className="w-7 h-7 text-slate-300 mx-auto" />
-                  <p>Belum ada arsip Suket PIP tersimpan.</p>
-                </div>
-              ) : (
-                archive.map(item => (
-                  <div key={item.id} className="p-3 hover:bg-slate-50 space-y-1.5 text-xs">
-                    <div className="flex items-start justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDraft({
-                            ...createDefaultRecord(profile, false, item.mode || 'pip_bank'),
-                            ...item
-                          });
-                          setSideTab('form');
-                          showToast('Arsip dimuat ke editor.', 'info');
-                        }}
-                        className="text-left min-w-0 flex-1 cursor-pointer"
-                      >
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded uppercase shrink-0 ${
-                              item.mode === 'siswa_aktif'
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-blue-100 text-blue-800'
-                            }`}
-                          >
-                            {item.mode === 'siswa_aktif' ? 'Aktif' : 'PIP'}
-                          </span>
-                          <span className="font-bold text-slate-900 truncate">
-                            {item.mode === 'siswa_aktif'
-                              ? item.siswaNama || '(Blanko Kosong)'
-                              : item.rows[0]?.namaSiswa || '(Blanko Kosong)'}
-                          </span>
-                        </div>
-                        <div className="text-[10.5px] text-slate-500 font-mono truncate mt-0.5">
-                          Kelas {item.kelas || '-'} · NISN {item.nisn || '-'}
-                        </div>
-                        <div className="text-[10px] text-slate-400">
-                          {item.tanggalSuratText || item.tanggalSurat}
-                        </div>
-                      </button>
-                      {confirmDeleteId === item.id ? (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteArchive(item.id)}
-                          className="px-2 py-1 text-[10px] font-bold bg-rose-600 text-white rounded cursor-pointer"
-                        >
-                          Hapus
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(item.id)}
-                          className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
+            <div className="flex flex-col max-h-[82vh] text-xs">
+              {/* Sequence Tracking Header */}
+              <div className="p-3 bg-slate-50 border-b border-slate-200 space-y-2.5">
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="p-2 rounded-lg bg-white border border-slate-200">
+                    <div className="text-[9.5px] font-bold uppercase text-slate-500">Total Arsip</div>
+                    <div className="text-sm font-black text-slate-900">{archiveSeqSummaryView.totalCount}</div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-white border border-slate-200">
+                    <div className="text-[9.5px] font-bold uppercase text-slate-500">No. Terakhir</div>
+                    <div className="text-sm font-black text-blue-700 font-mono">
+                      {archiveSeqSummaryView.lastNomorUrut || '-'}
                     </div>
                   </div>
-                ))
-              )}
+                  <div className="p-2 rounded-lg bg-white border border-emerald-200">
+                    <div className="text-[9.5px] font-bold uppercase text-emerald-700">Berikutnya</div>
+                    <div className="text-sm font-black text-emerald-800 font-mono">
+                      {archiveSeqSummaryView.nextSuggestedNomorUrut}
+                    </div>
+                  </div>
+                </div>
+
+                {archiveSeqSummaryView.missingNumbers.length > 0 && (
+                  <div className="p-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 text-[10.5px] space-y-1">
+                    <div className="flex items-center gap-1.5 font-bold">
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      <span>
+                        Terdeteksi {archiveSeqSummaryView.missingNumbers.length} celah urutan nomor surat:
+                      </span>
+                    </div>
+                    <div className="font-mono text-[10px] text-amber-900 break-words">
+                      {archiveSeqSummaryView.missingNumbers.slice(0, 20).join(', ')}
+                      {archiveSeqSummaryView.missingNumbers.length > 20 ? ' ...' : ''}
+                    </div>
+                  </div>
+                )}
+
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={archiveSearch}
+                    onChange={e => setArchiveSearch(e.target.value)}
+                    placeholder="Cari nama siswa, no. surat, NISN, kelas, keperluan..."
+                    className="w-full pl-8 pr-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-[11px]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  <select
+                    value={archiveModeFilter}
+                    onChange={e => setArchiveModeFilter(e.target.value as 'ALL' | 'pip_bank' | 'siswa_aktif')}
+                    className="px-2 py-1 bg-white border border-slate-300 rounded-lg text-[10.5px] font-semibold cursor-pointer"
+                  >
+                    <option value="ALL">Semua Jenis</option>
+                    <option value="pip_bank">PIP / Bank</option>
+                    <option value="siswa_aktif">Siswa Aktif</option>
+                  </select>
+                  <select
+                    value={archiveYearFilter}
+                    onChange={e => setArchiveYearFilter(e.target.value)}
+                    className="px-2 py-1 bg-white border border-slate-300 rounded-lg text-[10.5px] font-semibold cursor-pointer"
+                  >
+                    <option value="ALL">Semua Tahun</option>
+                    {archiveYears.map(y => (
+                      <option key={y} value={y}>{y}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={archiveSort}
+                    onChange={e => setArchiveSort(e.target.value as SuketArchiveSortMode)}
+                    className="px-2 py-1 bg-white border border-slate-300 rounded-lg text-[10.5px] font-semibold cursor-pointer"
+                  >
+                    <option value="nomor_asc">No. Urut ↑</option>
+                    <option value="nomor_desc">No. Urut ↓</option>
+                    <option value="terbaru">Terbaru</option>
+                    <option value="terlama">Terlama</option>
+                  </select>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowRecoveryModal(true)}
+                    className="flex-1 px-2.5 py-1.5 rounded-lg bg-purple-700 hover:bg-purple-800 text-white text-[10.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <ArchiveRestore className="w-3 h-3" />
+                    <span>Pulihkan Arsip Tertimpa</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={archive.length === 0}
+                    onClick={() => {
+                      exportSuketPipArchiveExcel(archive);
+                      showToast('Buku Register Arsip Suket PIP berhasil diekspor ke Excel.');
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-emerald-50 disabled:opacity-50 text-emerald-800 border border-emerald-300 text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Download className="w-3 h-3" />
+                    <span>Excel</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Archive List */}
+              <div className="divide-y divide-slate-100 overflow-y-auto flex-1">
+                {filteredSortedArchive.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-slate-500 space-y-2">
+                    <Archive className="w-7 h-7 text-slate-300 mx-auto" />
+                    <p>
+                      {archive.length === 0
+                        ? 'Belum ada arsip Suket PIP tersimpan.'
+                        : 'Tidak ada arsip yang cocok dengan filter pencarian.'}
+                    </p>
+                  </div>
+                ) : (
+                  filteredSortedArchive.map(item => {
+                    const isOpen = editingArchiveId === item.id;
+                    const seqKey = getNomorSequenceKey(item);
+                    const isDup = Boolean(seqKey) && duplicateKeySet.has(seqKey);
+                    const studentLabel = getSuketStudentName(item) || '(Blanko Kosong)';
+                    return (
+                      <div
+                        key={item.id}
+                        className={`p-3 space-y-1.5 transition-colors ${
+                          isOpen ? 'bg-sky-50/80' : 'hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingArchiveId(item.id);
+                              setDraft({
+                                ...createDefaultRecord(profile, false, item.mode || 'pip_bank'),
+                                ...item
+                              });
+                              setSideTab('form');
+                              showToast('Arsip dimuat. Klik Simpan Arsip Baru untuk salinan baru atau Perbarui untuk revisi.', 'info');
+                            }}
+                            className="text-left min-w-0 flex-1 cursor-pointer space-y-0.5"
+                          >
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded uppercase shrink-0 ${
+                                  item.mode === 'siswa_aktif'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-blue-100 text-blue-800'
+                                }`}
+                              >
+                                {item.mode === 'siswa_aktif' ? 'Aktif' : 'PIP'}
+                              </span>
+                              {item.statusArsip === 'Dipulihkan' && (
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 uppercase shrink-0">
+                                  Pulihan
+                                </span>
+                              )}
+                              {item.statusArsip === 'Direvisi' && (
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 uppercase shrink-0">
+                                  Direvisi
+                                </span>
+                              )}
+                              {isDup && (
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 uppercase shrink-0">
+                                  No. Ganda
+                                </span>
+                              )}
+                              <span className="font-bold text-slate-900 truncate">
+                                {studentLabel}
+                              </span>
+                            </div>
+                            <div className="text-[11px] font-mono font-bold text-blue-800 truncate">
+                              {formatFullNomorSurat(item, false)}
+                            </div>
+                            <div className="text-[10.5px] text-slate-600 truncate">
+                              Kelas {item.kelas || '-'} · NISN {item.nisn || '-'} · {item.tanggalSuratText || item.tanggalSurat}
+                            </div>
+                            {item.recoveryNote && (
+                              <div className="text-[9.5px] text-purple-700 truncate">
+                                {item.recoveryNote}
+                              </div>
+                            )}
+                          </button>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleDuplicateArchive(item)}
+                              title="Duplikat menjadi arsip surat baru dengan nomor berikutnya"
+                              className="p-1 text-slate-400 hover:text-emerald-700 cursor-pointer"
+                            >
+                              <CopyPlus className="w-3.5 h-3.5" />
+                            </button>
+                            {confirmDeleteId === item.id ? (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteArchive(item.id)}
+                                  className="px-2 py-0.5 text-[10px] font-bold bg-rose-600 text-white rounded cursor-pointer"
+                                >
+                                  Hapus
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="px-1.5 py-0.5 text-[10px] font-semibold bg-slate-200 text-slate-700 rounded cursor-pointer"
+                                >
+                                  Batal
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(item.id)}
+                                title="Hapus dari daftar (tetap tersimpan di Riwayat Hapus)"
+                                className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
             </div>
           )}
         </aside>
@@ -1715,6 +2141,15 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
           handlePatch({ keperluanKhusus: text });
           showToast('Keperluan surat berhasil dipilih.');
         }}
+      />
+
+      <SuketPipRecoveryModal
+        isOpen={showRecoveryModal}
+        onClose={() => setShowRecoveryModal(false)}
+        currentArchive={archive}
+        profile={profile}
+        siswaList={siswaList}
+        onRestoreSelected={handleRestoreRecovered}
       />
     </div>
   );
