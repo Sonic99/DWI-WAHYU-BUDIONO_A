@@ -173,6 +173,11 @@ export interface Siswa {
   tujuanMutasi?: string;
   alasanKeluar?: string;
   nomorSuratMutasi?: string;
+  tahunLulus?: string; // e.g. '2026/2027' (Alumni Tahun Pelajaran)
+  statusKenaikanTerakhir?: 'Naik Kelas' | 'Tinggal Kelas' | 'Lulus' | 'Tidak Lulus (Mengulang XII)';
+  tahunAjaranKenaikan?: string; // e.g. '2026/2027'
+  tanggalKeputusanAkhirTahun?: string; // ISO YYYY-MM-DD
+  kelasSebelumnya?: string; // e.g. 'X-1' sebelum naik ke 'XI-1'
 
   // Data Kartu Peserta Ulangan
   fotoUrl?: string;

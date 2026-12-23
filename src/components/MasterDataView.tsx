@@ -22,6 +22,8 @@ import {
   saveStoredTendik,
   getStoredBukuIndukSiswaMeta,
   saveStoredBukuIndukSiswaMeta,
+  getStoredSiswaKeluarMasuk,
+  saveStoredSiswaKeluarMasuk,
   getDatabaseDummyInventory,
   purgeMasterEntityDummyOrAll,
   getStoredSiswa,
@@ -30,6 +32,12 @@ import {
 } from '../services/storageService';
 import { compressGtkPhotoFileToDataUrl } from '../services/gtkPhotoStorage';
 import { resolveDirectImageUrl } from './ExamCardBarcode';
+import { SiswaKenaikanKelasModal, KenaikanApplyPayload } from './SiswaKenaikanKelasModal';
+import {
+  detectTingkatFromKelas,
+  getCurrentAcademicYearStart,
+  parseAcademicStartYear
+} from '../utils/siswaKohortHelpers';
 import { 
   Users, 
   GraduationCap, 
@@ -55,7 +63,9 @@ import {
   Camera,
   Contact2,
   UserMinus,
-  RotateCcw
+  RotateCcw,
+  ArrowUpCircle,
+  CheckSquare
 } from 'lucide-react';
 
 type ExitModeGtk = 'mutasi' | 'meninggal' | 'berhenti' | 'hapus_permanen';
@@ -72,14 +82,23 @@ interface ExitModalState {
   error: string;
 }
 
+const isSiswaAlumni = (s: Siswa): boolean =>
+  s.status === 'Alumni' || s.jenisKeluar === 'Lulus';
+
 const isSiswaExitedRecord = (s: Siswa): boolean =>
   Boolean(s.status && s.status !== 'Aktif');
+
+const isSiswaNonAlumniExit = (s: Siswa): boolean =>
+  isSiswaExitedRecord(s) && !isSiswaAlumni(s);
 
 const isGtkExitedRecord = (g: Guru): boolean =>
   Boolean(g.statusAktif && g.statusAktif !== 'Aktif');
 
 const formatSiswaExitSummary = (s: Siswa): string => {
   if (!isSiswaExitedRecord(s)) return '';
+  if (isSiswaAlumni(s)) {
+    return `Alumni Tahun Pelajaran ${s.tahunLulus || '-'}`;
+  }
   if (s.status === 'Mutasi' || s.jenisKeluar === 'Mutasi' || s.status === 'Pindah') {
     const tujuan = s.tujuanMutasi ? ` ke ${s.tujuanMutasi}` : '';
     const alasan = s.alasanKeluar ? ` — ${s.alasanKeluar}` : '';
@@ -144,11 +163,15 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
   const [activeTab, setActiveTab] = useState<'siswa' | 'guru' | 'tendik'>('siswa');
   const [searchTerm, setSearchTerm] = useState('');
   
-  // Siswa Filters
+  // Siswa Filters & Checklist Selection (Kenaikan Kelas / Kelulusan)
   const [filterKelas, setFilterKelas] = useState('SEMUA');
   const [filterJK, setFilterJK] = useState('SEMUA');
   const [filterPip, setFilterPip] = useState('SEMUA');
-  const [filterKeaktifanSiswa, setFilterKeaktifanSiswa] = useState<'SEMUA' | 'AKTIF' | 'KELUAR'>('SEMUA');
+  const [filterKeaktifanSiswa, setFilterKeaktifanSiswa] = useState<'SEMUA' | 'AKTIF' | 'ALUMNI' | 'KELUAR'>('SEMUA');
+  const [filterJenjangSiswa, setFilterJenjangSiswa] = useState<'SEMUA' | 'X' | 'XI' | 'XII' | 'ALUMNI'>('SEMUA');
+  const [filterTahunLulus, setFilterTahunLulus] = useState('SEMUA');
+  const [selectedSiswaIds, setSelectedSiswaIds] = useState<Set<string>>(() => new Set());
+  const [isKenaikanModalOpen, setIsKenaikanModalOpen] = useState(false);
 
   // Guru & Tendik Filters
   const [filterStatusGuru, setFilterStatusGuru] = useState('SEMUA');
@@ -348,6 +371,25 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
     return Array.from(set).sort();
   }, [siswaList]);
 
+  // Available Alumni graduation academic years
+  const availableTahunLulus = useMemo(() => {
+    const set = new Set<string>();
+    siswaList.forEach(s => {
+      if (isSiswaAlumni(s) && s.tahunLulus) {
+        set.add(s.tahunLulus);
+      }
+    });
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [siswaList]);
+
+  // Classes matching active jenjang filter for dropdown convenience
+  const filteredAvailableClasses = useMemo(() => {
+    if (filterJenjangSiswa === 'X' || filterJenjangSiswa === 'XI' || filterJenjangSiswa === 'XII') {
+      return availableClasses.filter(cls => detectTingkatFromKelas(cls) === filterJenjangSiswa);
+    }
+    return availableClasses;
+  }, [availableClasses, filterJenjangSiswa]);
+
   // Filtered Siswa
   const filteredSiswa = useMemo(() => {
     return siswaList.filter(s => {
@@ -365,9 +407,27 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
         (s.alamat && s.alamat.toLowerCase().includes(term)) ||
         (s.sekolahAsal && s.sekolahAsal.toLowerCase().includes(term)) ||
         (s.tujuanMutasi && s.tujuanMutasi.toLowerCase().includes(term)) ||
-        (s.alasanKeluar && s.alasanKeluar.toLowerCase().includes(term));
+        (s.alasanKeluar && s.alasanKeluar.toLowerCase().includes(term)) ||
+        (s.tahunLulus && s.tahunLulus.toLowerCase().includes(term));
 
       const currentClass = s.rombelSaatIni || s.kelas;
+      const tingkat = detectTingkatFromKelas(currentClass);
+      const alumni = isSiswaAlumni(s);
+      const exited = isSiswaExitedRecord(s);
+      const nonAlumniExit = isSiswaNonAlumniExit(s);
+
+      const matchesJenjang =
+        filterJenjangSiswa === 'SEMUA'
+          ? true
+          : filterJenjangSiswa === 'ALUMNI'
+          ? alumni
+          : !exited && tingkat === filterJenjangSiswa;
+
+      const matchesTahunLulus =
+        filterJenjangSiswa !== 'ALUMNI' ||
+        filterTahunLulus === 'SEMUA' ||
+        s.tahunLulus === filterTahunLulus;
+
       const matchesKelas = filterKelas === 'SEMUA' || currentClass === filterKelas;
       const matchesJK = filterJK === 'SEMUA' || s.jenisKelamin === filterJK;
       
@@ -377,15 +437,76 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
         (filterPip === 'YA' && isPip) ||
         (filterPip === 'TIDAK' && !isPip);
 
-      const exited = isSiswaExitedRecord(s);
       const matchesKeaktifan =
         filterKeaktifanSiswa === 'SEMUA' ||
         (filterKeaktifanSiswa === 'AKTIF' && !exited) ||
-        (filterKeaktifanSiswa === 'KELUAR' && exited);
+        (filterKeaktifanSiswa === 'ALUMNI' && alumni) ||
+        (filterKeaktifanSiswa === 'KELUAR' && nonAlumniExit);
 
-      return matchesSearch && matchesKelas && matchesJK && matchesPip && matchesKeaktifan;
+      return matchesSearch && matchesJenjang && matchesTahunLulus && matchesKelas && matchesJK && matchesPip && matchesKeaktifan;
     });
-  }, [siswaList, searchTerm, filterKelas, filterJK, filterPip, filterKeaktifanSiswa]);
+  }, [siswaList, searchTerm, filterJenjangSiswa, filterTahunLulus, filterKelas, filterJK, filterPip, filterKeaktifanSiswa]);
+
+  // Checklist selection memos & helpers (only active students can be promoted/graduated)
+  const selectableVisibleSiswa = useMemo(
+    () => filteredSiswa.filter(s => !isSiswaExitedRecord(s)),
+    [filteredSiswa]
+  );
+
+  const selectedSiswaList = useMemo(
+    () => siswaList.filter(s => selectedSiswaIds.has(s.id) && !isSiswaExitedRecord(s)),
+    [siswaList, selectedSiswaIds]
+  );
+
+  const selectedBreakdown = useMemo(() => {
+    const counts = { X: 0, XI: 0, XII: 0 };
+    selectedSiswaList.forEach(s => {
+      const t = detectTingkatFromKelas(s.rombelSaatIni || s.kelas);
+      counts[t] += 1;
+    });
+    return counts;
+  }, [selectedSiswaList]);
+
+  const allVisibleSelected =
+    selectableVisibleSiswa.length > 0 &&
+    selectableVisibleSiswa.every(s => selectedSiswaIds.has(s.id));
+
+  const toggleSelectSiswa = (id: string) => {
+    setSelectedSiswaIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAllVisible = () => {
+    setSelectedSiswaIds(prev => {
+      const next = new Set(prev);
+      if (allVisibleSelected) {
+        selectableVisibleSiswa.forEach(s => next.delete(s.id));
+      } else {
+        selectableVisibleSiswa.forEach(s => next.add(s.id));
+      }
+      return next;
+    });
+  };
+
+  const selectAllByJenjang = (tingkat: 'X' | 'XI' | 'XII') => {
+    const target = siswaList.filter(
+      s => !isSiswaExitedRecord(s) && detectTingkatFromKelas(s.rombelSaatIni || s.kelas) === tingkat
+    );
+    setSelectedSiswaIds(prev => {
+      const next = new Set(prev);
+      target.forEach(s => next.add(s.id));
+      return next;
+    });
+    setFilterJenjangSiswa(tingkat);
+    setFilterKelas('SEMUA');
+    setFilterKeaktifanSiswa('AKTIF');
+  };
+
+  const clearSelectedSiswa = () => setSelectedSiswaIds(new Set());
 
   // Filtered Guru
   const filteredGuru = useMemo(() => {
@@ -503,7 +624,17 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
 
     const guruKeluarCount = guruList.length - activeGuruList.length;
     const tendikKeluarCount = tendikList.length - activeTendikList.length;
-    const siswaKeluarCount = siswaList.length - activeSiswaList.length;
+    const alumniCount = siswaList.filter(isSiswaAlumni).length;
+    const siswaKeluarCount = siswaList.filter(isSiswaNonAlumniExit).length;
+
+    const jenjangCounts = { X: 0, XI: 0, XII: 0, ALUMNI: alumniCount };
+    const activeRombelSet = new Set<string>();
+    activeSiswaList.forEach(s => {
+      const cls = s.rombelSaatIni || s.kelas;
+      if (cls) activeRombelSet.add(cls);
+      const t = detectTingkatFromKelas(cls);
+      jenjangCounts[t] += 1;
+    });
 
     return {
       jumlahGuru: activeGuruList.length,
@@ -516,8 +647,10 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
       tendikHonorer,
       tendikKeluarCount,
       jumlahSiswa: activeSiswaList.length,
+      alumniCount,
       siswaKeluarCount,
-      jumlahRombel: availableClasses.length,
+      jenjangCounts,
+      jumlahRombel: activeRombelSet.size || availableClasses.length,
       totalGtk,
       persenProfilLengkap: calcAvgPct(allGtkScores),
       guruLengkapPct: calcAvgPct(guruScores),
@@ -1089,7 +1222,10 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
         tanggalKeluar: undefined,
         tujuanMutasi: undefined,
         alasanKeluar: undefined,
-        nomorSuratMutasi: undefined
+        nomorSuratMutasi: undefined,
+        tahunLulus: undefined,
+        statusKenaikanTerakhir: undefined,
+        tanggalKeputusanAkhirTahun: undefined
       };
       const updatedList = siswaList.map(s => (s.id === siswa.id ? updatedSiswa : s));
       onUpdateSiswa(updatedList);
@@ -1097,12 +1233,19 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
 
       const metaMap = getStoredBukuIndukSiswaMeta();
       if (metaMap[siswa.id]) {
+        const prevTa = metaMap[siswa.id].tahunAjaranMeta || {};
         saveStoredBukuIndukSiswaMeta({
           ...metaMap,
           [siswa.id]: {
             ...metaMap[siswa.id],
             tanggalKeluarMutasi: '',
-            alasanKeluarMutasi: ''
+            alasanKeluarMutasi: '',
+            tahunAjaranMeta: {
+              ...prevTa,
+              statusKelulusan: '',
+              tanggalLulus: '',
+              lulusKelas: ''
+            }
           }
         });
       }
@@ -1134,6 +1277,218 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
     setMasterFeedback({
       type: 'success',
       text: `${entity === 'tendik' ? 'Tendik' : 'Guru'} "${gtk.nama}" telah diaktifkan kembali.`
+    });
+  };
+
+  const handleApplyKenaikanDecisions = (payload: KenaikanApplyPayload) => {
+    const { tahunPelajaran, tanggalKeputusan, syncBukuIndukAndKohort, decisions } = payload;
+    const decisionById = new Map(decisions.map(d => [d.siswaId, d]));
+
+    let naikCount = 0;
+    let tinggalCount = 0;
+    let lulusCount = 0;
+    let tidakLulusCount = 0;
+
+    const updatedList = siswaList.map(s => {
+      const dec = decisionById.get(s.id);
+      if (!dec) return s;
+
+      if (dec.decision === 'naik') {
+        naikCount += 1;
+        return {
+          ...s,
+          kelasSebelumnya: dec.kelasAsal,
+          kelas: dec.kelasTujuan,
+          rombelSaatIni: dec.kelasTujuan,
+          status: 'Aktif',
+          statusKenaikanTerakhir: 'Naik Kelas' as const,
+          tahunAjaranKenaikan: tahunPelajaran,
+          tanggalKeputusanAkhirTahun: tanggalKeputusan
+        };
+      }
+
+      if (dec.decision === 'tinggal') {
+        tinggalCount += 1;
+        return {
+          ...s,
+          status: 'Aktif',
+          statusKenaikanTerakhir: 'Tinggal Kelas' as const,
+          tahunAjaranKenaikan: tahunPelajaran,
+          tanggalKeputusanAkhirTahun: tanggalKeputusan
+        };
+      }
+
+      if (dec.decision === 'lulus') {
+        lulusCount += 1;
+        return {
+          ...s,
+          status: 'Alumni',
+          jenisKeluar: 'Lulus' as const,
+          tanggalKeluar: tanggalKeputusan,
+          tahunLulus: tahunPelajaran,
+          statusKenaikanTerakhir: 'Lulus' as const,
+          tahunAjaranKenaikan: tahunPelajaran,
+          tanggalKeputusanAkhirTahun: tanggalKeputusan,
+          alasanKeluar: `Lulus Tahun Pelajaran ${tahunPelajaran}`
+        };
+      }
+
+      // tidak_lulus (tetap aktif mengulang kelas XII)
+      tidakLulusCount += 1;
+      return {
+        ...s,
+        status: 'Aktif',
+        statusKenaikanTerakhir: 'Tidak Lulus (Mengulang XII)' as const,
+        tahunAjaranKenaikan: tahunPelajaran,
+        tanggalKeputusanAkhirTahun: tanggalKeputusan
+      };
+    });
+
+    onUpdateSiswa(updatedList);
+    saveStoredSiswa(updatedList);
+
+    if (syncBukuIndukAndKohort) {
+      const metaMap = getStoredBukuIndukSiswaMeta();
+      const nextMetaMap = { ...metaMap };
+
+      decisions.forEach(dec => {
+        const existing = nextMetaMap[dec.siswaId] || { siswaId: dec.siswaId };
+        const prevTa = existing.tahunAjaranMeta || {};
+        const prevTingkatMeta = prevTa[dec.tingkatAsal] || {};
+
+        if (dec.decision === 'naik') {
+          nextMetaMap[dec.siswaId] = {
+            ...existing,
+            tahunAjaranMeta: {
+              ...prevTa,
+              [dec.tingkatAsal]: {
+                ...prevTingkatMeta,
+                tahunPelajaran,
+                kelasLabel: dec.kelasAsal,
+                statusAkhir: 'Naik',
+                naikKeKelas: dec.kelasTujuan,
+                tanggalTtd: tanggalKeputusan
+              }
+            }
+          };
+        } else if (dec.decision === 'tinggal') {
+          nextMetaMap[dec.siswaId] = {
+            ...existing,
+            tahunAjaranMeta: {
+              ...prevTa,
+              [dec.tingkatAsal]: {
+                ...prevTingkatMeta,
+                tahunPelajaran,
+                kelasLabel: dec.kelasAsal,
+                statusAkhir: 'Tinggal',
+                naikKeKelas: dec.kelasAsal,
+                tanggalTtd: tanggalKeputusan
+              }
+            }
+          };
+        } else if (dec.decision === 'lulus') {
+          nextMetaMap[dec.siswaId] = {
+            ...existing,
+            catatanKelulusan: `Lulus — Alumni Tahun Pelajaran ${tahunPelajaran}`,
+            tahunAjaranMeta: {
+              ...prevTa,
+              XII: {
+                ...(prevTa.XII || {}),
+                tahunPelajaran,
+                kelasLabel: dec.kelasAsal,
+                statusAkhir: 'Lulus',
+                tanggalTtd: tanggalKeputusan
+              },
+              ijazahTahun: tahunPelajaran,
+              statusKelulusan: 'Lulus',
+              lulusKelas: dec.kelasAsal,
+              tanggalLulus: tanggalKeputusan
+            }
+          };
+        } else {
+          nextMetaMap[dec.siswaId] = {
+            ...existing,
+            tahunAjaranMeta: {
+              ...prevTa,
+              XII: {
+                ...(prevTa.XII || {}),
+                tahunPelajaran,
+                kelasLabel: dec.kelasAsal,
+                statusAkhir: 'Tidak Lulus',
+                tanggalTtd: tanggalKeputusan
+              },
+              statusKelulusan: 'Tidak Lulus'
+            }
+          };
+        }
+      });
+
+      saveStoredBukuIndukSiswaMeta(nextMetaMap);
+
+      if (lulusCount > 0) {
+        const startYear =
+          parseAcademicStartYear(tahunPelajaran) ||
+          getCurrentAcademicYearStart(tanggalKeputusan);
+        const tahunMasuk = startYear - 2;
+        const totalAlumniTahun = updatedList.filter(
+          s => isSiswaAlumni(s) && s.tahunLulus === tahunPelajaran
+        ).length;
+
+        const bundle = getStoredSiswaKeluarMasuk();
+        const baselines = [...(bundle.kohortBaselines || [])];
+        const idx = baselines.findIndex(b => b.tahunMasuk === tahunMasuk);
+        const nowIso = new Date().toISOString();
+
+        if (idx >= 0) {
+          baselines[idx] = {
+            ...baselines[idx],
+            jumlahLulus: totalAlumniTahun,
+            updatedAt: nowIso
+          };
+        } else {
+          baselines.push({
+            id: `kohort_${tahunMasuk}_${Date.now()}`,
+            tahunMasuk,
+            labelAngkatan: `Angkatan ${tahunMasuk}/${tahunMasuk + 3}`,
+            jumlahAwalX: totalAlumniTahun,
+            jumlahLulus: totalAlumniTahun,
+            catatan: `Disinkronkan otomatis dari kelulusan Alumni TP ${tahunPelajaran}`,
+            updatedAt: nowIso
+          });
+        }
+
+        saveStoredSiswaKeluarMasuk({
+          ...bundle,
+          kohortBaselines: baselines,
+          updatedAt: nowIso
+        });
+      }
+    }
+
+    const parts: string[] = [];
+    if (naikCount > 0) parts.push(`${naikCount} naik kelas`);
+    if (tinggalCount > 0) parts.push(`${tinggalCount} tinggal kelas`);
+    if (lulusCount > 0) parts.push(`${lulusCount} lulus (Alumni TP ${tahunPelajaran})`);
+    if (tidakLulusCount > 0) parts.push(`${tidakLulusCount} tidak lulus (mengulang XII)`);
+    const summaryText = parts.join(', ');
+
+    appendAuditLog(
+      'KENAIKAN_KELULUSAN_SISWA',
+      `Memproses keputusan akhir tahun pelajaran ${tahunPelajaran}: ${summaryText}.`
+    );
+
+    setIsKenaikanModalOpen(false);
+    setSelectedSiswaIds(new Set());
+    if (lulusCount > 0 && naikCount === 0 && tinggalCount === 0 && tidakLulusCount === 0) {
+      setFilterJenjangSiswa('ALUMNI');
+      setFilterKeaktifanSiswa('ALUMNI');
+      setFilterTahunLulus(tahunPelajaran);
+    }
+    setMasterFeedback({
+      type: 'success',
+      text: `Keputusan TP ${tahunPelajaran} berhasil disimpan: ${summaryText}${
+        syncBukuIndukAndKohort ? ' (disinkronkan ke Buku Induk & Bagan Kohort).' : '.'
+      }`
     });
   };
 
@@ -1356,6 +1711,31 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
               {canEdit && (
                 <>
                   <button
+                    type="button"
+                    onClick={() => {
+                      if (selectedSiswaList.length === 0) {
+                        setMasterFeedback({
+                          type: 'info',
+                          text: 'Centang minimal satu peserta didik terlebih dahulu (atau gunakan tombol Pilih Semua X / XI / XII) untuk memproses kenaikan kelas atau kelulusan.'
+                        });
+                        return;
+                      }
+                      setIsKenaikanModalOpen(true);
+                    }}
+                    className={`px-2.5 py-1.5 rounded text-xs font-bold flex items-center gap-1.5 transition-colors shadow-2xs whitespace-nowrap shrink-0 cursor-pointer border ${
+                      selectedSiswaList.length > 0
+                        ? 'bg-indigo-700 hover:bg-indigo-800 text-white border-indigo-700'
+                        : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-300'
+                    }`}
+                    title="Proses Kenaikan Kelas (X/XI) atau Kelulusan (XII menjadi Alumni)"
+                  >
+                    <ArrowUpCircle className="w-3.5 h-3.5" />
+                    <span>
+                      Kenaikan / Kelulusan
+                      {selectedSiswaList.length > 0 ? ` (${selectedSiswaList.length})` : ''}
+                    </span>
+                  </button>
+                  <button
                     onClick={() => setClearDummyTarget('siswa')}
                     className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-300 rounded text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-2xs whitespace-nowrap shrink-0 cursor-pointer"
                     title="Kosongkan data atau hapus data dummy bawaan Siswa agar originalitas database terjaga"
@@ -1567,7 +1947,8 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
             <span className="text-xs font-medium text-slate-500">siswa aktif</span>
           </div>
           <div className="mt-1.5 text-[11px] text-slate-600 tabular-nums">
-            Tersebar pada {masterStats.jumlahRombel} rombel aktif
+            {masterStats.jumlahRombel} rombel aktif
+            {masterStats.alumniCount > 0 && ` · ${masterStats.alumniCount} alumni`}
             {masterStats.siswaKeluarCount > 0 && ` · ${masterStats.siswaKeluarCount} mutasi/keluar`}
           </div>
         </button>
@@ -1660,7 +2041,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                 className="px-2 py-1.5 border border-slate-200 rounded bg-white text-slate-700 font-medium"
               >
                 <option value="SEMUA">Semua Rombel</option>
-                {availableClasses.map(cls => (
+                {filteredAvailableClasses.map(cls => (
                   <option key={cls} value={cls}>{cls}</option>
                 ))}
               </select>
@@ -1699,11 +2080,12 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
               <span className="text-slate-500 font-medium">Keaktifan:</span>
               <select
                 value={filterKeaktifanSiswa}
-                onChange={e => setFilterKeaktifanSiswa(e.target.value as 'SEMUA' | 'AKTIF' | 'KELUAR')}
+                onChange={e => setFilterKeaktifanSiswa(e.target.value as 'SEMUA' | 'AKTIF' | 'ALUMNI' | 'KELUAR')}
                 className="px-2 py-1.5 border border-slate-200 rounded bg-white text-slate-700 font-medium"
               >
                 <option value="SEMUA">Semua</option>
                 <option value="AKTIF">Aktif</option>
+                <option value="ALUMNI">Alumni (Lulus)</option>
                 <option value="KELUAR">Keluar / Mutasi / Berhenti</option>
               </select>
             </div>
@@ -1867,6 +2249,155 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
         )}
       </div>
 
+      {/* Jenjang Pills & Checklist Bulk Bar (khusus tab Peserta Didik) */}
+      {activeTab === 'siswa' && (
+        <div className="space-y-2.5">
+          <div className="bg-white border border-slate-200 rounded-lg px-4 py-2.5 shadow-xs flex flex-wrap items-center justify-between gap-2.5 text-xs">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mr-1">
+                Jenjang:
+              </span>
+              {(
+                [
+                  { id: 'SEMUA', label: 'Semua Jenjang', count: siswaList.length },
+                  { id: 'X', label: 'Kelas X', count: masterStats.jenjangCounts.X },
+                  { id: 'XI', label: 'Kelas XI', count: masterStats.jenjangCounts.XI },
+                  { id: 'XII', label: 'Kelas XII', count: masterStats.jenjangCounts.XII },
+                  { id: 'ALUMNI', label: 'Alumni', count: masterStats.jenjangCounts.ALUMNI }
+                ] as const
+              ).map(item => {
+                const active = filterJenjangSiswa === item.id;
+                const activeClass =
+                  item.id === 'ALUMNI'
+                    ? 'bg-emerald-700 text-white border-emerald-700'
+                    : item.id === 'X'
+                    ? 'bg-sky-700 text-white border-sky-700'
+                    : item.id === 'XI'
+                    ? 'bg-indigo-700 text-white border-indigo-700'
+                    : item.id === 'XII'
+                    ? 'bg-blue-700 text-white border-blue-700'
+                    : 'bg-slate-800 text-white border-slate-800';
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setFilterJenjangSiswa(item.id);
+                      setFilterKelas('SEMUA');
+                      if (item.id === 'ALUMNI') {
+                        setFilterKeaktifanSiswa('ALUMNI');
+                      } else if (item.id !== 'SEMUA') {
+                        setFilterKeaktifanSiswa('AKTIF');
+                      } else if (filterKeaktifanSiswa === 'ALUMNI') {
+                        setFilterKeaktifanSiswa('SEMUA');
+                      }
+                    }}
+                    className={`px-2.5 py-1 rounded-md border font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
+                      active
+                        ? activeClass
+                        : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    {item.id === 'ALUMNI' && <Award className="w-3.5 h-3.5" />}
+                    <span>{item.label}</span>
+                    <span
+                      className={`px-1.5 py-0 rounded-full text-[10px] font-bold tabular-nums ${
+                        active ? 'bg-white/20 text-white' : 'bg-white text-slate-600 border border-slate-200'
+                      }`}
+                    >
+                      {item.count}
+                    </span>
+                  </button>
+                );
+              })}
+
+              {filterJenjangSiswa === 'ALUMNI' && (
+                <div className="flex items-center gap-1.5 ml-2 pl-2 border-l border-slate-200">
+                  <span className="text-slate-500 font-medium">Tahun Pelajaran Lulus:</span>
+                  <select
+                    value={filterTahunLulus}
+                    onChange={e => setFilterTahunLulus(e.target.value)}
+                    className="px-2 py-1 border border-emerald-300 rounded bg-emerald-50/60 text-emerald-900 font-semibold"
+                  >
+                    <option value="SEMUA">Semua Angkatan</option>
+                    {availableTahunLulus.map(tp => (
+                      <option key={tp} value={tp}>
+                        TP {tp}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            {canEdit && (
+              <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+                <CheckSquare className="w-3.5 h-3.5 text-slate-400" />
+                <span className="text-slate-500 font-medium">Ceklist cepat:</span>
+                {(['X', 'XI', 'XII'] as const).map(lvl => (
+                  <button
+                    key={lvl}
+                    type="button"
+                    disabled={masterStats.jenjangCounts[lvl] === 0}
+                    onClick={() => selectAllByJenjang(lvl)}
+                    className="px-2 py-1 rounded border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 hover:text-blue-800 text-slate-700 font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  >
+                    Pilih Semua {lvl}
+                  </button>
+                ))}
+                {selectedSiswaIds.size > 0 && (
+                  <button
+                    type="button"
+                    onClick={clearSelectedSiswa}
+                    className="px-2 py-1 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold transition-colors cursor-pointer"
+                  >
+                    Bersihkan ({selectedSiswaIds.size})
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {canEdit && selectedSiswaList.length > 0 && (
+            <div className="bg-indigo-50 border border-indigo-200 rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs shadow-xs">
+              <div className="flex items-center gap-2.5 flex-wrap text-indigo-950">
+                <span className="inline-flex items-center justify-center px-2 py-0.5 rounded bg-indigo-700 text-white font-bold tabular-nums">
+                  {selectedSiswaList.length} terpilih
+                </span>
+                <span className="font-medium text-indigo-900">
+                  {selectedBreakdown.X > 0 ? `Kelas X: ${selectedBreakdown.X}` : ''}
+                  {selectedBreakdown.X > 0 && (selectedBreakdown.XI > 0 || selectedBreakdown.XII > 0) ? ' · ' : ''}
+                  {selectedBreakdown.XI > 0 ? `Kelas XI: ${selectedBreakdown.XI}` : ''}
+                  {selectedBreakdown.XI > 0 && selectedBreakdown.XII > 0 ? ' · ' : ''}
+                  {selectedBreakdown.XII > 0 ? `Kelas XII: ${selectedBreakdown.XII}` : ''}
+                </span>
+                <span className="text-[11px] text-indigo-700">
+                  (X/XI: Naik atau Tinggal Kelas · XII: Lulus menjadi Alumni atau Tidak Lulus / Mengulang XII)
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={clearSelectedSiswa}
+                  className="px-2.5 py-1.5 rounded border border-indigo-300 bg-white hover:bg-indigo-100/60 text-indigo-800 font-semibold transition-colors cursor-pointer"
+                >
+                  Batal Pilihan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsKenaikanModalOpen(true)}
+                  className="px-3.5 py-1.5 rounded bg-indigo-700 hover:bg-indigo-800 text-white font-bold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                >
+                  <GraduationCap className="w-4 h-4" />
+                  <span>Proses Kenaikan Kelas / Kelulusan</span>
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Main Table Content */}
       <div className="bg-white border border-slate-200 rounded-lg shadow-xs overflow-hidden">
         {activeTab === 'siswa' ? (
@@ -1876,6 +2407,18 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase text-[11px] tracking-wider">
+                    <th className="py-3 px-2.5 w-9 text-center">
+                      {canEdit && (
+                        <input
+                          type="checkbox"
+                          checked={allVisibleSelected}
+                          onChange={toggleSelectAllVisible}
+                          disabled={selectableVisibleSiswa.length === 0}
+                          title="Pilih semua siswa aktif yang tampil"
+                          className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer disabled:opacity-40"
+                        />
+                      )}
+                    </th>
                     <th className="py-3 px-3 w-10 text-center">No</th>
                     <th className="py-3 px-4">Nama Peserta Didik</th>
                     <th className="py-3 px-3">NIPD / NIS</th>
@@ -1891,7 +2434,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                 <tbody className="divide-y divide-slate-100">
                   {filteredSiswa.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="text-center py-10 text-slate-400">
+                      <td colSpan={11} className="text-center py-10 text-slate-400">
                         Tidak ada data siswa yang cocok dengan filter / pencarian.
                       </td>
                     </tr>
@@ -1900,26 +2443,80 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                       const ttl = s.tempatTanggalLahir || (s.tempatLahir && s.tanggalLahir ? `${s.tempatLahir}, ${s.tanggalLahir}` : (s.tempatLahir || '-'));
                       const rombel = s.rombelSaatIni || s.kelas;
                       const isPip = s.layakPip === 'Ya' || s.penerimaKip === 'Ya';
+                      const alumni = isSiswaAlumni(s);
                       const exited = isSiswaExitedRecord(s);
+                      const nonAlumniExit = isSiswaNonAlumniExit(s);
                       const exitSummary = formatSiswaExitSummary(s);
+                      const isChecked = selectedSiswaIds.has(s.id) && !exited;
+                      const tingkatLabel = detectTingkatFromKelas(rombel);
 
                       return (
-                        <tr key={s.id} className={`transition-colors ${exited ? 'bg-slate-50/70 text-slate-500 hover:bg-slate-100/70' : 'hover:bg-slate-50/80'}`}>
+                        <tr
+                          key={s.id}
+                          className={`transition-colors ${
+                            isChecked
+                              ? 'bg-indigo-50/70 hover:bg-indigo-50'
+                              : alumni
+                              ? 'bg-emerald-50/30 hover:bg-emerald-50/60'
+                              : nonAlumniExit
+                              ? 'bg-slate-50/70 text-slate-500 hover:bg-slate-100/70'
+                              : 'hover:bg-slate-50/80'
+                          }`}
+                        >
+                          <td className="py-3 px-2.5 text-center">
+                            {canEdit && !exited ? (
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={() => toggleSelectSiswa(s.id)}
+                                aria-label={`Pilih ${s.nama}`}
+                                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                              />
+                            ) : (
+                              <span className="text-[10px] text-slate-300">-</span>
+                            )}
+                          </td>
                           <td className="py-3 px-3 text-center text-slate-400 font-mono">{idx + 1}</td>
                           <td className="py-3 px-4">
                             <div className="font-bold text-slate-900 flex items-center gap-1.5 flex-wrap">
-                              <span className={exited ? 'text-slate-600' : 'text-slate-900'}>{s.nama}</span>
+                              <span className={nonAlumniExit ? 'text-slate-600' : 'text-slate-900'}>{s.nama}</span>
                               {s.nik && <span className="text-[10px] text-slate-400 font-normal">({s.nik})</span>}
-                              {exited && (
+                              {alumni && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                  <Award className="w-3 h-3 text-emerald-600" />
+                                  Alumni TP {s.tahunLulus || '-'}
+                                </span>
+                              )}
+                              {nonAlumniExit && (
                                 <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
                                   {s.jenisKeluar || s.status}
+                                </span>
+                              )}
+                              {!exited && s.statusKenaikanTerakhir === 'Tinggal Kelas' && (
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                                  Tinggal Kelas
+                                </span>
+                              )}
+                              {!exited && s.statusKenaikanTerakhir === 'Tidak Lulus (Mengulang XII)' && (
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-800 border border-rose-200">
+                                  Mengulang XII
+                                </span>
+                              )}
+                              {!exited && s.statusKenaikanTerakhir === 'Naik Kelas' && s.kelasSebelumnya && (
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-800 border border-blue-200">
+                                  Naik dari {s.kelasSebelumnya}
                                 </span>
                               )}
                             </div>
                             <div className="text-[11px] text-slate-500 mt-0.5">
                               Ortu: <span className="font-medium text-slate-700">{s.namaAyah || s.namaOrtu || '-'}</span>
                             </div>
-                            {exited && (
+                            {alumni && (
+                              <div className="text-[10.5px] text-emerald-800 mt-0.5 font-medium">
+                                {exitSummary}{s.tanggalKeluar ? ` · Lulus ${s.tanggalKeluar}` : ''}
+                              </div>
+                            )}
+                            {nonAlumniExit && (
                               <div className="text-[10.5px] text-rose-700 mt-0.5 font-medium">
                                 {exitSummary}{s.tanggalKeluar ? ` (${s.tanggalKeluar})` : ''}
                               </div>
@@ -1935,9 +2532,18 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                           </td>
                           <td className="py-3 px-4 font-mono text-slate-700">{s.nisn}</td>
                           <td className="py-3 px-3">
-                            <span className="inline-flex px-2 py-0.5 rounded font-bold text-blue-900 bg-blue-50 border border-blue-200 text-[11px]">
-                              {rombel}
-                            </span>
+                            <div className="flex flex-col items-start gap-0.5">
+                              <span className={`inline-flex px-2 py-0.5 rounded font-bold text-[11px] border ${
+                                alumni
+                                  ? 'text-emerald-900 bg-emerald-50 border-emerald-200'
+                                  : 'text-blue-900 bg-blue-50 border-blue-200'
+                              }`}>
+                                {rombel}
+                              </span>
+                              <span className="text-[9.5px] font-semibold text-slate-400">
+                                {alumni ? 'Lulusan' : `Jenjang ${tingkatLabel}`}
+                              </span>
+                            </div>
                           </td>
                           <td className="py-3 px-4 text-slate-700">
                             <div>{ttl}</div>
@@ -2024,8 +2630,20 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
               <table className="w-max text-left border-collapse text-[11px]">
                 <thead className="sticky top-0 z-20 bg-slate-100 border-b border-slate-300 shadow-xs">
                   <tr className="text-slate-700 font-bold uppercase text-[10px] tracking-wider whitespace-nowrap">
-                    <th className="py-2.5 px-3 border-r border-slate-200 text-center sticky left-0 bg-slate-100 z-30">No</th>
-                    <th className="py-2.5 px-3 border-r border-slate-200 sticky left-10 bg-slate-100 z-30 min-w-[180px]">Nama</th>
+                    <th className="py-2.5 px-2 w-9 border-r border-slate-200 text-center sticky left-0 bg-slate-100 z-30">
+                      {canEdit && (
+                        <input
+                          type="checkbox"
+                          checked={allVisibleSelected}
+                          onChange={toggleSelectAllVisible}
+                          disabled={selectableVisibleSiswa.length === 0}
+                          title="Pilih semua siswa aktif yang tampil"
+                          className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer disabled:opacity-40"
+                        />
+                      )}
+                    </th>
+                    <th className="py-2.5 px-3 w-10 border-r border-slate-200 text-center sticky left-9 bg-slate-100 z-30">No</th>
+                    <th className="py-2.5 px-3 border-r border-slate-200 sticky left-[76px] bg-slate-100 z-30 min-w-[200px]">Nama</th>
                     <th className="py-2.5 px-3 border-r border-slate-200">NIPD</th>
                     <th className="py-2.5 px-2 border-r border-slate-200 text-center">JK</th>
                     <th className="py-2.5 px-3 border-r border-slate-200">NISN</th>
@@ -2074,10 +2692,46 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 font-mono text-[11px] whitespace-nowrap">
-                  {filteredSiswa.map((s, idx) => (
-                    <tr key={s.id} className="hover:bg-blue-50/40 transition-colors">
-                      <td className="py-2 px-3 border-r border-slate-200 text-center sticky left-0 bg-white font-sans">{idx + 1}</td>
-                      <td className="py-2 px-3 border-r border-slate-200 font-bold font-sans text-slate-900 sticky left-10 bg-white">{s.nama}</td>
+                  {filteredSiswa.map((s, idx) => {
+                    const exited = isSiswaExitedRecord(s);
+                    const alumni = isSiswaAlumni(s);
+                    const isChecked = selectedSiswaIds.has(s.id) && !exited;
+                    return (
+                    <tr key={s.id} className={`transition-colors ${isChecked ? 'bg-indigo-50/70' : alumni ? 'bg-emerald-50/25' : 'hover:bg-blue-50/40'}`}>
+                      <td className={`py-2 px-2 border-r border-slate-200 text-center sticky left-0 z-10 font-sans ${isChecked ? 'bg-indigo-50' : alumni ? 'bg-emerald-50' : 'bg-white'}`}>
+                        {canEdit && !exited ? (
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleSelectSiswa(s.id)}
+                            aria-label={`Pilih ${s.nama}`}
+                            className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                          />
+                        ) : (
+                          <span className="text-[10px] text-slate-300">-</span>
+                        )}
+                      </td>
+                      <td className={`py-2 px-3 border-r border-slate-200 text-center sticky left-9 z-10 font-sans ${isChecked ? 'bg-indigo-50' : alumni ? 'bg-emerald-50' : 'bg-white'}`}>{idx + 1}</td>
+                      <td className={`py-2 px-3 border-r border-slate-200 font-bold font-sans text-slate-900 sticky left-[76px] z-10 ${isChecked ? 'bg-indigo-50' : alumni ? 'bg-emerald-50' : 'bg-white'}`}>
+                        <div className="flex items-center gap-1.5">
+                          <span>{s.nama}</span>
+                          {alumni && (
+                            <span className="px-1 py-0 rounded bg-emerald-100 text-emerald-900 text-[9px] font-bold">
+                              Alumni {s.tahunLulus || ''}
+                            </span>
+                          )}
+                          {!exited && s.statusKenaikanTerakhir === 'Tinggal Kelas' && (
+                            <span className="px-1 py-0 rounded bg-amber-100 text-amber-900 text-[9px] font-bold">
+                              Tinggal
+                            </span>
+                          )}
+                          {!exited && s.statusKenaikanTerakhir === 'Tidak Lulus (Mengulang XII)' && (
+                            <span className="px-1 py-0 rounded bg-rose-100 text-rose-900 text-[9px] font-bold">
+                              Mengulang XII
+                            </span>
+                          )}
+                        </div>
+                      </td>
                       <td className="py-2 px-3 border-r border-slate-200 font-semibold">{s.nipd || s.nis || '-'}</td>
                       <td className="py-2 px-2 border-r border-slate-200 text-center font-bold">
                         <span className={s.jenisKelamin === 'L' ? 'text-blue-700' : 'text-pink-700'}>{s.jenisKelamin}</span>
@@ -2137,7 +2791,8 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -4672,6 +5327,13 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
           </div>
         );
       })()}
+      {isKenaikanModalOpen && (
+        <SiswaKenaikanKelasModal
+          selectedStudents={selectedSiswaList}
+          onClose={() => setIsKenaikanModalOpen(false)}
+          onApplyDecisions={handleApplyKenaikanDecisions}
+        />
+      )}
     </div>
   );
 };
