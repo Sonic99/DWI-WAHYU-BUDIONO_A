@@ -46,7 +46,8 @@ import {
   Briefcase,
   FolderArchive,
   UserMinus,
-  ArrowLeftRight
+  ArrowLeftRight,
+  Medal
 } from 'lucide-react';
 import { UserRole } from '../types';
 import type { RepositorySyncStatus } from '../services/repositorySyncService';
@@ -280,6 +281,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
             badgeCount: counts.pensiunBupAlert && counts.pensiunBupAlert > 0 ? counts.pensiunBupAlert : undefined,
             badgeTone: 'amber',
             roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek']
+          },
+          {
+            id: 'satyalancana',
+            label: 'Usulan Satyalancana X/XX/XXX',
+            shortLabel: 'Satyalancana',
+            icon: Medal,
+            roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek']
+          },
+          {
+            id: 'flyer-piagam',
+            label: 'Flyer & Piagam Prestasi (AI)',
+            shortLabel: 'Flyer & Piagam',
+            icon: Sparkles,
+            roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
           }
         ]
       },

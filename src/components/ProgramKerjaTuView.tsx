@@ -388,8 +388,8 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
     const strukturRows = bundle.stafTuList.map((staf, sIdx) => {
       const resolved = resolveStafTupoksiDetails(staf, sIdx);
       const isKoord =
-        staf.nama.toUpperCase().includes('DWI WAHYU BUDIONO') ||
-        staf.jabatanTu.toLowerCase().includes('koordinator');
+        (staf.nama || '').toUpperCase().includes('DWI WAHYU BUDIONO') ||
+        (staf.jabatanTu || '').toLowerCase().includes('koordinator');
       return {
         Tingkat: isKoord ? 'Tingkat II · Pimpinan TU' : 'Tingkat III · Pelaksana Urusan TU',
         'Kode Jabatan': resolved.kodeJabatan,
@@ -1110,8 +1110,8 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
 
         const koordIdx = bundle.stafTuList.findIndex(
           s =>
-            s.nama.toUpperCase().includes('DWI WAHYU BUDIONO') ||
-            s.jabatanTu.toLowerCase().includes('koordinator')
+            (s.nama || '').toUpperCase().includes('DWI WAHYU BUDIONO') ||
+            (s.jabatanTu || '').toLowerCase().includes('koordinator')
         );
         const koordStaf = koordIdx >= 0 ? bundle.stafTuList[koordIdx] : null;
         const koordDetail = koordStaf
@@ -1126,25 +1126,25 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
           }))
           .filter(({ idx }) => idx !== koordIdx);
 
-        const qOrg = orgSearchQuery.trim().toLowerCase();
+        const qOrg = (orgSearchQuery || '').trim().toLowerCase();
         const pelaksanaFiltered = pelaksanaAll.filter(({ staf, detail }) => {
           const matchBidang =
             orgFilterBidang === 'all' ||
-            staf.urusanUtama.toLowerCase().includes(orgFilterBidang.toLowerCase()) ||
-            detail.tupoksiSpesifikList.some(
-              t => t.bidangTerkait.toLowerCase() === orgFilterBidang.toLowerCase()
+            (staf.urusanUtama || '').toLowerCase().includes(orgFilterBidang.toLowerCase()) ||
+            (detail.tupoksiSpesifikList || []).some(
+              t => (t.bidangTerkait || '').toLowerCase() === orgFilterBidang.toLowerCase()
             );
           if (!matchBidang) return false;
           if (!qOrg) return true;
           return (
-            staf.nama.toLowerCase().includes(qOrg) ||
-            staf.jabatanTu.toLowerCase().includes(qOrg) ||
-            staf.urusanUtama.toLowerCase().includes(qOrg) ||
-            detail.kodeJabatan.toLowerCase().includes(qOrg) ||
-            detail.tupoksiSpesifikList.some(
+            (staf.nama || '').toLowerCase().includes(qOrg) ||
+            (staf.jabatanTu || '').toLowerCase().includes(qOrg) ||
+            (staf.urusanUtama || '').toLowerCase().includes(qOrg) ||
+            (detail.kodeJabatan || '').toLowerCase().includes(qOrg) ||
+            (detail.tupoksiSpesifikList || []).some(
               t =>
-                t.namaTugas.toLowerCase().includes(qOrg) ||
-                t.outputDokumen.toLowerCase().includes(qOrg)
+                (t.namaTugas || '').toLowerCase().includes(qOrg) ||
+                (t.outputDokumen || '').toLowerCase().includes(qOrg)
             )
           );
         });

@@ -128,18 +128,18 @@ export const Header: React.FC<HeaderProps> = ({
   const query = searchQuery.trim().toLowerCase();
   
   const matchedSuratMasuk = query.length > 0 ? suratMasukList.filter(s => 
-    s.nomorSurat.toLowerCase().includes(query) ||
-    s.perihal.toLowerCase().includes(query) ||
-    s.pengirim.toLowerCase().includes(query) ||
-    s.nomorAgenda.toLowerCase().includes(query) ||
+    (s.nomorSurat || '').toLowerCase().includes(query) ||
+    (s.perihal || '').toLowerCase().includes(query) ||
+    (s.pengirim || '').toLowerCase().includes(query) ||
+    (s.nomorAgenda || '').toLowerCase().includes(query) ||
     (s.ringkasan && s.ringkasan.toLowerCase().includes(query))
   ) : [];
 
   const matchedSuratKeluar = query.length > 0 ? suratKeluarList.filter(s => 
-    s.nomorSurat.toLowerCase().includes(query) ||
-    s.perihal.toLowerCase().includes(query) ||
-    s.tujuan.toLowerCase().includes(query) ||
-    s.nomorAgenda.toLowerCase().includes(query) ||
+    (s.nomorSurat || '').toLowerCase().includes(query) ||
+    (s.perihal || '').toLowerCase().includes(query) ||
+    (s.tujuan || '').toLowerCase().includes(query) ||
+    (s.nomorAgenda || '').toLowerCase().includes(query) ||
     (s.isiRingkas && s.isiRingkas.toLowerCase().includes(query))
   ) : [];
 

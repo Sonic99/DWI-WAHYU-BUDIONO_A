@@ -168,11 +168,12 @@ export const SuratMasukView: React.FC<SuratMasukViewProps> = ({
 
   // Filtered List
   const filteredList = suratList.filter(item => {
+    const q = (searchQuery || '').toLowerCase();
     const matchQuery = 
-      item.perihal.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.pengirim.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.nomorSurat.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.nomorAgenda.toLowerCase().includes(searchQuery.toLowerCase());
+      (item.perihal || '').toLowerCase().includes(q) ||
+      (item.pengirim || '').toLowerCase().includes(q) ||
+      (item.nomorSurat || '').toLowerCase().includes(q) ||
+      (item.nomorAgenda || '').toLowerCase().includes(q);
 
     const matchSifat = filterSifat === 'all' || item.sifat === filterSifat;
     const matchStatus = filterStatus === 'all' || item.status === filterStatus;

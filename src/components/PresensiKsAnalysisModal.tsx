@@ -158,9 +158,9 @@ export const PresensiKsAnalysisModal: React.FC<PresensiKsAnalysisModalProps> = (
     if (q) {
       list = list.filter(
         item =>
-          item.summary.employee.nama.toLowerCase().includes(q) ||
-          item.summary.employee.nip.toLowerCase().includes(q) ||
-          item.summary.employee.jabatan.toLowerCase().includes(q)
+          (item.summary.employee.nama || '').toLowerCase().includes(q) ||
+          (item.summary.employee.nip || '').toLowerCase().includes(q) ||
+          (item.summary.employee.jabatan || '').toLowerCase().includes(q)
       );
     }
 

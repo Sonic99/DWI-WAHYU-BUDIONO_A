@@ -541,8 +541,8 @@ export const ProgramKerjaTuOfficialPrint: React.FC<ProgramKerjaTuOfficialPrintPr
         (() => {
           const koordIdx = bundle.stafTuList.findIndex(
             s =>
-              s.nama.toUpperCase().includes('DWI WAHYU BUDIONO') ||
-              s.jabatanTu.toLowerCase().includes('koordinator')
+              (s.nama || '').toUpperCase().includes('DWI WAHYU BUDIONO') ||
+              (s.jabatanTu || '').toLowerCase().includes('koordinator')
           );
           const koordStaf = koordIdx >= 0 ? bundle.stafTuList[koordIdx] : null;
           const koordDetail = koordStaf

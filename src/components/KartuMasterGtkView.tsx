@@ -354,12 +354,12 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
       if (photoFilter === 'no_photo' && !!item.fotoUrl) return false;
       if (!q) return true;
       return (
-        item.displayName.toLowerCase().includes(q) ||
-        item.nip.toLowerCase().includes(q) ||
-        item.nuptk.toLowerCase().includes(q) ||
-        item.jabatan.toLowerCase().includes(q) ||
-        item.tugasUtama.toLowerCase().includes(q) ||
-        item.pangkatGolongan.toLowerCase().includes(q)
+        (item.displayName || '').toLowerCase().includes(q) ||
+        (item.nip || '').toLowerCase().includes(q) ||
+        (item.nuptk || '').toLowerCase().includes(q) ||
+        (item.jabatan || '').toLowerCase().includes(q) ||
+        (item.tugasUtama || '').toLowerCase().includes(q) ||
+        (item.pangkatGolongan || '').toLowerCase().includes(q)
       );
     });
   }, [unifiedList, categoryFilter, statusFilter, photoFilter, searchTerm]);

@@ -863,8 +863,8 @@ export const buildTupoksiBidangSyncedWithStaf = (
         ...item,
         penanggungJawab: findStaffLabel(
           s =>
-            s.jabatanTu.toLowerCase().includes('keuangan') ||
-            s.urusanUtama.toLowerCase().includes('keuangan'),
+            (s.jabatanTu || '').toLowerCase().includes('keuangan') ||
+            (s.urusanUtama || '').toLowerCase().includes('keuangan'),
           item.penanggungJawab
         )
       };

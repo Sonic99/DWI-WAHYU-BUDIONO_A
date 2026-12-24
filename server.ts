@@ -740,6 +740,163 @@ function generateFallbackLetterContent(data: any) {
   };
 }
 
+// Endpoint: AI Generate Flyer Design Concepts (Ragam Flyer Penghargaan Guru, Tendik & Siswa)
+app.post('/api/ai/generate-flyer-concepts', async (req, res) => {
+  try {
+    const {
+      kategori = 'siswa',
+      nama = '',
+      jabatanAtauKelas = '',
+      predikat = 'Terbaik & Berprestasi',
+      judulPrestasi = '',
+      tingkat = 'Tingkat Sekolah',
+      gayaDiminta = 'Elegan, modern, dan inspiratif',
+      namaSekolah = 'SMA Negeri 9 Surabaya'
+    } = req.body || {};
+
+    if (!ai) {
+      return res.status(503).json({
+        success: false,
+        message: 'Layanan AI belum aktif karena kunci GEMINI_API_KEY belum terpasang di panel Settings > Secrets.'
+      });
+    }
+
+    const kategoriLabel =
+      kategori === 'guru'
+        ? 'Guru / Pendidik'
+        : kategori === 'tendik'
+          ? 'Tenaga Kependidikan (Tendik)'
+          : 'Siswa / Pelajar';
+
+    const flyerConceptsSchema = {
+      type: 'object',
+      properties: {
+        concepts: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              moodTag: { type: 'string' },
+              headline: { type: 'string' },
+              subheadline: { type: 'string' },
+              quote: { type: 'string' },
+              captionSosmed: { type: 'string' },
+              bgStartHex: { type: 'string' },
+              bgEndHex: { type: 'string' },
+              accentHex: { type: 'string' },
+              textHex: { type: 'string' },
+              subTextHex: { type: 'string' },
+              badgeBgHex: { type: 'string' },
+              badgeTextHex: { type: 'string' },
+              pattern: {
+                type: 'string',
+                enum: [
+                  'laurel_gold',
+                  'geometric_burst',
+                  'batik_modern',
+                  'aurora_mesh',
+                  'ribbon_classic',
+                  'minimal_arch'
+                ]
+              },
+              layoutStyle: {
+                type: 'string',
+                enum: ['centered_gala', 'split_hero', 'editorial_frame', 'card_badge']
+              },
+              fontStyle: {
+                type: 'string',
+                enum: ['serif_royal', 'modern_sans', 'editorial_bold']
+              }
+            },
+            required: [
+              'name',
+              'moodTag',
+              'headline',
+              'subheadline',
+              'quote',
+              'captionSosmed',
+              'bgStartHex',
+              'bgEndHex',
+              'accentHex',
+              'textHex',
+              'subTextHex',
+              'badgeBgHex',
+              'badgeTextHex',
+              'pattern',
+              'layoutStyle',
+              'fontStyle'
+            ]
+          }
+        }
+      },
+      required: ['concepts']
+    };
+
+    const systemInstruction = `Anda adalah Direktur Seni Grafis & Copywriter Resmi untuk ${namaSekolah} (Dinas Pendidikan Provinsi Jawa Timur).
+Buat tepat 4 konsep desain flyer penghargaan yang SANGAT BERAGAM (beda suasana warna, beda tata letak layoutStyle, beda pola pattern, beda tipografi fontStyle, dan kontras teks yang sangat terbaca).
+Aturan warna HEX:
+- Gunakan format kode warna HEX 6 digit valid (contoh: #0F172A).
+- Jika latar bgStartHex/bgEndHex gelap, gunakan textHex terang (#FFFFFF atau #F8FAFC) dan subTextHex terang lembut (#CBD5E1 atau #E2E8F0).
+- Jika latar terang/ivory, gunakan textHex gelap (#0F172A atau #1E293B) dan subTextHex gelap lembut (#475569).
+- Pastikan badgeTextHex kontras tinggi terhadap badgeBgHex.
+- Bahasa Indonesia baku, hangat, membanggakan, ringkas untuk headline/subheadline, puitis/inspiratif untuk quote (maks 18 kata), dan sertakan captionSosmed siap tempel ke WhatsApp/Instagram lengkap dengan hashtag.`;
+
+    const input = `Buatkan 4 ragam konsep desain flyer penghargaan dengan detail:
+- Kategori Penerima: ${kategoriLabel}
+- Nama Penerima: ${nama || '(Nama Penerima)'}
+- Jabatan / Kelas: ${jabatanAtauKelas || '-'}
+- Predikat / Gelar: ${predikat}
+- Judul Prestasi / Apresiasi: ${judulPrestasi || 'Capaian Kinerja dan Prestasi Terbaik'}
+- Tingkat / Tahun: ${tingkat}
+- Arahan Gaya Tambahan dari Pengguna: ${gayaDiminta}`;
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      system_instruction: systemInstruction,
+      input,
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: flyerConceptsSchema
+      }
+    });
+
+    const rawText = interaction.output_text || '{}';
+    let parsed: any = {};
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      return res.status(502).json({
+        success: false,
+        message: 'Format hasil desain AI tidak terbaca. Silakan coba klik buat ulang ragam flyer.'
+      });
+    }
+
+    const concepts = Array.isArray(parsed?.concepts) ? parsed.concepts.slice(0, 4) : [];
+    if (concepts.length === 0) {
+      return res.status(502).json({
+        success: false,
+        message: 'AI belum menghasilkan konsep flyer. Silakan coba kembali dengan deskripsi yang lebih jelas.'
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      source: 'gemini-helium',
+      concepts
+    });
+  } catch (error: any) {
+    console.error('AI Flyer Generator Error:', error);
+    const msg = error?.message || 'Terjadi gangguan saat menghubungi layanan desain AI.';
+    return res.status(500).json({
+      success: false,
+      message: `Gagal membuat ragam flyer AI: ${msg}`
+    });
+  }
+});
+
 // In development, hook Vite middleware; in production, serve built dist files
 async function startServer() {
   if (process.env.NODE_ENV !== 'production') {

@@ -152,8 +152,8 @@ const compressImageFile = (file: File, maxDim = 320, preserveAlpha = false): Pro
   });
 };
 
-const normalizeKey = (val: string) =>
-  val.toLowerCase().replace(/[^a-z0-9]/g, '');
+const normalizeKey = (val?: string) =>
+  String(val || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
 const matchConditionalSchedule = (
   item: JadwalUjianItem,

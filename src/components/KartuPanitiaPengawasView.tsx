@@ -235,8 +235,8 @@ const compressImageFile = (file: File, maxDim = 280, preserveAlpha = false): Pro
   });
 };
 
-const normalizeKey = (val: string) =>
-  val
+const normalizeKey = (val?: string) =>
+  String(val || '')
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '')
     .trim();
@@ -291,9 +291,9 @@ const parseSelectedSessions = (rawValue: string | undefined, available: string[]
   return parts.map(p => {
     const matched = available.find(
       opt =>
-        opt.toLowerCase() === p.toLowerCase() ||
-        opt.toLowerCase().startsWith(p.toLowerCase()) ||
-        p.toLowerCase().startsWith(opt.split('(')[0].trim().toLowerCase())
+        String(opt || '').toLowerCase() === String(p || '').toLowerCase() ||
+        String(opt || '').toLowerCase().startsWith(String(p || '').toLowerCase()) ||
+        String(p || '').toLowerCase().startsWith(String(opt || '').split('(')[0].trim().toLowerCase())
     );
     return matched || p;
   });

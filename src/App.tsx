@@ -105,6 +105,8 @@ import { CutiSkKedinasanView } from './components/CutiSkKedinasanView';
 import { KontrakKerjaView } from './components/KontrakKerjaView';
 import { DirektoriKepegawaianView } from './components/DirektoriKepegawaianView';
 import { PensiunSkppView } from './components/PensiunSkppView';
+import { UsulanSatyalancanaView } from './components/UsulanSatyalancanaView';
+import { FlyerPiagamView } from './components/FlyerPiagamView';
 import { SuketPipView } from './components/SuketPipView';
 import { SuratRekomendasiView } from './components/SuratRekomendasiView';
 import { SuratPerjanjianView } from './components/SuratPerjanjianView';
@@ -1511,6 +1513,33 @@ export default function App() {
                   setPendingDirektoriFolderId('fld-kepeg-pensiun');
                   setCurrentTab('direktori-berkas');
                 }}
+              />
+            )}
+
+            {/* View: Usulan Satyalancana Karya Satya (X, XX, XXX) */}
+            {currentTab === 'satyalancana' && (
+              <UsulanSatyalancanaView
+                key={`satyalancana-${dbRevision}`}
+                profile={schoolProfile}
+                currentUser={currentUser}
+                guruList={guruList}
+                tendikList={tendikList}
+                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
+                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+              />
+            )}
+
+            {/* View: Flyer & Piagam Penghargaan (Guru, Tendik & Siswa) */}
+            {currentTab === 'flyer-piagam' && (
+              <FlyerPiagamView
+                key={`flyer-piagam-${dbRevision}`}
+                profile={schoolProfile}
+                currentUser={currentUser}
+                guruList={guruList}
+                tendikList={tendikList}
+                siswaList={siswaList}
+                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
+                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
               />
             )}
 

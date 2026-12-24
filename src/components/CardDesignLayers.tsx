@@ -506,30 +506,25 @@ export const resolveCardDesign = (params: {
   const headingTextTransformCss: 'uppercase' | 'none' =
     overrideJudulKapital === false ? 'none' : 'uppercase';
 
-  const outerBorderHex = isCustom ? customTheme!.outerBorderHex : base.outerHex;
-  const foilHex = isCustom
-    ? customTheme?.embossHighlightHex || customTheme!.outerBorderHex
-    : base.foilHex;
+  const outerBorderHex = (isCustom && customTheme?.outerBorderHex) || base.outerHex;
+  const foilHex =
+    (isCustom && (customTheme?.embossHighlightHex || customTheme?.outerBorderHex)) || base.foilHex;
 
-  const bannerStart = isCustom ? customTheme!.bannerBgHex : base.bannerStartHex;
-  const bannerEnd = isCustom
-    ? customTheme?.bannerBgEndHex || customTheme!.bannerBgHex
-    : base.bannerEndHex;
-  const bannerTextHex = isCustom ? customTheme!.bannerTextHex : base.bannerTextHex;
-  const accentTextHex = isCustom
-    ? customTheme!.accentTextHex || bannerTextHex
-    : base.accentTextHex;
+  const bannerStart = (isCustom && customTheme?.bannerBgHex) || base.bannerStartHex;
+  const bannerEnd =
+    (isCustom && (customTheme?.bannerBgEndHex || customTheme?.bannerBgHex)) || base.bannerEndHex;
+  const bannerTextHex = (isCustom && customTheme?.bannerTextHex) || base.bannerTextHex || '#ffffff';
+  const accentTextHex =
+    (isCustom && customTheme?.accentTextHex) || bannerTextHex || base.accentTextHex;
 
-  const subStart = isCustom ? customTheme!.subBannerBgHex : base.subBannerStartHex;
-  const subEnd = isCustom
-    ? customTheme?.cardBgEndHex || customTheme!.subBannerBgHex
-    : base.subBannerEndHex;
-  const subBannerTextHex = isCustom ? customTheme!.subBannerTextHex : base.subBannerTextHex;
+  const subStart = (isCustom && customTheme?.subBannerBgHex) || base.subBannerStartHex;
+  const subEnd =
+    (isCustom && (customTheme?.cardBgEndHex || customTheme?.subBannerBgHex)) || base.subBannerEndHex;
+  const subBannerTextHex = (isCustom && customTheme?.subBannerTextHex) || base.subBannerTextHex;
 
-  const cardStart = isCustom ? customTheme?.cardBgHex || '#ffffff' : '#ffffff';
-  const cardEnd = isCustom
-    ? customTheme?.cardBgEndHex || customTheme!.subBannerBgHex
-    : base.cardTintHex;
+  const cardStart = (isCustom && customTheme?.cardBgHex) || '#ffffff';
+  const cardEnd =
+    (isCustom && (customTheme?.cardBgEndHex || customTheme?.subBannerBgHex)) || base.cardTintHex;
   const angle = isCustom && customTheme?.gradientAngle ? customTheme.gradientAngle : 145;
 
   const cardBackgroundCss = gradasiAktif
@@ -544,7 +539,7 @@ export const resolveCardDesign = (params: {
     ? `linear-gradient(90deg, ${subStart} 0%, #ffffff 50%, ${subEnd} 100%)`
     : subStart;
 
-  const isLightBanner = bannerTextHex.toLowerCase() !== '#ffffff';
+  const isLightBanner = String(bannerTextHex || '#ffffff').toLowerCase() !== '#ffffff';
 
   let outerEmbossShadowCss: string | undefined;
   let headingEmbossTextShadow: string | undefined;

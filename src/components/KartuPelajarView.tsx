@@ -218,10 +218,10 @@ export const KartuPelajarView: React.FC<KartuPelajarViewProps> = ({
       if (photoFilter === 'no_photo' && hasFoto) return false;
       if (!q) return true;
       return (
-        s.nama.toLowerCase().includes(q) ||
+        (s.nama || '').toLowerCase().includes(q) ||
         (s.nisn || '').toLowerCase().includes(q) ||
         (s.nipd || s.nis || '').toLowerCase().includes(q) ||
-        cls.toLowerCase().includes(q)
+        (cls || '').toLowerCase().includes(q)
       );
     });
   }, [eligibleSiswa, tingkatFilter, rombelFilter, photoFilter, searchTerm]);

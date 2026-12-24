@@ -12,10 +12,11 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({ logs, currentUser })
   const [filterAction, setFilterAction] = useState('all');
 
   const filteredLogs = logs.filter(log => {
+    const q = (searchQuery || '').toLowerCase();
     const matchQuery = 
-      log.userName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      log.details.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      log.action.toLowerCase().includes(searchQuery.toLowerCase());
+      (log.userName || '').toLowerCase().includes(q) ||
+      (log.details || '').toLowerCase().includes(q) ||
+      (log.action || '').toLowerCase().includes(q);
 
     const matchAction = filterAction === 'all' || log.action === filterAction;
     return matchQuery && matchAction;

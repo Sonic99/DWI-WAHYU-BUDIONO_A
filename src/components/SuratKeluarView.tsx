@@ -199,11 +199,12 @@ export const SuratKeluarView: React.FC<SuratKeluarViewProps> = ({
   };
 
   const filteredList = suratList.filter(item => {
+    const q = (searchQuery || '').toLowerCase();
     const matchQuery = 
-      item.perihal.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.tujuan.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.nomorSurat.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.nomorAgenda.toLowerCase().includes(searchQuery.toLowerCase());
+      (item.perihal || '').toLowerCase().includes(q) ||
+      (item.tujuan || '').toLowerCase().includes(q) ||
+      (item.nomorSurat || '').toLowerCase().includes(q) ||
+      (item.nomorAgenda || '').toLowerCase().includes(q);
 
     const matchStatus = filterStatus === 'all' || item.status === filterStatus;
     const matchKlas = filterKlasifikasi === 'all' || item.kodeKlasifikasi === filterKlasifikasi;

@@ -393,11 +393,11 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
   // Filtered Siswa
   const filteredSiswa = useMemo(() => {
     return siswaList.filter(s => {
-      const nama = s.nama.toLowerCase();
+      const nama = (s.nama || '').toLowerCase();
       const nis = (s.nipd || s.nis || '').toLowerCase();
       const nisn = (s.nisn || '').toLowerCase();
       const kelas = (s.rombelSaatIni || s.kelas || '').toLowerCase();
-      const term = searchTerm.toLowerCase();
+      const term = (searchTerm || '').toLowerCase();
 
       const matchesSearch = 
         nama.includes(term) ||
@@ -513,17 +513,17 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
     return guruList.filter(g => {
       const mapel = g.mataPelajaran || g.mapel || '';
       const status = g.statusKepegawaian || g.status || '';
-      const nama = g.nama.toLowerCase();
+      const nama = (g.nama || '').toLowerCase();
       const nip = (g.nip || '').toLowerCase();
       const nuptk = (g.nuptk || '').toLowerCase();
-      const term = searchTerm.toLowerCase();
+      const term = (searchTerm || '').toLowerCase();
 
       const matchesSearch = 
         nama.includes(term) ||
         nip.includes(term) ||
         nuptk.includes(term) ||
-        mapel.toLowerCase().includes(term) ||
-        g.jabatan.toLowerCase().includes(term) ||
+        (mapel || '').toLowerCase().includes(term) ||
+        (g.jabatan || '').toLowerCase().includes(term) ||
         (g.tugasTambahan && g.tugasTambahan.toLowerCase().includes(term)) ||
         (g.tujuanMutasi && g.tujuanMutasi.toLowerCase().includes(term)) ||
         (g.alasanKeluar && g.alasanKeluar.toLowerCase().includes(term));
@@ -544,13 +544,13 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
   const filteredTendik = useMemo(() => {
     return tendikList.filter(t => {
       const status = t.statusKepegawaian || t.status || '';
-      const nama = t.nama.toLowerCase();
+      const nama = (t.nama || '').toLowerCase();
       const nip = (t.nip || '').toLowerCase();
       const nuptk = (t.nuptk || '').toLowerCase();
       const nik = (t.nik || '').toLowerCase();
       const tugas = (t.tugasTambahan || t.jabatan || t.jenisPtk || '').toLowerCase();
       const email = (t.email || '').toLowerCase();
-      const term = searchTerm.toLowerCase();
+      const term = (searchTerm || '').toLowerCase();
 
       const matchesSearch =
         nama.includes(term) ||
@@ -1521,24 +1521,24 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
       const existingPhotoByKey = new Map<string, string>();
       tendikList.forEach(t => {
         if (t.fotoUrl) {
-          const k = (t.nik || t.nip || t.nuptk || t.nama || t.id).toLowerCase();
+          const k = (t.nik || t.nip || t.nuptk || t.nama || t.id || '').toLowerCase();
           existingPhotoByKey.set(k, t.fotoUrl);
         }
       });
       let finalTendikList: Tendik[] = [];
       if (guruImportMode === 'replace') {
         finalTendikList = (importedData as Tendik[]).map(nt => {
-          const k = (nt.nik || nt.nip || nt.nuptk || nt.nama || nt.id).toLowerCase();
+          const k = (nt.nik || nt.nip || nt.nuptk || nt.nama || nt.id || '').toLowerCase();
           return nt.fotoUrl ? nt : { ...nt, fotoUrl: existingPhotoByKey.get(k) || '' };
         });
       } else {
         const existingMap = new Map<string, Tendik>();
         tendikList.forEach(t => {
-          const key = (t.nik || t.nip || t.nuptk || t.nama || t.id).toLowerCase();
+          const key = (t.nik || t.nip || t.nuptk || t.nama || t.id || '').toLowerCase();
           existingMap.set(key, t);
         });
         importedData.forEach(nt => {
-          const key = (nt.nik || nt.nip || nt.nuptk || nt.nama || nt.id).toLowerCase();
+          const key = (nt.nik || nt.nip || nt.nuptk || nt.nama || nt.id || '').toLowerCase();
           const matched = existingMap.get(key);
           if (matched) {
             existingMap.set(key, {
@@ -1565,14 +1565,14 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
       const existingPhotoByKey = new Map<string, string>();
       guruList.forEach(g => {
         if (g.fotoUrl) {
-          const k = (g.nip || g.nuptk || g.nama || g.id).toLowerCase();
+          const k = (g.nip || g.nuptk || g.nama || g.id || '').toLowerCase();
           existingPhotoByKey.set(k, g.fotoUrl);
         }
       });
       let finalGuruList: Guru[] = [];
       if (guruImportMode === 'replace') {
         finalGuruList = importedData.map(ng => {
-          const k = (ng.nip || ng.nuptk || ng.nama || ng.id).toLowerCase();
+          const k = (ng.nip || ng.nuptk || ng.nama || ng.id || '').toLowerCase();
           return ng.fotoUrl ? ng : { ...ng, fotoUrl: existingPhotoByKey.get(k) || '' };
         });
       } else {

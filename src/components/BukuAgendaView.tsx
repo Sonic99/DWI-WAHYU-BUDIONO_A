@@ -39,26 +39,28 @@ export const BukuAgendaView: React.FC<BukuAgendaViewProps> = ({
   ];
 
   const filteredMasuk = suratMasuk.filter(s => {
-    const [y, m] = s.tanggalTerima.split('-');
+    const [y, m] = (s.tanggalTerima || '').split('-');
+    const q = (searchQuery || '').toLowerCase();
     const matchYear = selectedYear === 'all' || y === selectedYear;
     const matchMonth = selectedMonth === 'all' || m === selectedMonth;
     const matchQuery = 
-      s.perihal.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      s.pengirim.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      s.nomorSurat.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      s.nomorAgenda.toLowerCase().includes(searchQuery.toLowerCase());
+      (s.perihal || '').toLowerCase().includes(q) ||
+      (s.pengirim || '').toLowerCase().includes(q) ||
+      (s.nomorSurat || '').toLowerCase().includes(q) ||
+      (s.nomorAgenda || '').toLowerCase().includes(q);
     return matchYear && matchMonth && matchQuery;
   });
 
   const filteredKeluar = suratKeluar.filter(s => {
-    const [y, m] = s.tanggalSurat.split('-');
+    const [y, m] = (s.tanggalSurat || '').split('-');
+    const q = (searchQuery || '').toLowerCase();
     const matchYear = selectedYear === 'all' || y === selectedYear;
     const matchMonth = selectedMonth === 'all' || m === selectedMonth;
     const matchQuery = 
-      s.perihal.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      s.tujuan.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      s.nomorSurat.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      s.nomorAgenda.toLowerCase().includes(searchQuery.toLowerCase());
+      (s.perihal || '').toLowerCase().includes(q) ||
+      (s.tujuan || '').toLowerCase().includes(q) ||
+      (s.nomorSurat || '').toLowerCase().includes(q) ||
+      (s.nomorAgenda || '').toLowerCase().includes(q);
     return matchYear && matchMonth && matchQuery;
   });
 
