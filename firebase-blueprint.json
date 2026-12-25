@@ -284,6 +284,136 @@
         "updatedAt"
       ]
     },
+    "RealtimePresensiLogDoc": {
+      "title": "RealtimePresensiLogDoc",
+      "description": "Log presensi realtime berbasis geolokasi SMAN 9 Surabaya dan QR Code penyandingan kartu digital untuk Guru, Kepala Sekolah, Tendik (datang & pulang) serta Siswa.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID Firebase Auth pemilik repositori.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "logId": {
+          "type": "string",
+          "description": "ID unik log presensi harian per personil.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "entityType": {
+          "type": "string",
+          "enum": ["guru", "kepala_sekolah", "tendik", "siswa"]
+        },
+        "groupType": {
+          "type": "string",
+          "enum": ["gtk", "siswa"]
+        },
+        "personId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "nama": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "identitas": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "jabatanAtauKelas": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "kodePenyandingan": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "tanggal": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "jamMasukWib": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "jamPulangWib": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "statusMasuk": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "statusPulang": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "lastActionType": {
+          "type": "string",
+          "enum": ["datang", "pulang"]
+        },
+        "metode": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "latitude": {
+          "type": "number"
+        },
+        "longitude": {
+          "type": "number"
+        },
+        "accuracyMeters": {
+          "type": "number"
+        },
+        "distanceMeters": {
+          "type": "number"
+        },
+        "inGeofence": {
+          "type": "boolean"
+        },
+        "geofenceLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "deviceLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "timestampMs": {
+          "type": "integer"
+        },
+        "isCleared": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "logId",
+        "entityType",
+        "groupType",
+        "personId",
+        "nama",
+        "kodePenyandingan",
+        "tanggal",
+        "lastActionType",
+        "metode",
+        "inGeofence",
+        "timestampMs",
+        "isCleared",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "PairingSession": {
       "title": "PairingSession",
       "description": "Sesi kode penyandingan sementara terenkripsi end-to-end (AES-256-GCM) untuk mentransfer data antar perangkat (HP dan laptop/komputer). Dokumen tidak menyimpan PII email dan memakai ID hash SHA-256 dari kode penyandingan.",
@@ -463,6 +593,10 @@
     "/repositories/{repoOwnerId}/activityLogs/{logId}": {
       "schema": { "$ref": "#/entities/ActivityLogDoc" },
       "description": "Subkoleksi log audit aktivitas individual yang mendukung kueri terpaginasi berbasis kursor."
+    },
+    "/repositories/{repoOwnerId}/realtimePresensiLogs/{logId}": {
+      "schema": { "$ref": "#/entities/RealtimePresensiLogDoc" },
+      "description": "Subkoleksi log presensi realtime Guru, KS, Tendik, dan Siswa berbasis titik geolokasi SMAN 9 Surabaya dan QR penyandingan kartu digital."
     },
     "/pairingSessions/{pairId}": {
       "schema": { "$ref": "#/entities/PairingSession" },

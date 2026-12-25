@@ -1,4 +1,5 @@
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
@@ -18,6 +19,10 @@ const portArg = process.argv.find((_, i, arr) => arr[i - 1] === '--port') ||
 const PORT = Number(portArg) || 3000;
 
 app.use(express.json({ limit: '10mb' }));
+app.use((_req, res, next) => {
+  res.setHeader('Permissions-Policy', 'camera=(self), geolocation=(self)');
+  next();
+});
 
 // Initialize Google GenAI SDK (Server-Side)
 const apiKey = process.env.GEMINI_API_KEY;
@@ -895,6 +900,211 @@ Aturan warna HEX:
       message: `Gagal membuat ragam flyer AI: ${msg}`
     });
   }
+});
+
+// ==================== REALTIME GEOLOCATION PRESENSI HUB (SMAN 9 SURABAYA) ====================
+interface RealtimeGeoStore {
+  config: {
+    centerLat: number;
+    centerLng: number;
+    radiusMeters: number;
+    enforceGeofence: boolean;
+    jamMasukBatas: string;
+    jamPulangBatas: string;
+    schoolLabel: string;
+    updatedAt: string;
+  };
+  logs: Record<string, any>[];
+}
+
+const REALTIME_STORE_PATH = path.resolve(__dirname, '.presensi-realtime-store.json');
+const DEFAULT_GEO_CONFIG: RealtimeGeoStore['config'] = {
+  centerLat: -7.2575,
+  centerLng: 112.7502,
+  radiusMeters: 150,
+  enforceGeofence: true,
+  jamMasukBatas: '07:00',
+  jamPulangBatas: '15:30',
+  schoolLabel: 'SMA Negeri 9 Surabaya (Jl. Wijaya Kusuma No. 48)',
+  updatedAt: new Date().toISOString()
+};
+
+function loadRealtimeGeoStore(): RealtimeGeoStore {
+  try {
+    if (fs.existsSync(REALTIME_STORE_PATH)) {
+      const raw = fs.readFileSync(REALTIME_STORE_PATH, 'utf8');
+      const parsed = JSON.parse(raw);
+      return {
+        config: { ...DEFAULT_GEO_CONFIG, ...(parsed?.config || {}) },
+        logs: Array.isArray(parsed?.logs) ? parsed.logs.slice(0, 600) : []
+      };
+    }
+  } catch {
+    // ignore corrupt local cache
+  }
+  return { config: { ...DEFAULT_GEO_CONFIG }, logs: [] };
+}
+
+let realtimeGeoStore: RealtimeGeoStore = loadRealtimeGeoStore();
+const realtimeSseClients = new Set<express.Response>();
+
+function saveRealtimeGeoStoreDisk() {
+  try {
+    fs.writeFileSync(
+      REALTIME_STORE_PATH,
+      JSON.stringify(
+        {
+          config: realtimeGeoStore.config,
+          logs: realtimeGeoStore.logs.slice(0, 600)
+        },
+        null,
+        2
+      ),
+      'utf8'
+    );
+  } catch {
+    // ignore disk errors
+  }
+}
+
+function broadcastRealtimeEvent(eventName: string, data: unknown) {
+  const payload = `event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`;
+  realtimeSseClients.forEach(client => {
+    try {
+      client.write(payload);
+    } catch {
+      realtimeSseClients.delete(client);
+    }
+  });
+}
+
+app.get('/api/presensi/realtime/stream', (req, res) => {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  realtimeSseClients.add(res);
+  res.write(
+    `event: init\ndata: ${JSON.stringify({
+      config: realtimeGeoStore.config,
+      logs: realtimeGeoStore.logs
+    })}\n\n`
+  );
+
+  const heartbeat = setInterval(() => {
+    try {
+      res.write(`event: ping\ndata: ${JSON.stringify({ ts: Date.now() })}\n\n`);
+    } catch {
+      clearInterval(heartbeat);
+      realtimeSseClients.delete(res);
+    }
+  }, 25000);
+
+  req.on('close', () => {
+    clearInterval(heartbeat);
+    realtimeSseClients.delete(res);
+  });
+});
+
+app.get('/api/presensi/realtime/logs', (_req, res) => {
+  return res.status(200).json({
+    success: true,
+    config: realtimeGeoStore.config,
+    logs: realtimeGeoStore.logs
+  });
+});
+
+app.post('/api/presensi/realtime/record', (req, res) => {
+  const incoming = req.body;
+  if (!incoming || typeof incoming !== 'object' || !incoming.logId || !incoming.nama) {
+    return res.status(400).json({ success: false, message: 'Payload presensi tidak valid.' });
+  }
+
+  const sanitized = {
+    ...incoming,
+    timestampMs: Number(incoming.timestampMs) || Date.now(),
+    updatedAtIso: new Date().toISOString()
+  };
+
+  const idx = realtimeGeoStore.logs.findIndex(item => item.logId === sanitized.logId);
+  if (idx >= 0) {
+    const prev = realtimeGeoStore.logs[idx];
+    realtimeGeoStore.logs[idx] = {
+      ...prev,
+      ...sanitized,
+      jamMasukWib: sanitized.jamMasukWib || prev.jamMasukWib,
+      statusMasuk: sanitized.statusMasuk || prev.statusMasuk,
+      jamPulangWib: sanitized.jamPulangWib || prev.jamPulangWib,
+      statusPulang: sanitized.statusPulang || prev.statusPulang
+    };
+  } else {
+    realtimeGeoStore.logs.unshift(sanitized);
+    if (realtimeGeoStore.logs.length > 600) {
+      realtimeGeoStore.logs = realtimeGeoStore.logs.slice(0, 600);
+    }
+  }
+
+  const savedEntry =
+    idx >= 0 ? realtimeGeoStore.logs[idx] : realtimeGeoStore.logs[0];
+  saveRealtimeGeoStoreDisk();
+  broadcastRealtimeEvent('record', { entry: savedEntry });
+
+  return res.status(200).json({ success: true, entry: savedEntry });
+});
+
+app.get('/api/presensi/realtime/config', (_req, res) => {
+  return res.status(200).json({ success: true, config: realtimeGeoStore.config });
+});
+
+app.post('/api/presensi/realtime/config', (req, res) => {
+  const body = req.body || {};
+  realtimeGeoStore.config = {
+    ...realtimeGeoStore.config,
+    centerLat: Number.isFinite(Number(body.centerLat))
+      ? Number(body.centerLat)
+      : realtimeGeoStore.config.centerLat,
+    centerLng: Number.isFinite(Number(body.centerLng))
+      ? Number(body.centerLng)
+      : realtimeGeoStore.config.centerLng,
+    radiusMeters: Math.max(
+      25,
+      Math.min(5000, Number(body.radiusMeters) || realtimeGeoStore.config.radiusMeters)
+    ),
+    enforceGeofence:
+      typeof body.enforceGeofence === 'boolean'
+        ? body.enforceGeofence
+        : realtimeGeoStore.config.enforceGeofence,
+    jamMasukBatas:
+      typeof body.jamMasukBatas === 'string' && body.jamMasukBatas.trim()
+        ? body.jamMasukBatas.trim().slice(0, 8)
+        : realtimeGeoStore.config.jamMasukBatas,
+    jamPulangBatas:
+      typeof body.jamPulangBatas === 'string' && body.jamPulangBatas.trim()
+        ? body.jamPulangBatas.trim().slice(0, 8)
+        : realtimeGeoStore.config.jamPulangBatas,
+    schoolLabel:
+      typeof body.schoolLabel === 'string' && body.schoolLabel.trim()
+        ? body.schoolLabel.trim().slice(0, 120)
+        : realtimeGeoStore.config.schoolLabel,
+    updatedAt: new Date().toISOString()
+  };
+  saveRealtimeGeoStoreDisk();
+  broadcastRealtimeEvent('config', { config: realtimeGeoStore.config });
+  return res.status(200).json({ success: true, config: realtimeGeoStore.config });
+});
+
+app.delete('/api/presensi/realtime/logs', (req, res) => {
+  const tanggal = typeof req.query.tanggal === 'string' ? req.query.tanggal.trim() : '';
+  if (tanggal) {
+    realtimeGeoStore.logs = realtimeGeoStore.logs.filter(item => item.tanggal !== tanggal);
+  } else {
+    realtimeGeoStore.logs = [];
+  }
+  saveRealtimeGeoStoreDisk();
+  broadcastRealtimeEvent('reset', { tanggal, logs: realtimeGeoStore.logs });
+  return res.status(200).json({ success: true, logs: realtimeGeoStore.logs });
 });
 
 // In development, hook Vite middleware; in production, serve built dist files

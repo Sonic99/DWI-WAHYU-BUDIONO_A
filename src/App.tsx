@@ -114,6 +114,7 @@ import { SiswaKeluarMasukView } from './components/SiswaKeluarMasukView';
 import { KartuPelajarView } from './components/KartuPelajarView';
 import { PresensiSiswaScanPortal } from './components/PresensiSiswaScanPortal';
 import { PresensiGtkScanPortal } from './components/PresensiGtkScanPortal';
+import { PresensiRealtimeGeoView } from './components/PresensiRealtimeGeoView';
 import { getStoredKartuPelajarSettings } from './utils/kartuPelajarBridge';
 import { KodeKlasifikasiView } from './components/KodeKlasifikasiView';
 import { ProgramKerjaTuView } from './components/ProgramKerjaTuView';
@@ -1421,6 +1422,19 @@ export default function App() {
                 panitiaSettings={kartuPanitiaSettings}
                 fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
                 fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+              />
+            )}
+
+            {/* View: Presensi Realtime & Geolocation (SMAN 9 Surabaya) */}
+            {currentTab === 'presensi-realtime' && (
+              <PresensiRealtimeGeoView
+                key={`presensi-realtime-${dbRevision}`}
+                profile={schoolProfile}
+                currentUser={currentUser}
+                guruList={guruList}
+                tendikList={tendikList}
+                siswaList={siswaList}
+                onNavigateTab={setCurrentTab}
               />
             )}
 

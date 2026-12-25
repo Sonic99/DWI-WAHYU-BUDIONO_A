@@ -47,7 +47,8 @@ import {
   FolderArchive,
   UserMinus,
   ArrowLeftRight,
-  Medal
+  Medal,
+  Radio
 } from 'lucide-react';
 import { UserRole } from '../types';
 import type { RepositorySyncStatus } from '../services/repositorySyncService';
@@ -236,6 +237,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
             label: 'Struktur Organisasi Sekolah',
             shortLabel: 'Struktur Org',
             icon: Network,
+            roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
+          },
+          {
+            id: 'presensi-realtime',
+            label: 'Presensi Realtime & Lokasi',
+            shortLabel: 'Realtime GPS',
+            icon: Radio,
             roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
           },
           {

@@ -30,3 +30,7 @@
 - Terminal state lock: only `status == 'ready'` may transition once to `'claimed'` or `'revoked'`.
 - Encrypted `chunks` are strictly immutable (`allow update: if false;`) and guarded atomically by `ownsPairingParentAfter(pairId)`.
 
+## 4. Realtime Geolocation Presensi Invariants (`/repositories/{repoOwnerId}/realtimePresensiLogs/{logId}`)
+- Strictly isolated to verified owner (`isVerifiedUser() && isOwner(repoOwnerId)`) with `existing().ownerId == request.auth.uid` on `list`.
+- Validated by `isValidRealtimePresensiLog(incoming(), logId)` enforcing `entityType in ['guru', 'kepala_sekolah', 'tendik', 'siswa']`, `groupType in ['gtk', 'siswa']`, `lastActionType in ['datang', 'pulang']`, `tanggal.matches('^\\d{4}-\\d{2}-\\d{2}$')`, bounded GPS coordinates (`latitude` -90..90, `longitude` -180..180, `distanceMeters >= 0`), strict `hasAll` + `hasOnly` key allowlists, server `request.time` timestamps, and atomic parent ownership via `ownsParentRepoAfter(repoOwnerId)`.
+

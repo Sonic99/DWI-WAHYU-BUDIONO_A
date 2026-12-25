@@ -209,6 +209,84 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    function isValidRealtimePresensiLog(data, expectedLogId) {
+      return data.keys().hasAll([
+        'ownerId',
+        'logId',
+        'entityType',
+        'groupType',
+        'personId',
+        'nama',
+        'kodePenyandingan',
+        'tanggal',
+        'lastActionType',
+        'metode',
+        'inGeofence',
+        'timestampMs',
+        'isCleared',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId',
+        'logId',
+        'entityType',
+        'groupType',
+        'personId',
+        'nama',
+        'identitas',
+        'jabatanAtauKelas',
+        'kodePenyandingan',
+        'tanggal',
+        'jamMasukWib',
+        'jamPulangWib',
+        'statusMasuk',
+        'statusPulang',
+        'lastActionType',
+        'metode',
+        'latitude',
+        'longitude',
+        'accuracyMeters',
+        'distanceMeters',
+        'inGeofence',
+        'geofenceLabel',
+        'deviceLabel',
+        'timestampMs',
+        'isCleared',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.ownerId) &&
+      data.ownerId == request.auth.uid &&
+      isValidId(data.logId) &&
+      data.logId == expectedLogId &&
+      data.entityType is string && data.entityType in ['guru', 'kepala_sekolah', 'tendik', 'siswa'] &&
+      data.groupType is string && data.groupType in ['gtk', 'siswa'] &&
+      data.personId is string && data.personId.size() >= 1 && data.personId.size() <= 128 &&
+      data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 160 &&
+      (!('identitas' in data) || (data.identitas is string && data.identitas.size() <= 80)) &&
+      (!('jabatanAtauKelas' in data) || (data.jabatanAtauKelas is string && data.jabatanAtauKelas.size() <= 120)) &&
+      data.kodePenyandingan is string && data.kodePenyandingan.size() >= 1 && data.kodePenyandingan.size() <= 48 &&
+      data.tanggal is string && data.tanggal.size() == 10 && data.tanggal.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+      (!('jamMasukWib' in data) || (data.jamMasukWib is string && data.jamMasukWib.size() <= 16)) &&
+      (!('jamPulangWib' in data) || (data.jamPulangWib is string && data.jamPulangWib.size() <= 16)) &&
+      (!('statusMasuk' in data) || (data.statusMasuk is string && data.statusMasuk.size() <= 32)) &&
+      (!('statusPulang' in data) || (data.statusPulang is string && data.statusPulang.size() <= 32)) &&
+      data.lastActionType is string && data.lastActionType in ['datang', 'pulang'] &&
+      data.metode is string && data.metode.size() >= 1 && data.metode.size() <= 64 &&
+      (!('latitude' in data) || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90)) &&
+      (!('longitude' in data) || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180)) &&
+      (!('accuracyMeters' in data) || (data.accuracyMeters is number && data.accuracyMeters >= 0 && data.accuracyMeters <= 100000)) &&
+      (!('distanceMeters' in data) || (data.distanceMeters is number && data.distanceMeters >= 0 && data.distanceMeters <= 20000000)) &&
+      data.inGeofence is bool &&
+      (!('geofenceLabel' in data) || (data.geofenceLabel is string && data.geofenceLabel.size() <= 120)) &&
+      (!('deviceLabel' in data) || (data.deviceLabel is string && data.deviceLabel.size() <= 120)) &&
+      data.timestampMs is int && data.timestampMs >= 0 &&
+      data.isCleared is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     function isValidPairingSession(data, expectedPairId) {
       return data.keys().hasAll([
         'ownerId',
@@ -470,6 +548,67 @@ service cloud.firestore {
             'actor',
             'detail',
             'timestampIso',
+            'timestampMs',
+            'isCleared',
+            'updatedAt'
+          ]);
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(repoOwnerId) &&
+          isValidId(logId) &&
+          isOwner(repoOwnerId) &&
+          existing().ownerId == request.auth.uid;
+      }
+
+      match /realtimePresensiLogs/{logId} {
+        allow get: if isVerifiedUser() &&
+          isValidId(repoOwnerId) &&
+          isValidId(logId) &&
+          isOwner(repoOwnerId);
+
+        allow list: if isVerifiedUser() &&
+          isOwner(repoOwnerId) &&
+          existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(repoOwnerId) &&
+          isValidId(logId) &&
+          isOwner(repoOwnerId) &&
+          isValidRealtimePresensiLog(incoming(), logId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          ownsParentRepoAfter(repoOwnerId);
+
+        allow update: if isVerifiedUser() &&
+          isValidId(repoOwnerId) &&
+          isValidId(logId) &&
+          isOwner(repoOwnerId) &&
+          isValidRealtimePresensiLog(incoming(), logId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().logId == existing().logId &&
+          incoming().personId == existing().personId &&
+          incoming().tanggal == existing().tanggal &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          ownsParentRepoAfter(repoOwnerId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'nama',
+            'identitas',
+            'jabatanAtauKelas',
+            'kodePenyandingan',
+            'jamMasukWib',
+            'jamPulangWib',
+            'statusMasuk',
+            'statusPulang',
+            'lastActionType',
+            'metode',
+            'latitude',
+            'longitude',
+            'accuracyMeters',
+            'distanceMeters',
+            'inGeofence',
+            'geofenceLabel',
+            'deviceLabel',
             'timestampMs',
             'isCleared',
             'updatedAt'
