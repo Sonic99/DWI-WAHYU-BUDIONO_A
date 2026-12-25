@@ -301,6 +301,28 @@ export default function App() {
   // Full viewport document focus mode
   const [isFocusMode, setIsFocusMode] = useState<boolean>(false);
 
+  // Closeable Sub-Toolbar state (persisted)
+  const [isSubToolbarOpen, setIsSubToolbarOpen] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('sip_tu_subtoolbar_open_v1');
+      return saved !== null ? JSON.parse(saved) : true;
+    } catch {
+      return true;
+    }
+  });
+
+  const toggleSubToolbar = () => {
+    setIsSubToolbarOpen(prev => {
+      const next = !prev;
+      try {
+        localStorage.setItem('sip_tu_subtoolbar_open_v1', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
   // Core Data States
   const [schoolProfile, setSchoolProfile] = useState<SchoolProfile>(getStoredSchoolProfile);
   const [users, setUsers] = useState<User[]>(getStoredUsers);
@@ -966,10 +988,13 @@ export default function App() {
             setCurrentTab('backup-restore');
             setRepoScrollTrigger(v => v + 1);
           }}
+          isSubToolbarOpen={isSubToolbarOpen}
+          onToggleSubToolbar={toggleSubToolbar}
         />
       )}
 
       {/* Dynamic Sub-Toolbar Strip */}
+      {!isFocusMode && isSubToolbarOpen && (
       <div className="no-print print:hidden bg-white border-b border-slate-200 px-4 md:px-6 py-2 flex flex-wrap items-center justify-between gap-3 text-xs select-none shadow-xs sticky top-0 md:static z-20">
         {/* Left: Dynamic Sliding Toggle & Breadcrumb */}
         <div className="flex items-center gap-3">
@@ -1097,8 +1122,21 @@ export default function App() {
           >
             {isFocusMode ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
           </button>
+
+          {/* Close Sub-Toolbar Mode */}
+          <button
+            type="button"
+            onClick={toggleSubToolbar}
+            className="px-2 py-1 text-xs font-medium text-slate-600 hover:text-rose-700 bg-white hover:bg-rose-50 border border-slate-300 hover:border-rose-300 rounded-md flex items-center gap-1 transition-colors cursor-pointer"
+            title="Tutup bilah toolbar atas"
+            aria-label="Tutup toolbar"
+          >
+            <X className="w-3.5 h-3.5" />
+            <span className="hidden lg:inline">Tutup Toolbar</span>
+          </button>
         </div>
       </div>
+      )}
 
       {/* Main Container */}
       <div className="flex-1 min-h-0 flex overflow-hidden relative print:block print:overflow-visible">

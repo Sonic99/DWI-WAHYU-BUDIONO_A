@@ -289,7 +289,7 @@ export const PensiunSkppView: React.FC<PensiunSkppViewProps> = ({
       tmtPensiun: '',
       jenisPensiun: 'BUP',
       status: 'Draf',
-      nomorSuratPengantar: `800.1.6/${seq}/101.6.1.9/${year}`,
+      nomorSuratPengantar: `800.1.6/${seq}/101.8.1.9/${year}`,
       tanggalSuratPengantar: nowIso.slice(0, 10),
       daftarKeluarga: [],
       checklist: createDefaultPensiunChecklist(),
@@ -434,7 +434,7 @@ export const PensiunSkppView: React.FC<PensiunSkppViewProps> = ({
     const seq = String(bundle.skppList.length + 1).padStart(3, '0');
     const draft: SkppRecord = {
       id: `skpp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      nomorSkpp: `900/${seq}/SKPP/101.6.1.9/${year}`,
+      nomorSkpp: `900/${seq}/SKPP/101.8.1.9/${year}`,
       tanggalSkpp: nowIso.slice(0, 10),
       pegawaiNama: 'NAMA PEGAWAI PENSIUN',
       pegawaiNip: '',

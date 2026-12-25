@@ -57,7 +57,7 @@ export const PensiunSkppPrintSheets: React.FC<PensiunSkppPrintSheetsProps> = ({
                 <tr>
                   <td className="w-20 align-top">Nomor</td>
                   <td className="w-3 align-top">:</td>
-                  <td>{payload.usulan.nomorSuratPengantar || '800.1.6/___/101.6.1.9/2026'}</td>
+                  <td>{payload.usulan.nomorSuratPengantar || '800.1.6/___/101.8.1.9/2026'}</td>
                 </tr>
                 <tr>
                   <td className="align-top">Lampiran</td>

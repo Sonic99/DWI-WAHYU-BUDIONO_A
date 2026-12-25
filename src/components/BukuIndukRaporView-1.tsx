@@ -1854,7 +1854,7 @@ export const BukuIndukRaporView: React.FC<BukuIndukRaporViewProps> = ({
                   SURAT KETERANGAN PINDAH SEKOLAH (KELUAR)
                 </h3>
                 <div className="font-mono font-semibold text-slate-700 mt-0.5 tabular-nums" style={{ fontSize: fs(10.5) }}>
-                  Nomor: {meta?.nomorSuratPindahKeluar?.trim() || '421.3 / ..... / 101.6.1.9 / 2026'}
+                  Nomor: {meta?.nomorSuratPindahKeluar?.trim() || '421.3 / ..... / 101.8.1.9 / 2026'}
                 </div>
               </div>
 
@@ -2040,7 +2040,7 @@ export const BukuIndukRaporView: React.FC<BukuIndukRaporViewProps> = ({
                   SURAT KETERANGAN PINDAH SEKOLAH (MASUK)
                 </h3>
                 <div className="font-mono font-semibold text-slate-700 mt-0.5 tabular-nums" style={{ fontSize: fs(10.5) }}>
-                  Nomor: {meta?.nomorSuratPindahMasuk?.trim() || '421.3 / ..... / 101.6.1.9 / 2026'}
+                  Nomor: {meta?.nomorSuratPindahMasuk?.trim() || '421.3 / ..... / 101.8.1.9 / 2026'}
                 </div>
               </div>
 
@@ -2792,7 +2792,7 @@ export const BukuIndukRaporView: React.FC<BukuIndukRaporViewProps> = ({
                       type="text"
                       value={curMeta.nomorSuratPindahKeluar || ''}
                       onChange={e => updateSiswaMeta(activeSiswa.id, { nomorSuratPindahKeluar: e.target.value })}
-                      placeholder="421.3 / 102 / 101.6.1.9 / 2026"
+                      placeholder="421.3 / 102 / 101.8.1.9 / 2026"
                       className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white font-mono text-[11px]"
                     />
                   </div>
@@ -2861,7 +2861,7 @@ export const BukuIndukRaporView: React.FC<BukuIndukRaporViewProps> = ({
                       type="text"
                       value={curMeta.nomorSuratPindahMasuk || ''}
                       onChange={e => updateSiswaMeta(activeSiswa.id, { nomorSuratPindahMasuk: e.target.value })}
-                      placeholder="421.3 / 108 / 101.6.1.9 / 2026"
+                      placeholder="421.3 / 108 / 101.8.1.9 / 2026"
                       className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white font-mono text-[11px]"
                     />
                   </div>

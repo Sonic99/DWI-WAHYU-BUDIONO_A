@@ -179,8 +179,8 @@ export const createDefaultSatyalancanaConfig = (): SatyalancanaSuratConfig => {
   const today = getTodayIso();
   const yr = new Date().getFullYear();
   return {
-    nomorSuratPengantar: `800/    /101.6.1.9/${yr}`,
-    nomorSuratDisiplinPrefix: `800.1.6/    /101.6.1.9/${yr}`,
+    nomorSuratPengantar: `800/    /101.8.1.9/${yr}`,
+    nomorSuratDisiplinPrefix: `800.1.6/    /101.8.1.9/${yr}`,
     tanggalSurat: today,
     periodePenganugerahan: `17 Agustus ${yr} (HUT RI)`,
     tujuanInstansi: 'Kepala Dinas Pendidikan Provinsi Jawa Timur\nu.p. Kepala Cabang Dinas Pendidikan Wilayah Sidoarjo',

@@ -285,7 +285,7 @@ export const buildTemplateRhksForRole = (
             judul: 'Rekapitulasi Agenda Surat Masuk & Keluar SMAN 9 Surabaya',
             ringkasanIsi: 'Berisi rekap nomor agenda, pengirim/tujuan, kode klasifikasi arsip, serta status tindak lanjut disposisi bulan berjalan.',
             kategori: 'Laporan Kegiatan',
-            nomorDokumen: `800/045/101.6.1.9/${tahun}`,
+            nomorDokumen: `800/045/101.8.1.9/${tahun}`,
             tanggalDokumen: `${tahun}-11-15`,
             jenisFile: 'text',
             teksNarasi:
@@ -391,7 +391,7 @@ export const createInitialSkpRecords = (
   if (sampleGuru) {
     const sampleScanUrl = buildSampleOfficialScanSvgDataUrl({
       judul: 'Surat Keputusan Pembagian Tugas Mengajar & Wali Kelas',
-      nomor: '421.3/118/101.6.1.9/2026',
+      nomor: '421.3/118/101.8.1.9/2026',
       tanggal: '14 Juli 2026',
       pegawaiNama: sampleGuru.nama,
       pegawaiNip: sampleGuru.nip || '-',
@@ -474,7 +474,7 @@ export const createInitialSkpRecords = (
               judul: 'SK Pembagian Tugas Mengajar Semester Gasal 2026/2027',
               ringkasanIsi: `Menetapkan beban mengajar 24 JP dan tugas tambahan ${sampleGuru.tugasTambahan || 'Wali Kelas'} di SMAN 9 Surabaya.`,
               kategori: 'SK / Surat Tugas',
-              nomorDokumen: '421.3/118/101.6.1.9/2026',
+              nomorDokumen: '421.3/118/101.8.1.9/2026',
               tanggalDokumen: '2026-07-14',
               jenisFile: 'image',
               fileName: 'SK_Pembagian_Tugas_2026.svg',

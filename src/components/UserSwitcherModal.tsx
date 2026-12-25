@@ -37,22 +37,30 @@ export const UserSwitcherModal: React.FC<UserSwitcherModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-      <div className="bg-white rounded-lg border border-slate-200 shadow-xl max-w-md w-full overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-3.5 bg-slate-900 text-white">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto"
+    >
+      <div
+        onClick={e => e.stopPropagation()}
+        className="bg-white rounded-lg border border-slate-200 shadow-xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden"
+      >
+        <div className="shrink-0 flex items-center justify-between px-5 py-3.5 bg-slate-900 text-white">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-amber-400" />
             <h3 className="text-sm font-bold">Beralih Hak Akses Pengguna</h3>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1 text-slate-400 hover:text-white rounded"
+            className="p-1 text-slate-400 hover:text-white rounded cursor-pointer"
+            aria-label="Tutup"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-5 space-y-4 text-xs">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-4 text-xs">
           <p className="text-slate-600">
             Pilihlah akun pegawai untuk menguji hak akses otorisasi persuratan SMAN 9 Surabaya:
           </p>

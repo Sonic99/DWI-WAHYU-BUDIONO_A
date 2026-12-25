@@ -98,7 +98,7 @@ export const SuratGeneratorView: React.FC<SuratGeneratorViewProps> = ({
   useEffect(() => {
     if (activeTemplate) {
       setNomorSurat(
-        `${activeTemplate.kodeKlasifikasi}/045/101.6.1.9/${new Date().getFullYear()}`
+        `${activeTemplate.kodeKlasifikasi}/045/101.8.1.9/${new Date().getFullYear()}`
       );
       setPerihal(activeTemplate.judul || activeTemplate.nama || activeTemplate.perihalDefault || 'Surat Dinas');
       setDasarHukum(activeTemplate.dasarHukum || '');

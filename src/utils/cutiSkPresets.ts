@@ -293,7 +293,7 @@ export const evaluateCutiCompliance = (record: CutiPegawaiRecord): CutiComplianc
 export const buildCutiNomorSurat = (sequence: number, dateIso?: string): string => {
   const year = dateIso ? dateIso.slice(0, 4) : String(new Date().getFullYear());
   const seqStr = String(Math.max(1, sequence)).padStart(3, '0');
-  return `800.1.11.4 / ${seqStr} / 101.6.1.9/${year}`;
+  return `800.1.11.4 / ${seqStr} / 101.8.1.9/${year}`;
 };
 
 export const buildSkNomorSurat = (
@@ -304,7 +304,7 @@ export const buildSkNomorSurat = (
   const year = dateIso ? dateIso.slice(0, 4) : String(new Date().getFullYear());
   const seqStr = String(Math.max(1, sequence)).padStart(3, '0');
   const cleanKode = (kodeKlasifikasi || '400.3.8').trim();
-  return `${cleanKode}/${seqStr}/101.6.1.9/${year}`;
+  return `${cleanKode}/${seqStr}/101.8.1.9/${year}`;
 };
 
 export const computeMasaKerjaApproximate = (

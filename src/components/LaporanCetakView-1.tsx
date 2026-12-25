@@ -183,7 +183,7 @@ export const LaporanCetakView: React.FC<LaporanCetakViewProps> = ({
                 <h4 className="text-xs font-bold text-slate-900">Buku Agenda Surat Keluar</h4>
               </div>
               <p className="text-xs text-slate-600">
-                Format register surat dinas keluar ber-nomor resmi 421.3/xxx/101.6.1.9/2026, tanggal terbit, tujuan alamat, perihal, dan penandatangan.
+                Format register surat dinas keluar ber-nomor resmi 421.3/xxx/101.8.1.9/2026, tanggal terbit, tujuan alamat, perihal, dan penandatangan.
               </p>
             </div>
             <div className="pt-4 border-t border-slate-100 flex items-center justify-between mt-4">

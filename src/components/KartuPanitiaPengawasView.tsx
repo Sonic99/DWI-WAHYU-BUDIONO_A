@@ -1858,7 +1858,7 @@ export const KartuPanitiaPengawasView: React.FC<KartuPanitiaPengawasViewProps> =
                   type="text"
                   value={settings.nomorSkPanitia || ''}
                   onChange={e => onUpdateSettings({ ...settings, nomorSkPanitia: e.target.value })}
-                  placeholder="421.3/482/101.6.1.9/2026"
+                  placeholder="421.3/482/101.8.1.9/2026"
                   className="w-full px-2.5 py-1.5 border border-slate-300 rounded font-mono"
                 />
               </div>

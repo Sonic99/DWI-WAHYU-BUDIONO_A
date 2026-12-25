@@ -1431,7 +1431,7 @@ export const createInitialProgramKerjaTuBundle = (
   return {
     id: 'proker-tu-2026',
     tahun: 2026,
-    kodeDokumen: '421.3/014/101.6.1.9/2026',
+    kodeDokumen: '421.3/014/101.8.1.9/2026',
     judulDokumen: 'PROGRAM KERJA TATA USAHA TAHUN 2026',
     subJudul:
       'Rancangan Strategis, Mekanisme Koordinasi Lintas Unit, Notulen Rapat Awal Permulaan Tahun, dan Agenda Operasional Ketatausahaan Satu Tahun Penuh (Januari – Desember 2026)',
@@ -1484,7 +1484,7 @@ export const createInitialProgramKerjaTuBundle = (
     koordinasiList: DEFAULT_KOORDINASI_LIST,
     tupoksiBidangList: buildTupoksiBidangSyncedWithStaf(stafTuList),
     rapatAwal: {
-      nomorUndangan: '005/008/101.6.1.9/2026',
+      nomorUndangan: '005/008/101.8.1.9/2026',
       tanggalRapat: '2026-01-05',
       waktuMulai: '08.30',
       waktuSelesai: '11.30',

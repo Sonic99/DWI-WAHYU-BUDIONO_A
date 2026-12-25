@@ -70,7 +70,7 @@ export const DEFAULT_STRUKTUR_SETTINGS: StrukturOrganisasiSettings = {
   modeStruktur: 'kompleks',
   judulBagan: 'STRUKTUR ORGANISASI SMA NEGERI 9 SURABAYA',
   subjudulTahun: 'TAHUN PELAJARAN 2026 / 2027',
-  nomorSk: 'Lampiran SK Kepala SMA Negeri 9 Surabaya · Nomor: 800/412/101.6.1.9/2026',
+  nomorSk: 'Lampiran SK Kepala SMA Negeri 9 Surabaya · Nomor: 800/412/101.8.1.9/2026',
   kotaTanggal: 'Surabaya, 15 Juli 2026',
   tampilkanKopSurat: true,
   tampilkanFoto: true,

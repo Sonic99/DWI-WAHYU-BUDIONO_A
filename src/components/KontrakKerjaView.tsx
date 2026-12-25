@@ -289,7 +289,7 @@ export const KontrakKerjaView: React.FC<KontrakKerjaViewProps> = ({
     if (!activeRecord) return;
     const nomorFinal =
       activeRecord.nomorKontrak.trim() ||
-      `800/PKWT/${activeRecord.tahunAnggaran}/101.6.1.9`;
+      `800/PKWT/${activeRecord.tahunAnggaran}/101.8.1.9`;
     const surat: SuratKeluar = {
       id: `sk-pkwt-${activeRecord.id}`,
       nomorAgenda: `PKWT-${activeRecord.tahunAnggaran}-${activeRecord.id.slice(-4).toUpperCase()}`,

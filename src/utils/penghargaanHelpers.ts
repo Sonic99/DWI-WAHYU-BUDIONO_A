@@ -351,7 +351,7 @@ export function generateNomorPiagam(seq: number, type: AwardRecipientType, dateI
   const year = (dateIso || new Date().toISOString().slice(0, 10)).slice(0, 4) || '2026';
   const kodeKat = type === 'guru' ? 'GR' : type === 'tendik' ? 'TK' : 'SW';
   const padded = String(Math.max(1, seq)).padStart(3, '0');
-  return `421.3/${padded}/PGM-${kodeKat}/101.6.1.9/${year}`;
+  return `421.3/${padded}/PGM-${kodeKat}/101.8.1.9/${year}`;
 }
 
 export function loadAwardRecords(): AwardRecord[] {

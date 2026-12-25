@@ -293,17 +293,21 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
 
   const unifiedList = useMemo<UnifiedGtkItem[]>(() => {
     let foundKs = false;
-    const gurus = guruList.map(g => {
-      const ks = detectIsKepalaSekolah(g, profile);
-      if (ks) foundKs = true;
-      const item = buildUnifiedItem(g, 'guru');
-      return {
-        ...item,
-        isKepalaSekolah: ks,
-        roleLabel: ks ? ('Kepala Sekolah' as const) : ('Guru' as const)
-      };
-    });
-    const tendiks = tendikList.map(t => buildUnifiedItem(t, 'tendik'));
+    const gurus = guruList
+      .filter(g => !g.statusAktif || g.statusAktif === 'Aktif')
+      .map(g => {
+        const ks = detectIsKepalaSekolah(g, profile);
+        if (ks) foundKs = true;
+        const item = buildUnifiedItem(g, 'guru');
+        return {
+          ...item,
+          isKepalaSekolah: ks,
+          roleLabel: ks ? ('Kepala Sekolah' as const) : ('Guru' as const)
+        };
+      });
+    const tendiks = tendikList
+      .filter(t => !t.statusAktif || t.statusAktif === 'Aktif')
+      .map(t => buildUnifiedItem(t, 'tendik'));
     const result = [...gurus, ...tendiks];
 
     if (!foundKs && (profile.kepalaSekolah || '').trim()) {

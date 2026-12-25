@@ -267,7 +267,7 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
     const newSurat: SuratKeluar = {
       id: `proker-tu-${bundle.tahun}-${Date.now()}`,
       nomorAgenda: `PROKER-TU-${bundle.tahun}`,
-      nomorSurat: bundle.kodeDokumen || `421.3/014/101.6.1.9/${bundle.tahun}`,
+      nomorSurat: bundle.kodeDokumen || `421.3/014/101.8.1.9/${bundle.tahun}`,
       tanggalSurat: bundle.tanggalPenetapan,
       tujuan: `Kepala ${profile.namaSekolah} & Seluruh Staf Tata Usaha`,
       perihal: `Pengesahan ${bundle.judulDokumen} (Koordinator: ${koordinatorFull})`,

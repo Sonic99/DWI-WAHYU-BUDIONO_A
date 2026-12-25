@@ -230,7 +230,7 @@ export const PiagamPrintSheet: React.FC<PiagamPrintSheetProps> = ({
             Piagam Penghargaan
           </h1>
           <div className="text-[11px] font-mono font-semibold text-slate-700 mt-1.5">
-            Nomor: {nomorPiagam || '421.3/001/PGM/101.6.1.9/2026'}
+            Nomor: {nomorPiagam || '421.3/001/PGM/101.8.1.9/2026'}
           </div>
         </div>
 

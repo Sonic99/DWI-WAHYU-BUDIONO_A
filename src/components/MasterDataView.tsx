@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef } from 'react';
-import { Siswa, Guru, Tendik, User } from '../types';
+import { Siswa, Guru, Tendik, User, BerkasVaultItem } from '../types';
 import { 
   exportDapodikSiswaToExcel,
   downloadDapodikSiswaExcelTemplate,
@@ -24,6 +24,8 @@ import {
   saveStoredBukuIndukSiswaMeta,
   getStoredSiswaKeluarMasuk,
   saveStoredSiswaKeluarMasuk,
+  getStoredDirektoriKepegawaian,
+  saveStoredDirektoriKepegawaian,
   getDatabaseDummyInventory,
   purgeMasterEntityDummyOrAll,
   getStoredSiswa,
@@ -65,10 +67,13 @@ import {
   UserMinus,
   RotateCcw,
   ArrowUpCircle,
-  CheckSquare
+  CheckSquare,
+  Folder,
+  FolderOpen,
+  Archive
 } from 'lucide-react';
 
-type ExitModeGtk = 'mutasi' | 'meninggal' | 'berhenti' | 'hapus_permanen';
+type ExitModeGtk = 'pensiun' | 'mutasi' | 'meninggal' | 'berhenti' | 'hapus_permanen';
 type ExitModeSiswa = 'mutasi' | 'berhenti' | 'hapus_permanen';
 
 interface ExitModalState {
@@ -93,6 +98,32 @@ const isSiswaNonAlumniExit = (s: Siswa): boolean =>
 
 const isGtkExitedRecord = (g: Guru): boolean =>
   Boolean(g.statusAktif && g.statusAktif !== 'Aktif');
+
+const getGtkNonaktifCategory = (g: Guru): 'Pensiun' | 'Mutasi' | 'Meninggal Dunia' | 'Berhenti' => {
+  const s = g.statusAktif || '';
+  const j = g.jenisKeluar || '';
+  const alasan = (g.alasanKeluar || '').toLowerCase();
+  if (s === 'Pensiun' || j === 'Pensiun' || alasan.includes('pensiun')) return 'Pensiun';
+  if (s === 'Mutasi' || j === 'Mutasi') return 'Mutasi';
+  if (s === 'Meninggal Dunia' || j === 'Meninggal Dunia') return 'Meninggal Dunia';
+  return 'Berhenti';
+};
+
+const getGtkExitBadgeClass = (g: Guru): string => {
+  const cat = getGtkNonaktifCategory(g);
+  if (cat === 'Pensiun') return 'bg-amber-50 text-amber-800 border-amber-200';
+  if (cat === 'Mutasi') return 'bg-indigo-50 text-indigo-800 border-indigo-200';
+  if (cat === 'Meninggal Dunia') return 'bg-slate-200 text-slate-800 border-slate-300';
+  return 'bg-rose-50 text-rose-700 border-rose-200';
+};
+
+const getGtkExitTextClass = (g: Guru): string => {
+  const cat = getGtkNonaktifCategory(g);
+  if (cat === 'Pensiun') return 'text-amber-800';
+  if (cat === 'Mutasi') return 'text-indigo-800';
+  if (cat === 'Meninggal Dunia') return 'text-slate-700';
+  return 'text-rose-700';
+};
 
 const formatSiswaExitSummary = (s: Siswa): string => {
   if (!isSiswaExitedRecord(s)) return '';
@@ -123,18 +154,19 @@ const formatSiswaExitSummary = (s: Siswa): string => {
 
 const formatGtkExitSummary = (g: Guru): string => {
   if (!isGtkExitedRecord(g)) return '';
-  if (g.statusAktif === 'Mutasi' || g.jenisKeluar === 'Mutasi') {
+  const cat = getGtkNonaktifCategory(g);
+  if (cat === 'Pensiun') {
+    return `Pensiun${g.alasanKeluar ? ` — ${g.alasanKeluar}` : ''}`;
+  }
+  if (cat === 'Mutasi') {
     const tujuan = g.tujuanMutasi ? ` ke ${g.tujuanMutasi}` : '';
     const ket = g.alasanKeluar ? ` — ${g.alasanKeluar}` : '';
     return `Mutasi${tujuan}${ket}`;
   }
-  if (g.statusAktif === 'Meninggal Dunia' || g.jenisKeluar === 'Meninggal Dunia') {
+  if (cat === 'Meninggal Dunia') {
     return `Meninggal Dunia${g.alasanKeluar ? ` — ${g.alasanKeluar}` : ''}`;
   }
-  if (g.statusAktif === 'Berhenti' || g.statusAktif === 'Pensiun' || g.jenisKeluar === 'Berhenti' || g.jenisKeluar === 'Pensiun') {
-    return `Berhenti${g.alasanKeluar ? `: ${g.alasanKeluar}` : ''}`;
-  }
-  return g.statusAktif || 'Keluar';
+  return `Berhenti${g.alasanKeluar ? `: ${g.alasanKeluar}` : ''}`;
 };
 
 interface MasterDataViewProps {
@@ -178,7 +210,10 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
   const [filterJKGuru, setFilterJKGuru] = useState('SEMUA');
   const [filterStatusTendik, setFilterStatusTendik] = useState('SEMUA');
   const [filterJKTendik, setFilterJKTendik] = useState('SEMUA');
-  const [filterKeaktifanGtk, setFilterKeaktifanGtk] = useState<'SEMUA' | 'AKTIF' | 'KELUAR'>('SEMUA');
+  const [filterKeaktifanGtk, setFilterKeaktifanGtk] = useState<'AKTIF' | 'NONAKTIF' | 'SEMUA'>('AKTIF');
+  const [filterAlasanNonaktifGtk, setFilterAlasanNonaktifGtk] = useState<
+    'SEMUA' | 'Pensiun' | 'Mutasi' | 'Meninggal Dunia' | 'Berhenti'
+  >('SEMUA');
 
   // Exit / Mutasi / Delete Modal & Feedback Banner
   const [exitModalState, setExitModalState] = useState<ExitModalState | null>(null);
@@ -534,11 +569,15 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
       const matchesKeaktifan =
         filterKeaktifanGtk === 'SEMUA' ||
         (filterKeaktifanGtk === 'AKTIF' && !exited) ||
-        (filterKeaktifanGtk === 'KELUAR' && exited);
+        (filterKeaktifanGtk === 'NONAKTIF' && exited);
+      const matchesAlasan =
+        filterKeaktifanGtk !== 'NONAKTIF' ||
+        filterAlasanNonaktifGtk === 'SEMUA' ||
+        getGtkNonaktifCategory(g) === filterAlasanNonaktifGtk;
 
-      return matchesSearch && matchesStatus && matchesJK && matchesKeaktifan;
+      return matchesSearch && matchesStatus && matchesJK && matchesKeaktifan && matchesAlasan;
     });
-  }, [guruList, searchTerm, filterStatusGuru, filterJKGuru, filterKeaktifanGtk]);
+  }, [guruList, searchTerm, filterStatusGuru, filterJKGuru, filterKeaktifanGtk, filterAlasanNonaktifGtk]);
 
   // Filtered Tendik
   const filteredTendik = useMemo(() => {
@@ -568,18 +607,39 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
       const matchesKeaktifan =
         filterKeaktifanGtk === 'SEMUA' ||
         (filterKeaktifanGtk === 'AKTIF' && !exited) ||
-        (filterKeaktifanGtk === 'KELUAR' && exited);
+        (filterKeaktifanGtk === 'NONAKTIF' && exited);
+      const matchesAlasan =
+        filterKeaktifanGtk !== 'NONAKTIF' ||
+        filterAlasanNonaktifGtk === 'SEMUA' ||
+        getGtkNonaktifCategory(t) === filterAlasanNonaktifGtk;
 
-      return matchesSearch && matchesStatus && matchesJK && matchesKeaktifan;
+      return matchesSearch && matchesStatus && matchesJK && matchesKeaktifan && matchesAlasan;
     });
-  }, [tendikList, searchTerm, filterStatusTendik, filterJKTendik, filterKeaktifanGtk]);
+  }, [tendikList, searchTerm, filterStatusTendik, filterJKTendik, filterKeaktifanGtk, filterAlasanNonaktifGtk]);
 
   const activeGtkRows = activeTab === 'tendik' ? filteredTendik : filteredGuru;
 
   const masterStats = useMemo(() => {
     const activeGuruList = guruList.filter(g => !isGtkExitedRecord(g));
+    const nonaktifGuruList = guruList.filter(g => isGtkExitedRecord(g));
     const activeTendikList = tendikList.filter(t => !isGtkExitedRecord(t));
+    const nonaktifTendikList = tendikList.filter(t => isGtkExitedRecord(t));
     const activeSiswaList = siswaList.filter(s => !isSiswaExitedRecord(s));
+
+    const buildNonaktifBreakdown = (list: Guru[]) => {
+      const counts = { total: list.length, pensiun: 0, mutasi: 0, meninggal: 0, berhenti: 0 };
+      list.forEach(item => {
+        const cat = getGtkNonaktifCategory(item);
+        if (cat === 'Pensiun') counts.pensiun += 1;
+        else if (cat === 'Mutasi') counts.mutasi += 1;
+        else if (cat === 'Meninggal Dunia') counts.meninggal += 1;
+        else counts.berhenti += 1;
+      });
+      return counts;
+    };
+
+    const guruNonaktifCounts = buildNonaktifBreakdown(nonaktifGuruList);
+    const tendikNonaktifCounts = buildNonaktifBreakdown(nonaktifTendikList);
 
     const scoreGtkRecord = (g: Guru): { filled: number; total: number; coreComplete: boolean; hasPhoto: boolean } => {
       const checks = [
@@ -622,8 +682,8 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
     const gtkBiodataLengkapCount = allGtkScores.filter(s => s.coreComplete).length;
     const gtkFotoCount = allGtkScores.filter(s => s.hasPhoto).length;
 
-    const guruKeluarCount = guruList.length - activeGuruList.length;
-    const tendikKeluarCount = tendikList.length - activeTendikList.length;
+    const guruKeluarCount = nonaktifGuruList.length;
+    const tendikKeluarCount = nonaktifTendikList.length;
     const alumniCount = siswaList.filter(isSiswaAlumni).length;
     const siswaKeluarCount = siswaList.filter(isSiswaNonAlumniExit).length;
 
@@ -642,10 +702,12 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
       guruPppk,
       guruHonorer,
       guruKeluarCount,
+      guruNonaktifCounts,
       jumlahTendik: activeTendikList.length,
       tendikAsn,
       tendikHonorer,
       tendikKeluarCount,
+      tendikNonaktifCounts,
       jumlahSiswa: activeSiswaList.length,
       alumniCount,
       siswaKeluarCount,
@@ -1048,16 +1110,13 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
 
   const openGtkExitModal = (gtk: Guru, entity: 'guru' | 'tendik') => {
     const today = new Date().toISOString().slice(0, 10);
-    let defaultMode: ExitModeGtk = 'mutasi';
-    if (gtk.statusAktif === 'Meninggal Dunia' || gtk.jenisKeluar === 'Meninggal Dunia') {
-      defaultMode = 'meninggal';
-    } else if (
-      gtk.statusAktif === 'Berhenti' ||
-      gtk.statusAktif === 'Pensiun' ||
-      gtk.jenisKeluar === 'Berhenti' ||
-      gtk.jenisKeluar === 'Pensiun'
-    ) {
-      defaultMode = 'berhenti';
+    let defaultMode: ExitModeGtk = 'pensiun';
+    if (isGtkExitedRecord(gtk)) {
+      const cat = getGtkNonaktifCategory(gtk);
+      if (cat === 'Pensiun') defaultMode = 'pensiun';
+      else if (cat === 'Mutasi') defaultMode = 'mutasi';
+      else if (cat === 'Meninggal Dunia') defaultMode = 'meninggal';
+      else defaultMode = 'berhenti';
     }
     setExitModalState({
       entity,
@@ -1169,17 +1228,24 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
     }
 
     if (mode === 'berhenti' && !alasanKeluar.trim()) {
-      setExitModalState(prev => prev ? { ...prev, error: 'Harap pilih atau tuliskan keterangan berhenti / pensiun.' } : prev);
+      setExitModalState(prev => prev ? { ...prev, error: 'Harap pilih atau tuliskan keterangan berhenti.' } : prev);
       return;
     }
 
     const nextStatusAktif: Guru['statusAktif'] =
-      mode === 'mutasi' ? 'Mutasi' : mode === 'meninggal' ? 'Meninggal Dunia' : 'Berhenti';
+      mode === 'pensiun'
+        ? 'Pensiun'
+        : mode === 'mutasi'
+        ? 'Mutasi'
+        : mode === 'meninggal'
+        ? 'Meninggal Dunia'
+        : 'Berhenti';
+    const effectiveTanggalKeluar = tanggalKeluar || new Date().toISOString().slice(0, 10);
     const updatedGtk: Guru = {
       ...gtk,
       statusAktif: nextStatusAktif,
       jenisKeluar: nextStatusAktif,
-      tanggalKeluar: tanggalKeluar || new Date().toISOString().slice(0, 10),
+      tanggalKeluar: effectiveTanggalKeluar,
       tujuanMutasi: mode === 'mutasi' ? tujuanMutasi.trim() : undefined,
       alasanKeluar: alasanKeluar.trim() || undefined
     };
@@ -1194,20 +1260,69 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
       saveStoredGuru(updatedList);
     }
 
+    // Sinkronkan entri arsip ke Folder Guru Nonaktif / Folder Tendik Nonaktif pada Direktori Kepegawaian
+    const folderId = entity === 'tendik' ? 'fld-kepeg-tendik-nonaktif' : 'fld-kepeg-guru-nonaktif';
+    const folderLabel = entity === 'tendik' ? 'Folder Tendik Nonaktif' : 'Folder Guru Nonaktif';
+    const archiveId = `arsip-nonaktif-${entity}-${gtk.id}`;
+    const nowIso = new Date().toISOString();
+    const yearNum = Number(effectiveTanggalKeluar.slice(0, 4)) || new Date().getFullYear();
     const detailLog =
-      mode === 'mutasi'
+      mode === 'pensiun'
+        ? `Pensiun${alasanKeluar.trim() ? ` (${alasanKeluar.trim()})` : ''}`
+        : mode === 'mutasi'
         ? `Mutasi ke ${tujuanMutasi.trim()}${alasanKeluar.trim() ? ` (${alasanKeluar.trim()})` : ''}`
         : mode === 'meninggal'
         ? `Meninggal Dunia${alasanKeluar.trim() ? ` (${alasanKeluar.trim()})` : ''}`
         : `Berhenti: ${alasanKeluar.trim()}`;
 
+    try {
+      const dirBundle = getStoredDirektoriKepegawaian();
+      const archiveItem: BerkasVaultItem = {
+        id: archiveId,
+        judul: `${nextStatusAktif} — ${gtk.nama}`,
+        folderId,
+        kategori: 'kepegawaian',
+        jenisDokumen:
+          mode === 'pensiun'
+            ? 'SK Pensiun'
+            : mode === 'mutasi'
+            ? 'SK Mutasi / Alih Tugas'
+            : mode === 'meninggal'
+            ? 'Surat Keterangan Kematian'
+            : 'Surat Berhenti / Mengundurkan Diri',
+        tanggalDokumen: effectiveTanggalKeluar,
+        tahun: yearNum,
+        pegawaiId: gtk.id,
+        pegawaiKategori: entity,
+        pegawaiNama: gtk.nama,
+        pegawaiNip: gtk.nip || '',
+        kerahasiaan: 'Terbatas TU',
+        catatan: `Dipindahkan otomatis dari ${entityLabel} Aktif ke ${folderLabel}. ${detailLog}.`,
+        uploadedBy: currentUser.name,
+        createdAt: nowIso,
+        updatedAt: nowIso
+      };
+      const existingIdx = dirBundle.berkasList.findIndex(b => b.id === archiveId);
+      const nextBerkasList =
+        existingIdx >= 0
+          ? dirBundle.berkasList.map((b, i) => (i === existingIdx ? { ...archiveItem, createdAt: b.createdAt } : b))
+          : [archiveItem, ...dirBundle.berkasList];
+      saveStoredDirektoriKepegawaian({
+        ...dirBundle,
+        berkasList: nextBerkasList,
+        updatedAt: nowIso
+      });
+    } catch {
+      // ignore archive sync fallback
+    }
+
     appendAuditLog(
       entity === 'tendik' ? 'TENDIK_KELUAR' : 'GURU_KELUAR',
-      `Mencatat ${entityLabel} keluar (${nextStatusAktif}): ${gtk.nama} — ${detailLog}.`
+      `Memindahkan ${entityLabel} ke ${folderLabel} (${nextStatusAktif}): ${gtk.nama} — ${detailLog}.`
     );
     setMasterFeedback({
       type: 'success',
-      text: `Status ${entityLabel} "${gtk.nama}" dicatat sebagai ${nextStatusAktif} (${detailLog}).`
+      text: `${entityLabel} "${gtk.nama}" dipindahkan dari Aktif ke ${folderLabel} (${detailLog}).`
     });
     setExitModalState(null);
   };
@@ -1274,9 +1389,22 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
       saveStoredGuru(updatedList);
       appendAuditLog('AKTIFKAN_GURU', `Mengaktifkan kembali status guru ${gtk.nama} menjadi Aktif.`);
     }
+    try {
+      const dirBundle = getStoredDirektoriKepegawaian();
+      const archiveId = `arsip-nonaktif-${entity}-${gtk.id}`;
+      if (dirBundle.berkasList.some(b => b.id === archiveId)) {
+        saveStoredDirektoriKepegawaian({
+          ...dirBundle,
+          berkasList: dirBundle.berkasList.filter(b => b.id !== archiveId),
+          updatedAt: new Date().toISOString()
+        });
+      }
+    } catch {
+      // ignore archive sync fallback
+    }
     setMasterFeedback({
       type: 'success',
-      text: `${entity === 'tendik' ? 'Tendik' : 'Guru'} "${gtk.nama}" telah diaktifkan kembali.`
+      text: `${entity === 'tendik' ? 'Tendik' : 'Guru'} "${gtk.nama}" telah dikembalikan ke Folder ${entity === 'tendik' ? 'Tendik' : 'Guru'} Aktif.`
     });
   };
 
@@ -1653,7 +1781,12 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
               <span>Data Siswa ({siswaList.length})</span>
             </button>
             <button
-              onClick={() => { setActiveTab('guru'); setSearchTerm(''); }}
+              onClick={() => {
+                setActiveTab('guru');
+                setSearchTerm('');
+                setFilterKeaktifanGtk('AKTIF');
+                setFilterAlasanNonaktifGtk('SEMUA');
+              }}
               className={`px-3 py-1.5 rounded-md flex items-center gap-1.5 transition-all ${
                 activeTab === 'guru' 
                   ? 'bg-white text-blue-900 shadow-xs font-bold' 
@@ -1661,10 +1794,20 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
               }`}
             >
               <Users className="w-4 h-4 text-emerald-600" />
-              <span>Data Guru ({guruList.length})</span>
+              <span>Data Guru ({masterStats.jumlahGuru})</span>
+              {masterStats.guruKeluarCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                  {masterStats.guruKeluarCount} nonaktif
+                </span>
+              )}
             </button>
             <button
-              onClick={() => { setActiveTab('tendik'); setSearchTerm(''); }}
+              onClick={() => {
+                setActiveTab('tendik');
+                setSearchTerm('');
+                setFilterKeaktifanGtk('AKTIF');
+                setFilterAlasanNonaktifGtk('SEMUA');
+              }}
               className={`px-3 py-1.5 rounded-md flex items-center gap-1.5 transition-all ${
                 activeTab === 'tendik' 
                   ? 'bg-white text-blue-900 shadow-xs font-bold' 
@@ -1672,7 +1815,12 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
               }`}
             >
               <UserCheck className="w-4 h-4 text-amber-600" />
-              <span>Data Tendik ({tendikList.length})</span>
+              <span>Data Tendik ({masterStats.jumlahTendik})</span>
+              {masterStats.tendikKeluarCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                  {masterStats.tendikKeluarCount} nonaktif
+                </span>
+              )}
             </button>
           </div>
 
@@ -1879,14 +2027,19 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
         <button
           type="button"
-          onClick={() => { setActiveTab('guru'); setSearchTerm(''); }}
+          onClick={() => {
+            setActiveTab('guru');
+            setSearchTerm('');
+            setFilterKeaktifanGtk('AKTIF');
+            setFilterAlasanNonaktifGtk('SEMUA');
+          }}
           className={`text-left bg-white border rounded-lg p-4 shadow-xs transition-colors hover:border-emerald-300 ${
             activeTab === 'guru' ? 'border-emerald-400 ring-1 ring-emerald-200' : 'border-slate-200'
           }`}
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Jumlah Guru
+              Guru Aktif
             </span>
             <Users className="w-4 h-4 text-emerald-600 shrink-0" />
           </div>
@@ -1894,24 +2047,29 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
             <span className="text-2xl font-extrabold text-slate-900 tabular-nums">
               {masterStats.jumlahGuru}
             </span>
-            <span className="text-xs font-medium text-slate-500">pendidik</span>
+            <span className="text-xs font-medium text-slate-500">pendidik aktif</span>
           </div>
           <div className="mt-1.5 text-[11px] text-slate-600 tabular-nums">
             PNS {masterStats.guruPns} · PPPK {masterStats.guruPppk} · GTT {masterStats.guruHonorer}
-            {masterStats.guruKeluarCount > 0 && ` · ${masterStats.guruKeluarCount} keluar/mutasi`}
+            {masterStats.guruKeluarCount > 0 && ` · ${masterStats.guruKeluarCount} nonaktif`}
           </div>
         </button>
 
         <button
           type="button"
-          onClick={() => { setActiveTab('tendik'); setSearchTerm(''); }}
+          onClick={() => {
+            setActiveTab('tendik');
+            setSearchTerm('');
+            setFilterKeaktifanGtk('AKTIF');
+            setFilterAlasanNonaktifGtk('SEMUA');
+          }}
           className={`text-left bg-white border rounded-lg p-4 shadow-xs transition-colors hover:border-amber-300 ${
             activeTab === 'tendik' ? 'border-amber-400 ring-1 ring-amber-200' : 'border-slate-200'
           }`}
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Jumlah Tendik
+              Tendik Aktif
             </span>
             <UserCheck className="w-4 h-4 text-amber-600 shrink-0" />
           </div>
@@ -1919,11 +2077,11 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
             <span className="text-2xl font-extrabold text-slate-900 tabular-nums">
               {masterStats.jumlahTendik}
             </span>
-            <span className="text-xs font-medium text-slate-500">pegawai TU</span>
+            <span className="text-xs font-medium text-slate-500">pegawai TU aktif</span>
           </div>
           <div className="mt-1.5 text-[11px] text-slate-600 tabular-nums">
             ASN {masterStats.tendikAsn} · Non-ASN/Honorer {masterStats.tendikHonorer}
-            {masterStats.tendikKeluarCount > 0 && ` · ${masterStats.tendikKeluarCount} keluar/mutasi`}
+            {masterStats.tendikKeluarCount > 0 && ` · ${masterStats.tendikKeluarCount} nonaktif`}
           </div>
         </button>
 
@@ -2144,15 +2302,19 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5">
-              <span className="text-slate-500 font-medium">Keaktifan:</span>
+              <span className="text-slate-500 font-medium">Folder:</span>
               <select
                 value={filterKeaktifanGtk}
-                onChange={e => setFilterKeaktifanGtk(e.target.value as 'SEMUA' | 'AKTIF' | 'KELUAR')}
+                onChange={e => {
+                  const next = e.target.value as 'AKTIF' | 'NONAKTIF' | 'SEMUA';
+                  setFilterKeaktifanGtk(next);
+                  if (next !== 'NONAKTIF') setFilterAlasanNonaktifGtk('SEMUA');
+                }}
                 className="px-2 py-1.5 border border-slate-200 rounded bg-white text-slate-700 font-medium"
               >
-                <option value="SEMUA">Semua</option>
-                <option value="AKTIF">Aktif</option>
-                <option value="KELUAR">Keluar / Mutasi / Meninggal</option>
+                <option value="AKTIF">Folder Guru Aktif</option>
+                <option value="NONAKTIF">Folder Guru Nonaktif</option>
+                <option value="SEMUA">Semua Data</option>
               </select>
             </div>
 
@@ -2210,15 +2372,19 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5">
-              <span className="text-slate-500 font-medium">Keaktifan:</span>
+              <span className="text-slate-500 font-medium">Folder:</span>
               <select
                 value={filterKeaktifanGtk}
-                onChange={e => setFilterKeaktifanGtk(e.target.value as 'SEMUA' | 'AKTIF' | 'KELUAR')}
+                onChange={e => {
+                  const next = e.target.value as 'AKTIF' | 'NONAKTIF' | 'SEMUA';
+                  setFilterKeaktifanGtk(next);
+                  if (next !== 'NONAKTIF') setFilterAlasanNonaktifGtk('SEMUA');
+                }}
                 className="px-2 py-1.5 border border-slate-200 rounded bg-white text-slate-700 font-medium"
               >
-                <option value="SEMUA">Semua</option>
-                <option value="AKTIF">Aktif</option>
-                <option value="KELUAR">Keluar / Mutasi / Meninggal</option>
+                <option value="AKTIF">Folder Tendik Aktif</option>
+                <option value="NONAKTIF">Folder Tendik Nonaktif</option>
+                <option value="SEMUA">Semua Data</option>
               </select>
             </div>
 
@@ -2248,6 +2414,148 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Folder Aktif vs Folder Nonaktif Bar (khusus tab Guru & Tendik) */}
+      {(activeTab === 'guru' || activeTab === 'tendik') && (() => {
+        const isTendikTab = activeTab === 'tendik';
+        const entityLabel = isTendikTab ? 'Tendik' : 'Guru';
+        const activeCount = isTendikTab ? masterStats.jumlahTendik : masterStats.jumlahGuru;
+        const nonaktifBreakdown = isTendikTab
+          ? masterStats.tendikNonaktifCounts
+          : masterStats.guruNonaktifCounts;
+        const totalAll = activeCount + nonaktifBreakdown.total;
+        return (
+          <div className="space-y-2.5">
+            <div className="bg-white border border-slate-200 rounded-lg px-4 py-2.5 shadow-xs flex flex-wrap items-center justify-between gap-2.5 text-xs">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mr-1">
+                  Folder {entityLabel}:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilterKeaktifanGtk('AKTIF');
+                    setFilterAlasanNonaktifGtk('SEMUA');
+                  }}
+                  className={`px-2.5 py-1.5 rounded-md border font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
+                    filterKeaktifanGtk === 'AKTIF'
+                      ? isTendikTab
+                        ? 'bg-amber-600 text-white border-amber-600'
+                        : 'bg-emerald-700 text-white border-emerald-700'
+                      : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  {filterKeaktifanGtk === 'AKTIF' ? (
+                    <FolderOpen className="w-3.5 h-3.5" />
+                  ) : (
+                    <Folder className="w-3.5 h-3.5" />
+                  )}
+                  <span>Folder {entityLabel} Aktif</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded text-[10px] font-mono tabular-nums ${
+                      filterKeaktifanGtk === 'AKTIF' ? 'bg-white/20 text-white' : 'bg-white text-slate-600 border border-slate-200'
+                    }`}
+                  >
+                    {activeCount}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilterKeaktifanGtk('NONAKTIF');
+                    setFilterAlasanNonaktifGtk('SEMUA');
+                  }}
+                  className={`px-2.5 py-1.5 rounded-md border font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
+                    filterKeaktifanGtk === 'NONAKTIF'
+                      ? 'bg-slate-800 text-white border-slate-800'
+                      : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  <Archive className="w-3.5 h-3.5" />
+                  <span>Folder {entityLabel} Nonaktif</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded text-[10px] font-mono tabular-nums ${
+                      filterKeaktifanGtk === 'NONAKTIF'
+                        ? 'bg-white/20 text-white'
+                        : nonaktifBreakdown.total > 0
+                        ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                        : 'bg-white text-slate-600 border border-slate-200'
+                    }`}
+                  >
+                    {nonaktifBreakdown.total}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilterKeaktifanGtk('SEMUA');
+                    setFilterAlasanNonaktifGtk('SEMUA');
+                  }}
+                  className={`px-2.5 py-1.5 rounded-md border font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
+                    filterKeaktifanGtk === 'SEMUA'
+                      ? 'bg-blue-700 text-white border-blue-700'
+                      : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  <span>Semua</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded text-[10px] font-mono tabular-nums ${
+                      filterKeaktifanGtk === 'SEMUA' ? 'bg-white/20 text-white' : 'bg-white text-slate-600 border border-slate-200'
+                    }`}
+                  >
+                    {totalAll}
+                  </span>
+                </button>
+              </div>
+
+              {filterKeaktifanGtk === 'NONAKTIF' && (
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {(
+                    [
+                      { id: 'SEMUA', label: 'Semua', count: nonaktifBreakdown.total },
+                      { id: 'Pensiun', label: 'Pensiun', count: nonaktifBreakdown.pensiun },
+                      { id: 'Mutasi', label: 'Mutasi', count: nonaktifBreakdown.mutasi },
+                      { id: 'Meninggal Dunia', label: 'Meninggal', count: nonaktifBreakdown.meninggal },
+                      { id: 'Berhenti', label: 'Berhenti', count: nonaktifBreakdown.berhenti }
+                    ] as const
+                  ).map(sub => {
+                    const isSubActive = filterAlasanNonaktifGtk === sub.id;
+                    return (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        onClick={() => setFilterAlasanNonaktifGtk(sub.id)}
+                        className={`px-2 py-1 rounded border text-[11px] font-semibold transition-colors cursor-pointer ${
+                          isSubActive
+                            ? 'bg-amber-100 text-amber-900 border-amber-300'
+                            : 'bg-white hover:bg-slate-50 text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        {sub.label} ({sub.count})
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {filterKeaktifanGtk === 'NONAKTIF' && (
+              <div className="bg-amber-50/80 border border-amber-200 rounded-lg px-4 py-2 text-[11.5px] text-amber-950 flex items-start gap-2">
+                <Archive className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <span>
+                  <strong>Folder {entityLabel} Nonaktif</strong> menampung data {entityLabel.toLowerCase()} yang berstatus{' '}
+                  <strong>Pensiun</strong>, <strong>Mutasi</strong>, <strong>Meninggal Dunia</strong>, atau{' '}
+                  <strong>Berhenti</strong>. Data telah dipisahkan dari daftar {entityLabel.toLowerCase()} aktif dan tersinkron ke{' '}
+                  <strong>Direktori Kepegawaian → Folder {entityLabel} Nonaktif</strong>. Klik tombol{' '}
+                  <strong>Aktifkan Kembali</strong> bila ingin mengembalikan ke daftar aktif.
+                </span>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Jenjang Pills & Checklist Bulk Bar (khusus tab Peserta Didik) */}
       {activeTab === 'siswa' && (
@@ -2820,7 +3128,9 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                   {activeGtkRows.length === 0 ? (
                     <tr>
                       <td colSpan={9} className="text-center py-10 text-slate-400">
-                        Tidak ada data {activeTab === 'tendik' ? 'tenaga kependidikan' : 'tenaga pendidik'} yang cocok dengan filter / pencarian.
+                        {filterKeaktifanGtk === 'NONAKTIF'
+                          ? `Folder ${activeTab === 'tendik' ? 'Tendik' : 'Guru'} Nonaktif kosong atau tidak ada data yang cocok dengan filter.`
+                          : `Tidak ada data ${activeTab === 'tendik' ? 'tenaga kependidikan aktif' : 'tenaga pendidik aktif'} yang cocok dengan filter / pencarian.`}
                       </td>
                     </tr>
                   ) : (
@@ -2830,6 +3140,9 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                       const mapel = g.mataPelajaran || g.mapel || g.tugasTambahan || '-';
                       const exited = isGtkExitedRecord(g);
                       const exitSummary = formatGtkExitSummary(g);
+                      const exitBadgeClass = getGtkExitBadgeClass(g);
+                      const exitTextClass = getGtkExitTextClass(g);
+                      const exitCategory = exited ? getGtkNonaktifCategory(g) : null;
                       return (
                         <tr key={g.id} className={`transition-colors ${exited ? 'bg-slate-50/70 text-slate-500 hover:bg-slate-100/70' : 'hover:bg-slate-50/80'}`}>
                           <td className="py-3 px-3 text-center text-slate-400 font-mono">{idx + 1}</td>
@@ -2849,9 +3162,9 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                               <div>
                                 <div className="font-bold text-slate-900 flex items-center gap-1.5 flex-wrap">
                                   <span className={exited ? 'text-slate-600' : 'text-slate-900'}>{g.nama}</span>
-                                  {exited && (
-                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                                      {g.statusAktif}
+                                  {exited && exitCategory && (
+                                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${exitBadgeClass}`}>
+                                      {exitCategory}
                                     </span>
                                   )}
                                 </div>
@@ -2859,7 +3172,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                                   NUPTK: {g.nuptk || '-'}
                                 </div>
                                 {exited && (
-                                  <div className="text-[10.5px] text-rose-700 font-medium mt-0.5">
+                                  <div className={`text-[10.5px] font-medium mt-0.5 ${exitTextClass}`}>
                                     {exitSummary}{g.tanggalKeluar ? ` (${g.tanggalKeluar})` : ''}
                                   </div>
                                 )}
@@ -3022,10 +3335,21 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                 <tbody className="divide-y divide-slate-200 font-mono text-[11px] whitespace-nowrap">
                   {activeGtkRows.map((g, idx) => {
                     const gtkType: 'guru' | 'tendik' = activeTab === 'tendik' ? 'tendik' : 'guru';
+                    const exited = isGtkExitedRecord(g);
+                    const exitCategory = exited ? getGtkNonaktifCategory(g) : null;
                     return (
-                    <tr key={g.id} className="hover:bg-emerald-50/40 transition-colors">
-                      <td className="py-2 px-3 border-r border-slate-200 text-center sticky left-0 bg-white font-sans">{idx + 1}</td>
-                      <td className="py-2 px-3 border-r border-slate-200 font-bold font-sans text-slate-900 sticky left-10 bg-white">{g.nama}</td>
+                    <tr key={g.id} className={`transition-colors ${exited ? 'bg-slate-50/70 text-slate-500 hover:bg-slate-100/70' : 'hover:bg-emerald-50/40'}`}>
+                      <td className={`py-2 px-3 border-r border-slate-200 text-center sticky left-0 font-sans ${exited ? 'bg-slate-50' : 'bg-white'}`}>{idx + 1}</td>
+                      <td className={`py-2 px-3 border-r border-slate-200 font-bold font-sans sticky left-10 ${exited ? 'bg-slate-50 text-slate-600' : 'bg-white text-slate-900'}`}>
+                        <div className="flex items-center gap-1.5">
+                          <span>{g.nama}</span>
+                          {exited && exitCategory && (
+                            <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${getGtkExitBadgeClass(g)}`}>
+                              {exitCategory}
+                            </span>
+                          )}
+                        </div>
+                      </td>
                       <td className="py-2 px-3 border-r border-slate-200">{g.nuptk || '-'}</td>
                       <td className="py-2 px-2 border-r border-slate-200 text-center font-bold">
                         <span className={g.jenisKelamin === 'L' ? 'text-blue-700' : 'text-pink-700'}>{g.jenisKelamin || 'L'}</span>
@@ -3077,11 +3401,20 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                       <td className="py-2 px-3 border-r border-slate-200">{g.lintang || '-'}</td>
                       <td className="py-2 px-3 border-r border-slate-200">{g.bujur || '-'}</td>
                       <td className="py-2 px-3 border-r border-slate-200">{g.nuks || '-'}</td>
-                      <td className="py-2 px-3 sticky right-0 bg-white z-30 text-right font-sans">
+                      <td className={`py-2 px-3 sticky right-0 z-30 text-right font-sans ${exited ? 'bg-slate-50' : 'bg-white'}`}>
                         <div className="inline-flex items-center gap-1">
                           <button onClick={() => setInspectGuru({ type: gtkType, data: g })} className="p-1 text-slate-500 hover:text-blue-600 rounded">
                             <Eye className="w-3.5 h-3.5" />
                           </button>
+                          {canEdit && exited && (
+                            <button
+                              onClick={() => handleRestoreActive(gtkType, g)}
+                              className="p-1 text-emerald-600 hover:text-emerald-800 rounded"
+                              title={`Aktifkan Kembali ${gtkType === 'tendik' ? 'Tendik' : 'Guru'}`}
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           {canEdit && (
                             <button onClick={() => handleOpenGuruModal(g, gtkType)} className="p-1 text-slate-600 hover:text-blue-600 rounded">
                               <Edit2 className="w-3.5 h-3.5" />
@@ -3679,13 +4012,13 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
 
             <div className="p-5 overflow-y-auto space-y-4">
               {isGtkExitedRecord(inspectGuru.data) && (
-                <div className="bg-rose-50 border border-rose-200 rounded-lg p-3.5 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-rose-800 text-xs">
-                      Status Keaktifan: {inspectGuru.data.statusAktif}
+                <div className={`border rounded-lg p-3.5 space-y-1.5 ${getGtkExitBadgeClass(inspectGuru.data)}`}>
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="font-bold text-xs">
+                      Folder {inspectGuru.type === 'tendik' ? 'Tendik' : 'Guru'} Nonaktif — {getGtkNonaktifCategory(inspectGuru.data)}
                     </span>
                     {inspectGuru.data.tanggalKeluar && (
-                      <span className="font-mono text-[11px] text-rose-700 tabular-nums">
+                      <span className="font-mono text-[11px] tabular-nums">
                         Tanggal: {inspectGuru.data.tanggalKeluar}
                       </span>
                     )}
@@ -4964,32 +5297,51 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                     ))}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {[
-                      { id: 'mutasi' as ExitModeGtk, label: 'Mutasi' },
-                      { id: 'meninggal' as ExitModeGtk, label: 'Meninggal Dunia' },
-                      { id: 'berhenti' as ExitModeGtk, label: 'Berhenti' },
-                      { id: 'hapus_permanen' as ExitModeGtk, label: 'Hapus Permanen' }
-                    ].map(opt => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() =>
-                          setExitModalState(prev =>
-                            prev ? { ...prev, mode: opt.id, error: '' } : prev
-                          )
-                        }
-                        className={`px-2 py-2 rounded border text-center font-semibold transition-colors ${
-                          exitModalState.mode === opt.id
-                            ? opt.id === 'hapus_permanen'
-                              ? 'bg-rose-600 text-white border-rose-600'
-                              : 'bg-blue-600 text-white border-blue-600'
-                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                      {[
+                        { id: 'pensiun' as ExitModeGtk, label: 'Pensiun' },
+                        { id: 'mutasi' as ExitModeGtk, label: 'Mutasi' },
+                        { id: 'meninggal' as ExitModeGtk, label: 'Meninggal Dunia' },
+                        { id: 'berhenti' as ExitModeGtk, label: 'Berhenti' },
+                        { id: 'hapus_permanen' as ExitModeGtk, label: 'Hapus Permanen' }
+                      ].map(opt => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            setExitModalState(prev =>
+                              prev ? { ...prev, mode: opt.id, error: '' } : prev
+                            )
+                          }
+                          className={`px-2 py-2 rounded border text-center font-semibold transition-colors ${
+                            exitModalState.mode === opt.id
+                              ? opt.id === 'hapus_permanen'
+                                ? 'bg-rose-600 text-white border-rose-600'
+                                : opt.id === 'pensiun'
+                                ? 'bg-amber-600 text-white border-amber-600'
+                                : opt.id === 'mutasi'
+                                ? 'bg-indigo-600 text-white border-indigo-600'
+                                : opt.id === 'meninggal'
+                                ? 'bg-slate-800 text-white border-slate-800'
+                                : 'bg-blue-600 text-white border-blue-600'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    {exitModalState.mode !== 'hapus_permanen' && (
+                      <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5 flex items-center gap-1.5">
+                        <Archive className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                        <span>
+                          Menyimpan status ini akan memindahkan <strong>{exitModalState.record.nama}</strong> dari daftar{' '}
+                          <strong>{exitModalState.entity === 'tendik' ? 'Tendik' : 'Guru'} Aktif</strong> ke{' '}
+                          <strong>Folder {exitModalState.entity === 'tendik' ? 'Tendik' : 'Guru'} Nonaktif</strong>.
+                        </span>
+                      </p>
+                    )}
                   </div>
                 )}
               </div>
@@ -5001,14 +5353,16 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                     <span>Konfirmasi Hapus Permanen</span>
                   </div>
                   <p className="text-[11px] leading-relaxed">
-                    Data <strong>{exitModalState.record.nama}</strong> akan dihapus permanen dari database tanpa riwayat arsip. Jika orang yang bersangkutan mutasi, berhenti, atau meninggal dunia, pilih status keluar di atas agar riwayat tetap tersimpan.
+                    Data <strong>{exitModalState.record.nama}</strong> akan dihapus permanen dari database tanpa riwayat arsip. Jika orang yang bersangkutan pensiun, mutasi, berhenti, atau meninggal dunia, pilih status di atas agar riwayat tetap tersimpan di Folder Nonaktif.
                   </p>
                 </div>
               ) : (
                 <div className="space-y-3">
                   <div>
                     <label className="block text-slate-700 font-semibold mb-1">
-                      {exitModalState.mode === 'meninggal'
+                      {exitModalState.mode === 'pensiun'
+                        ? 'Tanggal Efektif / TMT Pensiun'
+                        : exitModalState.mode === 'meninggal'
                         ? 'Tanggal Meninggal Dunia'
                         : exitModalState.mode === 'mutasi'
                         ? 'Tanggal Efektif / Mutasi'
@@ -5025,6 +5379,50 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                       className="w-full px-3 py-1.5 border border-slate-300 rounded font-mono"
                     />
                   </div>
+
+                  {exitModalState.mode === 'pensiun' && (
+                    <div>
+                      <label className="block text-slate-700 font-semibold mb-1">
+                        Keterangan / Nomor SK Pensiun (Opsional)
+                      </label>
+                      <div className="flex flex-wrap gap-1.5 mb-2">
+                        {[
+                          'Batas Usia Pensiun (BUP)',
+                          'Pensiun Dini / Atas Permintaan Sendiri (APS)',
+                          'Pensiun Janda / Duda',
+                          'SK Pensiun BKN / Gubernur'
+                        ].map(preset => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() =>
+                              setExitModalState(prev =>
+                                prev ? { ...prev, alasanKeluar: preset, error: '' } : prev
+                              )
+                            }
+                            className={`px-2 py-1 rounded border text-[11px] transition-colors ${
+                              exitModalState.alasanKeluar === preset
+                                ? 'bg-amber-50 border-amber-300 text-amber-900 font-semibold'
+                                : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                      </div>
+                      <textarea
+                        rows={2}
+                        placeholder="Contoh: BUP TMT 01 Januari 2027, SK Pensiun No. ..."
+                        value={exitModalState.alasanKeluar}
+                        onChange={e =>
+                          setExitModalState(prev =>
+                            prev ? { ...prev, alasanKeluar: e.target.value, error: '' } : prev
+                          )
+                        }
+                        className="w-full px-3 py-1.5 border border-slate-300 rounded"
+                      />
+                    </div>
+                  )}
 
                   {exitModalState.mode === 'mutasi' && (
                     <>
@@ -5058,7 +5456,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                           </label>
                           <input
                             type="text"
-                            placeholder="Contoh: 421.3/102/101.6.1.9/2026"
+                            placeholder="Contoh: 421.3/102/101.8.1.9/2026"
                             value={exitModalState.nomorSuratMutasi}
                             onChange={e =>
                               setExitModalState(prev =>
@@ -5117,7 +5515,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                       <label className="block text-slate-700 font-semibold mb-1">
                         {exitModalState.entity === 'siswa'
                           ? 'Alasan Berhenti Sekolah (Wajib diisi)'
-                          : 'Alasan Berhenti / Pensiun (Wajib diisi)'}
+                          : 'Alasan Berhenti (Wajib diisi)'}
                       </label>
                       <div className="flex flex-wrap gap-1.5 mb-2">
                         {(exitModalState.entity === 'siswa'
@@ -5129,7 +5527,6 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                               'Alasan Pribadi / Keluarga'
                             ]
                           : [
-                              'Pensiun / Batas Usia Pensiun',
                               'Mengundurkan Diri',
                               'Habis Masa Kontrak',
                               'Alih Profesi / Tugas Lain'
@@ -5158,7 +5555,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                         placeholder={
                           exitModalState.entity === 'siswa'
                             ? 'Tuliskan penjelasan rinci alasan siswa berhenti sekolah...'
-                            : 'Tuliskan alasan atau nomor SK berhenti/pensiun...'
+                            : 'Tuliskan alasan atau nomor SK berhenti...'
                         }
                         value={exitModalState.alasanKeluar}
                         onChange={e =>
@@ -5193,6 +5590,8 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                   className={`px-4 py-2 rounded font-bold text-white flex items-center gap-1.5 shadow-xs ${
                     exitModalState.mode === 'hapus_permanen'
                       ? 'bg-rose-600 hover:bg-rose-700'
+                      : exitModalState.entity !== 'siswa'
+                      ? 'bg-amber-600 hover:bg-amber-700'
                       : 'bg-blue-600 hover:bg-blue-700'
                   }`}
                 >
@@ -5200,6 +5599,11 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                     <>
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>Hapus Permanen</span>
+                    </>
+                  ) : exitModalState.entity !== 'siswa' ? (
+                    <>
+                      <Archive className="w-3.5 h-3.5" />
+                      <span>Pindahkan ke Folder Nonaktif</span>
                     </>
                   ) : (
                     <>

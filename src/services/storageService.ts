@@ -2126,7 +2126,12 @@ export const getStoredTemplates = (): TemplateSurat[] => {
     if (!raw) return initialTemplates;
     const parsed: unknown = JSON.parse(raw);
     return Array.isArray(parsed)
-      ? parsed.filter((t): t is TemplateSurat => Boolean(t && typeof t === 'object' && t.id))
+      ? parsed
+          .filter((t): t is TemplateSurat => Boolean(t && typeof t === 'object' && t.id))
+          .map(t => ({
+            ...t,
+            formatNomor: (t.formatNomor || '').replace(/101\.6\.1\.9/g, '101.8.1.9')
+          }))
       : initialTemplates;
   } catch {
     return initialTemplates;
@@ -6616,6 +6621,22 @@ export const getStoredDirektoriKepegawaian = (): DirektoriKepegawaianBundle => {
         }
       }
     }
+    ['fld-kepeg-guru-nonaktif', 'fld-kepeg-tendik-nonaktif'].forEach(folderId => {
+      if (!baseFolders.some(f => f.id === folderId)) {
+        const targetFolder = fallback.folders.find(f => f.id === folderId);
+        if (targetFolder) {
+          const lastKepegIdx = baseFolders.reduce(
+            (acc, f, idx) => (f.kategori === 'kepegawaian' ? idx : acc),
+            -1
+          );
+          if (lastKepegIdx >= 0) {
+            baseFolders.splice(lastKepegIdx + 1, 0, targetFolder);
+          } else {
+            baseFolders.push(targetFolder);
+          }
+        }
+      }
+    });
     const hasPiagamPipFolder = baseFolders.some(f => f.id === 'fld-penting-piagam-pip');
     if (!hasPiagamPipFolder) {
       const piagamPipFolder = fallback.folders.find(f => f.id === 'fld-penting-piagam-pip');

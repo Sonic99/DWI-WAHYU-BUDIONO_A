@@ -18,7 +18,8 @@ import {
   Bell,
   Cloud,
   LogIn,
-  LogOut
+  LogOut,
+  PanelTopOpen
 } from 'lucide-react';
 import type { RepositorySyncStatus } from '../services/repositorySyncService';
 
@@ -38,6 +39,8 @@ interface HeaderProps {
   onSignInGoogle?: () => void;
   onSignOutGoogle?: () => void;
   onOpenRepository?: () => void;
+  isSubToolbarOpen?: boolean;
+  onToggleSubToolbar?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -55,7 +58,9 @@ export const Header: React.FC<HeaderProps> = ({
   repoStatus,
   onSignInGoogle,
   onSignOutGoogle,
-  onOpenRepository
+  onOpenRepository,
+  isSubToolbarOpen = true,
+  onToggleSubToolbar
 }) => {
   // Global search state
   const [searchQuery, setSearchQuery] = useState('');
@@ -603,6 +608,19 @@ export const Header: React.FC<HeaderProps> = ({
              currentUser.role === 'wakasek' ? 'Wakasek' : 'Guru'}
           </span>
         </button>
+
+        {/* Restore Sub-Toolbar button when toolbar is closed */}
+        {onToggleSubToolbar && !isSubToolbarOpen && (
+          <button
+            type="button"
+            onClick={onToggleSubToolbar}
+            title="Tampilkan kembali bilah alat (Toolbar)"
+            className="flex items-center gap-1 px-2 py-1 text-xs font-semibold text-cyan-200 bg-slate-800 hover:bg-slate-700 rounded-lg border border-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <PanelTopOpen className="w-3.5 h-3.5 text-cyan-400" />
+            <span className="hidden md:inline">Buka Toolbar</span>
+          </button>
+        )}
 
         {/* Primary CTA */}
         {(currentUser.role === 'admin_tu' || currentUser.role === 'staf_agenda') && (

@@ -318,7 +318,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
           </div>
 
           <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-            <span>Nomor otomatis format kedinasan: 421.3/[No]/101.6.1.9/2026</span>
+            <span>Nomor otomatis format kedinasan: 421.3/[No]/101.8.1.9/2026</span>
             <button 
               onClick={() => onNavigate('surat-keluar')}
               className="font-medium text-blue-600 hover:underline"

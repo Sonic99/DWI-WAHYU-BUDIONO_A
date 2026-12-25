@@ -84,8 +84,8 @@ export const SuratKeluarView: React.FC<SuratKeluarViewProps> = ({
     const now = new Date();
     const year = now.getFullYear();
     const seq = String(480 + suratList.length + 1);
-    // Format standar kedinasan Diknas Jatim: [Kode]/[NoUrut]/101.6.1.9/[Tahun] (101.6.1.9 adalah kode rayon SMAN 9 Surabaya)
-    return `${kode}/${seq}/101.6.1.9/${year}`;
+    // Format standar kedinasan Diknas Jatim: [Kode]/[NoUrut]/101.8.1.9/[Tahun] (101.8.1.9 adalah kode rayon SMAN 9 Surabaya)
+    return `${kode}/${seq}/101.8.1.9/${year}`;
   };
 
   const handleOpenAdd = () => {
@@ -430,7 +430,7 @@ export const SuratKeluarView: React.FC<SuratKeluarViewProps> = ({
 
         <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
           <span>Menampilkan {filteredList.length} dari {suratList.length} surat keluar</span>
-          <span className="font-mono text-[11px]">Format Penomoran: KODE/NO_URUT/101.6.1.9/TAHUN</span>
+          <span className="font-mono text-[11px]">Format Penomoran: KODE/NO_URUT/101.8.1.9/TAHUN</span>
         </div>
       </div>
 

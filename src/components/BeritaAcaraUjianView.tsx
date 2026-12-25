@@ -141,7 +141,7 @@ const createInitialRecord = (
   const parsedWaktu = parseWaktuPair(firstJadwal?.waktu);
   return {
     id: `ba-${Date.now()}`,
-    nomorBeritaAcara: `421.3/${String(Math.floor(100 + Math.random() * 800))}/101.6.1.9/${new Date().getFullYear()}`,
+    nomorBeritaAcara: `421.3/${String(Math.floor(100 + Math.random() * 800))}/101.8.1.9/${new Date().getFullYear()}`,
     namaUjian: ujianSettings.namaUjian || 'PENILAIAN SUMATIF AKHIR SEMESTER (PSAS)',
     tahunPelajaran: ujianSettings.tahunPelajaran || 'Tahun Pelajaran 2026/2027',
     semester: ujianSettings.semester || 'Semester Ganjil',

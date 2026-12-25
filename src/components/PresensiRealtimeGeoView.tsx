@@ -168,6 +168,7 @@ export const PresensiRealtimeGeoView: React.FC<PresensiRealtimeGeoViewProps> = (
     const items: MatchedDigitalCardPerson[] = [];
     let hasKs = false;
     (guruList || []).forEach(g => {
+      if (g.statusAktif && g.statusAktif !== 'Aktif') return;
       const ks = isKs(g, profile);
       if (ks) hasKs = true;
       const roleLabel = ks ? 'Kepala Sekolah' : 'Guru';
@@ -203,6 +204,7 @@ export const PresensiRealtimeGeoView: React.FC<PresensiRealtimeGeoViewProps> = (
     }
 
     (tendikList || []).forEach(t => {
+      if (t.statusAktif && t.statusAktif !== 'Aktif') return;
       const fullName = t.gelar ? `${t.nama}, ${t.gelar}` : t.nama;
       const nip = (t.nip || '').trim() || '-';
       items.push({

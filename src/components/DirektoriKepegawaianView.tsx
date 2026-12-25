@@ -294,6 +294,7 @@ export const DirektoriKepegawaianView: React.FC<DirektoriKepegawaianViewProps> =
   // Kepegawaian Tab state
   const [gtkSearch, setGtkSearch] = useState('');
   const [gtkKategoriFilter, setGtkKategoriFilter] = useState<'ALL' | 'guru' | 'tendik'>('ALL');
+  const [gtkStatusFolder, setGtkStatusFolder] = useState<'AKTIF' | 'NONAKTIF'>('AKTIF');
   const [selectedPegawaiKey, setSelectedPegawaiKey] = useState<string | null>(null);
 
   // Gaji Tab state
@@ -775,17 +776,33 @@ export const DirektoriKepegawaianView: React.FC<DirektoriKepegawaianViewProps> =
   };
 
   // Kepegawaian Tab derived data
+  const gtkFolderCounts = useMemo(() => {
+    const aktif = unifiedGtkList.filter(p => !p.statusAktif || p.statusAktif === 'Aktif');
+    const nonaktif = unifiedGtkList.filter(p => p.statusAktif && p.statusAktif !== 'Aktif');
+    return {
+      aktifAll: aktif.length,
+      aktifGuru: aktif.filter(p => p.kategori === 'guru').length,
+      aktifTendik: aktif.filter(p => p.kategori === 'tendik').length,
+      nonaktifAll: nonaktif.length,
+      nonaktifGuru: nonaktif.filter(p => p.kategori === 'guru').length,
+      nonaktifTendik: nonaktif.filter(p => p.kategori === 'tendik').length
+    };
+  }, [unifiedGtkList]);
+
   const filteredGtk = useMemo(() => {
     const q = gtkSearch.trim().toLowerCase();
     return unifiedGtkList.filter(p => {
+      const isNonaktif = Boolean(p.statusAktif && p.statusAktif !== 'Aktif');
+      if (gtkStatusFolder === 'AKTIF' && isNonaktif) return false;
+      if (gtkStatusFolder === 'NONAKTIF' && !isNonaktif) return false;
       if (gtkKategoriFilter !== 'ALL' && p.kategori !== gtkKategoriFilter) return false;
       if (q) {
-        const hay = `${p.namaLengkap} ${p.nip} ${p.jabatan} ${p.statusKepegawaian}`.toLowerCase();
+        const hay = `${p.namaLengkap} ${p.nip} ${p.jabatan} ${p.statusKepegawaian} ${p.statusAktif}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [unifiedGtkList, gtkSearch, gtkKategoriFilter]);
+  }, [unifiedGtkList, gtkSearch, gtkKategoriFilter, gtkStatusFolder]);
 
   const activePegawai = useMemo(() => {
     if (!selectedPegawaiKey) return null;
@@ -1624,12 +1641,45 @@ export const DirektoriKepegawaianView: React.FC<DirektoriKepegawaianViewProps> =
                     className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500"
                   />
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setGtkStatusFolder('AKTIF')}
+                    className={`px-2 py-1.5 rounded-md text-[11px] font-bold border cursor-pointer transition-colors ${
+                      gtkStatusFolder === 'AKTIF'
+                        ? 'bg-emerald-700 text-white border-emerald-700'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    Folder Aktif ({gtkFolderCounts.aktifAll})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGtkStatusFolder('NONAKTIF')}
+                    className={`px-2 py-1.5 rounded-md text-[11px] font-bold border cursor-pointer transition-colors ${
+                      gtkStatusFolder === 'NONAKTIF'
+                        ? 'bg-amber-600 text-white border-amber-600'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    Folder Nonaktif ({gtkFolderCounts.nonaktifAll})
+                  </button>
+                </div>
+                <div className="flex items-center gap-1.5 flex-wrap">
                   {(
                     [
-                      { id: 'ALL', label: `Semua (${unifiedGtkList.length})` },
-                      { id: 'guru', label: `Guru (${guruList.length})` },
-                      { id: 'tendik', label: `Tendik (${tendikList.length})` }
+                      {
+                        id: 'ALL',
+                        label: `Semua (${gtkStatusFolder === 'NONAKTIF' ? gtkFolderCounts.nonaktifAll : gtkFolderCounts.aktifAll})`
+                      },
+                      {
+                        id: 'guru',
+                        label: `Guru (${gtkStatusFolder === 'NONAKTIF' ? gtkFolderCounts.nonaktifGuru : gtkFolderCounts.aktifGuru})`
+                      },
+                      {
+                        id: 'tendik',
+                        label: `Tendik (${gtkStatusFolder === 'NONAKTIF' ? gtkFolderCounts.nonaktifTendik : gtkFolderCounts.aktifTendik})`
+                      }
                     ] as const
                   ).map(opt => (
                     <button
@@ -1689,8 +1739,13 @@ export const DirektoriKepegawaianView: React.FC<DirektoriKepegawaianViewProps> =
                           )}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="text-xs font-bold text-slate-900 truncate">
-                            {p.namaLengkap}
+                          <div className="text-xs font-bold text-slate-900 truncate flex items-center gap-1.5">
+                            <span className="truncate">{p.namaLengkap}</span>
+                            {p.statusAktif && p.statusAktif !== 'Aktif' && (
+                              <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-100 text-amber-900 border border-amber-200 shrink-0">
+                                {p.statusAktif}
+                              </span>
+                            )}
                           </div>
                           <div className="text-[10.5px] text-slate-500 truncate">
                             {p.nip ? `NIP. ${p.nip}` : p.statusKepegawaian} · {p.jabatan}
@@ -2642,7 +2697,7 @@ export const DirektoriKepegawaianView: React.FC<DirektoriKepegawaianViewProps> =
                     type="text"
                     value={berkasForm.nomorDokumen}
                     onChange={e => setBerkasForm(p => ({ ...p, nomorDokumen: e.target.value }))}
-                    placeholder="Contoh: 800/123/101.6.1.9/2026"
+                    placeholder="Contoh: 800/123/101.8.1.9/2026"
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                   />
                 </div>

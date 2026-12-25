@@ -80,6 +80,20 @@ export const DEFAULT_DIREKTORI_FOLDERS: DirektoriFolderItem[] = [
     isDefault: true
   },
   {
+    id: 'fld-kepeg-guru-nonaktif',
+    nama: 'Folder Guru Nonaktif',
+    kategori: 'kepegawaian',
+    deskripsi: 'Arsip data & berkas Guru yang telah Pensiun, Mutasi, Meninggal Dunia, atau Berhenti',
+    isDefault: true
+  },
+  {
+    id: 'fld-kepeg-tendik-nonaktif',
+    nama: 'Folder Tendik Nonaktif',
+    kategori: 'kepegawaian',
+    deskripsi: 'Arsip data & berkas Tendik yang telah Pensiun, Mutasi, Meninggal Dunia, atau Berhenti',
+    isDefault: true
+  },
+  {
     id: 'fld-gaji-daftar',
     nama: 'Daftar Gaji & Rekap Bulanan',
     kategori: 'gaji',
