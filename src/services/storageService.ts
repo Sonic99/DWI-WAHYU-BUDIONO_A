@@ -105,6 +105,7 @@ import {
   buildEmployeesFromGtkMaster,
   deduplicatePresensiEmployees,
   isValidIsoDateKey,
+  mergeOfficialHolidays2026,
   normalizePresensiAtasanJabatan,
   normalizePresensiStatus,
   normalizeTime24Wib,
@@ -1279,7 +1280,20 @@ export const getStoredPresensiConfig = (): PresensiConfig => {
         : 'WIB';
     const rawPengesahan =
       typeof parsed.tanggalPengesahanIso === 'string' ? parsed.tanggalPengesahanIso.trim() : '';
-    return {
+    const SKB_2026_SYNC_FLAG = 'sip_tu_holidays_skb2026_v2_merged';
+    let resolvedHolidays = cleanHolidays.length > 0 ? cleanHolidays : base.holidays;
+    let shouldPersistMerged = false;
+    try {
+      if (typeof localStorage !== 'undefined' && !localStorage.getItem(SKB_2026_SYNC_FLAG)) {
+        const mergedRes = mergeOfficialHolidays2026(resolvedHolidays);
+        resolvedHolidays = mergedRes.merged;
+        shouldPersistMerged = mergedRes.addedCount > 0 || mergedRes.updatedCount > 0;
+        localStorage.setItem(SKB_2026_SYNC_FLAG, '1');
+      }
+    } catch {
+      // ignore storage flag errors
+    }
+    const result: PresensiConfig = {
       ...base,
       ...parsed,
       namaInstansi: typeof parsed.namaInstansi === 'string' && parsed.namaInstansi ? parsed.namaInstansi : base.namaInstansi,
@@ -1311,8 +1325,12 @@ export const getStoredPresensiConfig = (): PresensiConfig => {
         typeof parsed.ttdAtasanJabatan === 'string' ? parsed.ttdAtasanJabatan : undefined,
         profile.namaSekolah
       ),
-      holidays: cleanHolidays.length > 0 ? cleanHolidays : base.holidays
+      holidays: resolvedHolidays
     };
+    if (shouldPersistMerged) {
+      safeLocalStorageSet(STORAGE_KEYS.PRESENSI_CONFIG, JSON.stringify(result));
+    }
+    return result;
   } catch {
     return base;
   }

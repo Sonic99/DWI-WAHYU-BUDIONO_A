@@ -11,6 +11,8 @@ import {
 import {
   evaluateAttendancePredicate,
   getDefaultJamDinasForDate,
+  getHolidayTypeShortLabel,
+  getMonthHolidayStats,
   isZeroTimeValue,
   NAMA_HARI_SINGKAT,
   normalizePresensiAtasanJabatan,
@@ -411,13 +413,12 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
   const firstHalfCols = useMemo(() => dayColumns.slice(0, 16), [dayColumns]);
   const secondHalfCols = useMemo(() => dayColumns.slice(16), [dayColumns]);
 
-  const activeMonthHolidays = useMemo(() => {
-    const prefix = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-`;
-    return (Array.isArray(config.holidays) ? config.holidays : [])
-      .filter(h => h && typeof h.date === 'string' && h.date.startsWith(prefix))
-      .slice()
-      .sort((a, b) => a.date.localeCompare(b.date));
-  }, [config.holidays, selectedYear, selectedMonth]);
+  const monthHolidayStats = useMemo(
+    () => getMonthHolidayStats(config.holidays, selectedYear, selectedMonth),
+    [config.holidays, selectedYear, selectedMonth]
+  );
+
+  const activeMonthHolidays = monthHolidayStats.items;
 
   const predicate = useMemo(
     () => evaluateAttendancePredicate(summary),
@@ -1925,12 +1926,17 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                   <strong>Jam Dinas Baku:</strong> Sen–Kam {config.defaultJamMasuk}–{config.defaultJamPulang} {config.zonaWaktu} · Jum&apos;at {config.defaultJamMasuk}–{config.defaultJamPulangJumat} {config.zonaWaktu}
                 </span>
                 <span>
-                  <strong>Hari Libur {bulanLabel} {selectedYear}:</strong>{' '}
+                  <strong>Hari Efektif:</strong> {monthHolidayStats.hariKerjaEfektif} hr ({monthHolidayStats.liburNasional} LN, {monthHolidayStats.cutiBersama} CB
+                  {monthHolidayStats.liburInstitusional > 0 ? `, ${monthHolidayStats.liburInstitusional} LI` : ''}) ·{' '}
+                  <strong>Libur &amp; Cuti Bersama {bulanLabel} {selectedYear}:</strong>{' '}
                   {activeMonthHolidays.length > 0
                     ? activeMonthHolidays
-                        .map(h => `${Number(h.date.slice(8, 10))} ${bulanLabel.slice(0, 3)} (${h.name})`)
+                        .map(
+                          h =>
+                            `${Number(h.date.slice(8, 10))} ${bulanLabel.slice(0, 3)} (${getHolidayTypeShortLabel(h.type)}: ${h.name})`
+                        )
                         .join(' · ')
-                    : 'Tidak ada hari libur nasional/sekolah aktif'}
+                    : 'Tidak ada libur nasional / cuti bersama aktif'}
                 </span>
               </div>
               <div className="flex items-center justify-between text-slate-500">

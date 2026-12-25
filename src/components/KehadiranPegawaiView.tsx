@@ -43,6 +43,10 @@ import {
   getDayOfWeekFromIso,
   getDaysInMonth,
   getDefaultJamDinasForDate,
+  getHolidayTypeLabel,
+  getHolidayTypeShortLabel,
+  getMonthHolidayStats,
+  mergeOfficialHolidays2026,
   NAMA_BULAN_ID,
   NAMA_HARI_SINGKAT,
   normalizePresensiAtasanJabatan,
@@ -395,17 +399,17 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
   const [newHoliday, setNewHoliday] = useState<{
     date: string;
     name: string;
-    type: 'NASIONAL' | 'INSTITUSIONAL';
+    type: PresensiHolidayItem['type'];
   }>({
-    date: formatDateIso(2026, 11, 25),
-    name: 'Hari Guru Nasional / Kegiatan Sekolah',
-    type: 'INSTITUSIONAL'
+    date: formatDateIso(selectedYear, selectedMonth, 24),
+    name: 'Cuti Bersama / Hari Libur Sekolah',
+    type: 'CUTI_BERSAMA'
   });
   const [editingHolidayId, setEditingHolidayId] = useState<string | null>(null);
   const [editingHolidayDraft, setEditingHolidayDraft] = useState<{
     date: string;
     name: string;
-    type: 'NASIONAL' | 'INSTITUSIONAL';
+    type: PresensiHolidayItem['type'];
   } | null>(null);
 
   const [isEmployeeModalOpen, setIsEmployeeModalOpen] = useState(false);
@@ -543,6 +547,11 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
     });
     return m;
   }, [config?.holidays]);
+
+  const monthHolidayStats = useMemo(
+    () => getMonthHolidayStats(config?.holidays, selectedYear, selectedMonth),
+    [config?.holidays, selectedYear, selectedMonth]
+  );
 
   const dayColumns = useMemo(() => {
     return Array.from({ length: daysCount }, (_, i) => {
@@ -1049,7 +1058,12 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
       .map(h => ({
         ...h,
         name: h.name.trim(),
-        type: h.type === 'INSTITUSIONAL' ? ('INSTITUSIONAL' as const) : ('NASIONAL' as const)
+        type:
+          h.type === 'INSTITUSIONAL'
+            ? ('INSTITUSIONAL' as const)
+            : h.type === 'CUTI_BERSAMA'
+              ? ('CUTI_BERSAMA' as const)
+              : ('NASIONAL' as const)
       }));
 
     const normalizedDraft: PresensiConfig = {
@@ -1978,6 +1992,56 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
             );
           })}
         </div>
+
+        {/* Ringkasan Libur Nasional, Cuti Bersama & Hari Kerja Efektif Bulan Berjalan */}
+        <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-bold text-slate-700 mr-1">
+              E-Presensi {bulanLabel} {selectedYear}:
+            </span>
+            <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold tabular-nums">
+              {monthHolidayStats.hariKerjaEfektif} Hari Kerja Efektif
+            </span>
+            <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 font-semibold tabular-nums">
+              {monthHolidayStats.akhirPekan} Akhir Pekan
+            </span>
+            <span className="px-2 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-rose-800 font-bold tabular-nums">
+              {monthHolidayStats.liburNasional} Libur Nasional
+            </span>
+            <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-300 text-amber-900 font-bold tabular-nums">
+              {monthHolidayStats.cutiBersama} Cuti Bersama
+            </span>
+            {monthHolidayStats.liburInstitusional > 0 && (
+              <span className="px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-800 font-bold tabular-nums">
+                {monthHolidayStats.liburInstitusional} Libur Sekolah
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
+            {monthHolidayStats.items.length > 0 ? (
+              monthHolidayStats.items.map(h => (
+                <span
+                  key={h.id}
+                  title={`${getHolidayTypeLabel(h.type)}: ${h.name}`}
+                  className={`px-2 py-0.5 rounded border font-semibold ${
+                    h.type === 'CUTI_BERSAMA'
+                      ? 'bg-amber-50 border-amber-300 text-amber-900'
+                      : h.type === 'INSTITUSIONAL'
+                        ? 'bg-indigo-50 border-indigo-200 text-indigo-900'
+                        : 'bg-rose-50 border-rose-200 text-rose-800'
+                  }`}
+                >
+                  {Number(h.date.slice(8, 10))} {bulanLabel.slice(0, 3)} ({getHolidayTypeShortLabel(h.type)}):{' '}
+                  {h.name.replace(/^Cuti Bersama\s+/i, '')}
+                </span>
+              ))
+            ) : (
+              <span className="italic text-slate-500">
+                Tidak ada libur nasional / cuti bersama pada bulan ini
+              </span>
+            )}
+          </div>
+        </div>
       </div>
 
       {/* Collapsible Dashboard Statistics */}
@@ -2147,12 +2211,16 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                     onClick={() => handleOpenDateBatch(col.dateStr)}
                     title={
                       col.holiday
-                        ? `${col.holiday.name} (Klik untuk atur jadwal masal)`
+                        ? `${getHolidayTypeLabel(col.holiday.type)}: ${col.holiday.name} (Klik untuk atur jadwal masal)`
                         : `${col.dayName}, ${col.dateStr} (Klik untuk atur jadwal masal)`
                     }
                     className={`border border-slate-700 px-1 py-1.5 text-center min-w-[44px] cursor-pointer transition-colors hover:bg-emerald-700 ${
                       col.holiday
-                        ? 'bg-rose-900 text-rose-100'
+                        ? col.holiday.type === 'CUTI_BERSAMA'
+                          ? 'bg-amber-800 text-amber-100'
+                          : col.holiday.type === 'INSTITUSIONAL'
+                            ? 'bg-indigo-900 text-indigo-100'
+                            : 'bg-rose-900 text-rose-100'
                         : col.isWeekend
                         ? 'bg-slate-800 text-rose-300'
                         : 'bg-slate-900 text-white'
@@ -2162,7 +2230,7 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                       {col.day}
                     </div>
                     <div className="text-[9px] font-medium opacity-85 mt-0.5 leading-none">
-                      {col.holiday ? 'LBR' : col.dayName}
+                      {col.holiday ? getHolidayTypeShortLabel(col.holiday.type) : col.dayName}
                     </div>
                   </th>
                 ))}
@@ -2997,12 +3065,13 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                           onChange={e =>
                             setNewHoliday(p => ({
                               ...p,
-                              type: e.target.value as 'NASIONAL' | 'INSTITUSIONAL'
+                              type: e.target.value as PresensiHolidayItem['type']
                             }))
                           }
                           className="sm:col-span-3 border border-slate-300 rounded-lg px-2 py-1.5 bg-white font-semibold"
                         >
                           <option value="NASIONAL">Libur Nasional</option>
+                          <option value="CUTI_BERSAMA">Cuti Bersama</option>
                           <option value="INSTITUSIONAL">Libur Institusional</option>
                         </select>
                         <button
@@ -3069,9 +3138,25 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                         Klik <strong>Ubah</strong> untuk mengganti tanggal/nama/jenis libur, atau{' '}
                         <strong>Hapus</strong> agar tanggal tersebut otomatis dihitung Hadir sesuai Jam Dinas.
                       </span>
-                      <span className="font-mono font-semibold text-slate-700">
-                        Total: {(configDraft.holidays || []).length} tanggal
-                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfigDraft(p => {
+                              const { merged } = mergeOfficialHolidays2026(p.holidays || []);
+                              return { ...p, holidays: merged };
+                            });
+                          }}
+                          className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 rounded-md font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                          title="Lengkapi 17 Hari Libur Nasional & 8 Cuti Bersama SKB 3 Menteri 2026 tanpa menghapus libur sekolah kustom"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>Sinkron SKB 3 Menteri 2026</span>
+                        </button>
+                        <span className="font-mono font-semibold text-slate-700">
+                          Total: {(configDraft.holidays || []).length} tanggal
+                        </span>
+                      </div>
                     </div>
 
                     <div className="max-h-64 overflow-y-auto divide-y divide-slate-200 border border-slate-200 rounded-xl">
@@ -3122,15 +3207,16 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                                           d
                                             ? {
                                                 ...d,
-                                                type: e.target.value as 'NASIONAL' | 'INSTITUSIONAL'
+                                                type: e.target.value as PresensiHolidayItem['type']
                                               }
                                             : d
                                         )
                                       }
                                       className="sm:col-span-4 border border-emerald-400 rounded-lg px-2 py-1 bg-white font-semibold"
                                     >
-                                      <option value="NASIONAL">NASIONAL</option>
-                                      <option value="INSTITUSIONAL">INSTITUSIONAL</option>
+                                      <option value="NASIONAL">Libur Nasional</option>
+                                      <option value="CUTI_BERSAMA">Cuti Bersama</option>
+                                      <option value="INSTITUSIONAL">Libur Institusional</option>
                                     </select>
                                   </div>
                                   <div className="flex justify-end gap-1.5">
@@ -3200,8 +3286,16 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                                     ({dayLabel})
                                   </span>
                                   <span className="font-semibold text-slate-900">{h.name}</span>
-                                  <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded-xs bg-slate-100 border border-slate-200 text-slate-700 font-semibold">
-                                    {h.type}
+                                  <span
+                                    className={`ml-2 text-[10px] px-1.5 py-0.5 rounded-xs border font-bold ${
+                                      h.type === 'CUTI_BERSAMA'
+                                        ? 'bg-amber-50 border-amber-300 text-amber-900'
+                                        : h.type === 'INSTITUSIONAL'
+                                          ? 'bg-indigo-50 border-indigo-200 text-indigo-800'
+                                          : 'bg-rose-50 border-rose-200 text-rose-800'
+                                    }`}
+                                  >
+                                    {getHolidayTypeLabel(h.type)}
                                   </span>
                                   {isCurrentMonth && (
                                     <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded-xs bg-emerald-100 border border-emerald-300 text-emerald-900 font-bold">
@@ -4182,17 +4276,17 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                     </div>
                     <div>
                       <strong>Jam Dinas Baku:</strong> Sen–Kam {config.defaultJamMasuk}–{config.defaultJamPulang} {config.zonaWaktu} · Jum&apos;at {config.defaultJamMasuk}–{config.defaultJamPulangJumat} {config.zonaWaktu} ·{' '}
-                      <strong>Libur {bulanLabel}:</strong>{' '}
-                      {(() => {
-                        const prefix = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-`;
-                        const monthHols = (config.holidays || [])
-                          .filter(h => h && typeof h.date === 'string' && h.date.startsWith(prefix))
-                          .slice()
-                          .sort((a, b) => a.date.localeCompare(b.date));
-                        return monthHols.length > 0
-                          ? monthHols.map(h => `${Number(h.date.slice(8, 10))} (${h.name})`).join(', ')
-                          : 'Tidak ada libur nasional/sekolah';
-                      })()}
+                      <strong>Hari Kerja Efektif:</strong> {monthHolidayStats.hariKerjaEfektif} hr ({monthHolidayStats.akhirPekan} akhir pekan, {monthHolidayStats.liburNasional} Libur Nasional, {monthHolidayStats.cutiBersama} Cuti Bersama
+                      {monthHolidayStats.liburInstitusional > 0 ? `, ${monthHolidayStats.liburInstitusional} Libur Sekolah` : ''}) ·{' '}
+                      <strong>Rincian Libur {bulanLabel}:</strong>{' '}
+                      {monthHolidayStats.items.length > 0
+                        ? monthHolidayStats.items
+                            .map(
+                              h =>
+                                `${Number(h.date.slice(8, 10))} (${getHolidayTypeShortLabel(h.type)}: ${h.name})`
+                            )
+                            .join(', ')
+                        : 'Tidak ada libur nasional / cuti bersama'}
                     </div>
                     <div>
                       <strong>Predikat:</strong> <strong>A (SB)</strong> = Sangat Baik (≥98%) ·{' '}

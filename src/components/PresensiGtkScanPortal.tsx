@@ -24,6 +24,14 @@ import {
   recordRealtimeAttendance,
   subscribeRealtimePresensiHub
 } from '../services/realtimePresensiService';
+import { getStoredPresensiConfig } from '../services/storageService';
+import {
+  findHolidayByDate,
+  getHolidayTypeLabel,
+  getHolidayTypeShortLabel,
+  getMonthHolidayStats,
+  NAMA_BULAN_ID
+} from '../utils/presensiBkd';
 import { QrCameraScannerCard } from './QrCameraScannerCard';
 import {
   AlertCircle,
@@ -104,6 +112,23 @@ export const PresensiGtkScanPortal: React.FC<PresensiGtkScanPortalProps> = ({
   const [jamPulangBatas, setJamPulangBatas] = useState(() => geoConfig.jamPulangBatas || '15:30');
   const [nowClock, setNowClock] = useState(() => getCurrentWibDateAndTime());
   const [filterTanggal, setFilterTanggal] = useState(() => getCurrentWibDateAndTime().tanggal);
+  const [holidays, setHolidays] = useState(() => getStoredPresensiConfig().holidays || []);
+  useEffect(() => {
+    const onFocus = () => setHolidays(getStoredPresensiConfig().holidays || []);
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, []);
+  const activeHolidayRefDate = filterTanggal || nowClock.tanggal;
+  const activeDateHoliday = useMemo(
+    () => findHolidayByDate(holidays, activeHolidayRefDate),
+    [holidays, activeHolidayRefDate]
+  );
+  const monthHolidayStats = useMemo(() => {
+    const y = Number(activeHolidayRefDate.slice(0, 4)) || 2026;
+    const m = Number(activeHolidayRefDate.slice(5, 7)) || 12;
+    return getMonthHolidayStats(holidays, y, m);
+  }, [holidays, activeHolidayRefDate]);
+  const activeBulanLabel = NAMA_BULAN_ID[monthHolidayStats.month - 1] || String(monthHolidayStats.month);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'info' | 'error';
     text: string;
@@ -407,6 +432,46 @@ export const PresensiGtkScanPortal: React.FC<PresensiGtkScanPortalProps> = ({
           </div>
         </div>
 
+        {/* Hari Libur Nasional & Cuti Bersama Bulan Berjalan */}
+        <div
+          className={`rounded-lg border px-4 py-2.5 text-xs space-y-1.5 ${
+            activeDateHoliday
+              ? activeDateHoliday.type === 'CUTI_BERSAMA'
+                ? 'bg-amber-50 border-amber-300 text-amber-950'
+                : 'bg-rose-50 border-rose-200 text-rose-950'
+              : isStandalone
+                ? 'bg-slate-900 border-slate-800 text-slate-200'
+                : 'bg-white border-slate-200 text-slate-800'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-bold">
+              {activeDateHoliday
+                ? `${activeHolidayRefDate}: ${getHolidayTypeLabel(activeDateHoliday.type)} — ${activeDateHoliday.name}`
+                : `Hari Kerja Efektif ${activeBulanLabel} ${monthHolidayStats.year}: ${monthHolidayStats.hariKerjaEfektif} hari`}
+            </span>
+            <span className="text-[11px] font-semibold tabular-nums">
+              {monthHolidayStats.liburNasional} Libur Nasional · {monthHolidayStats.cutiBersama} Cuti Bersama · {monthHolidayStats.akhirPekan} Akhir Pekan
+            </span>
+          </div>
+          {monthHolidayStats.items.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 text-[11px]">
+              {monthHolidayStats.items.map(h => (
+                <span
+                  key={h.id}
+                  className={`px-2 py-0.5 rounded border font-semibold ${
+                    h.type === 'CUTI_BERSAMA'
+                      ? 'bg-amber-100/80 border-amber-300 text-amber-900'
+                      : 'bg-rose-100/80 border-rose-200 text-rose-900'
+                  }`}
+                >
+                  {Number(h.date.slice(8, 10))} {activeBulanLabel.slice(0, 3)} ({getHolidayTypeShortLabel(h.type)}): {h.name.replace(/^Cuti Bersama\s+/i, '')}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+
         {/* Live GPS SMAN 9 Surabaya Status Strip */}
         <div
           className={`rounded-lg px-4 py-3 border flex flex-wrap items-center justify-between gap-3 text-xs ${
@@ -614,7 +679,12 @@ export const PresensiGtkScanPortal: React.FC<PresensiGtkScanPortalProps> = ({
               <button
                 type="button"
                 disabled={dailyLogs.length === 0}
-                onClick={() => exportPresensiGtkQrLogsExcel(dailyLogs, profile.namaSekolah)}
+                onClick={() =>
+                  exportPresensiGtkQrLogsExcel(dailyLogs, profile.namaSekolah, {
+                    holidays,
+                    referenceDateIso: activeHolidayRefDate
+                  })
+                }
                 className="px-2.5 py-1 border border-slate-300 bg-white hover:bg-slate-50 rounded font-semibold flex items-center gap-1 disabled:opacity-40 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5 text-cyan-700" />

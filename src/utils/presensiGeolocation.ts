@@ -1,10 +1,17 @@
 import * as XLSX from 'xlsx';
-import { Guru, SchoolProfile, Siswa, Tendik } from '../types';
+import { Guru, PresensiHolidayItem, SchoolProfile, Siswa, Tendik } from '../types';
 import {
   getCurrentWibDateAndTime,
   getGtkPairingCode,
   getStudentPairingCode
 } from './kartuPelajarBridge';
+import {
+  getDayOfWeekFromIso,
+  getHolidayTypeLabel,
+  getMonthHolidayStats,
+  NAMA_BULAN_ID,
+  NAMA_HARI_SINGKAT
+} from './presensiBkd';
 
 export type RealtimeEntityType = 'guru' | 'kepala_sekolah' | 'tendik' | 'siswa';
 export type RealtimeGroupType = 'gtk' | 'siswa';
@@ -449,41 +456,57 @@ export function getShortDeviceLabel(): string {
 
 export function exportRealtimeGeoPresensiExcel(
   logs: RealtimePresensiLogEntry[],
-  schoolName: string
+  schoolName: string,
+  holidayOpts?: {
+    holidays: PresensiHolidayItem[];
+    referenceDateIso?: string;
+  }
 ): void {
-  const rows = logs.map((l, idx) => ({
-    No: idx + 1,
-    Tanggal: l.tanggal,
-    Kategori:
-      l.entityType === 'kepala_sekolah'
-        ? 'Kepala Sekolah'
-        : l.entityType === 'guru'
-          ? 'Guru'
-          : l.entityType === 'tendik'
-            ? 'Tendik'
-            : 'Siswa',
-    Nama: l.nama,
-    'NIP / NISN': l.identitas || '-',
-    'Jabatan / Kelas': l.jabatanAtauKelas,
-    'Kode Kartu Digital': l.kodePenyandingan,
-    'Datang (WIB)': l.jamMasukWib || '-',
-    'Status Datang': l.statusMasuk || '-',
-    'Pulang (WIB)': l.jamPulangWib || '-',
-    'Status Pulang': l.statusPulang || '-',
-    'Status Zona GPS': l.inGeofence ? 'Dalam Zona SMAN 9' : 'Luar Zona',
-    'Jarak dari SMAN 9 (m)': l.distanceMeters != null ? l.distanceMeters : '-',
-    'Koordinat GPS':
-      l.latitude != null && l.longitude != null
-        ? `${l.latitude}, ${l.longitude}`
-        : 'Tanpa GPS',
-    'Akurasi (m)': l.accuracyMeters != null ? l.accuracyMeters : '-',
-    Metode: l.metode
-  }));
+  const refIso = (holidayOpts?.referenceDateIso || logs[0]?.tanggal || getCurrentWibDateAndTime().tanggal).slice(0, 10);
+  const refYear = Number(refIso.slice(0, 4)) || 2026;
+  const refMonth = Number(refIso.slice(5, 7)) || 12;
+  const holidayList = holidayOpts?.holidays || [];
+  const monthStats = getMonthHolidayStats(holidayList, refYear, refMonth);
+  const holidayByDate = new Map(holidayList.map(h => [h.date, h]));
+
+  const rows = logs.map((l, idx) => {
+    const hol = holidayByDate.get(l.tanggal);
+    return {
+      No: idx + 1,
+      Tanggal: l.tanggal,
+      'Status Hari': hol ? `${getHolidayTypeLabel(hol.type)} (${hol.name})` : 'Hari Kerja',
+      Kategori:
+        l.entityType === 'kepala_sekolah'
+          ? 'Kepala Sekolah'
+          : l.entityType === 'guru'
+            ? 'Guru'
+            : l.entityType === 'tendik'
+              ? 'Tendik'
+              : 'Siswa',
+      Nama: l.nama,
+      'NIP / NISN': l.identitas || '-',
+      'Jabatan / Kelas': l.jabatanAtauKelas,
+      'Kode Kartu Digital': l.kodePenyandingan,
+      'Datang (WIB)': l.jamMasukWib || '-',
+      'Status Datang': l.statusMasuk || '-',
+      'Pulang (WIB)': l.jamPulangWib || '-',
+      'Status Pulang': l.statusPulang || '-',
+      'Status Zona GPS': l.inGeofence ? 'Dalam Zona SMAN 9' : 'Luar Zona',
+      'Jarak dari SMAN 9 (m)': l.distanceMeters != null ? l.distanceMeters : '-',
+      'Koordinat GPS':
+        l.latitude != null && l.longitude != null
+          ? `${l.latitude}, ${l.longitude}`
+          : 'Tanpa GPS',
+      'Akurasi (m)': l.accuracyMeters != null ? l.accuracyMeters : '-',
+      Metode: l.metode
+    };
+  });
 
   const ws = XLSX.utils.json_to_sheet(rows);
   ws['!cols'] = [
     { wch: 5 },
     { wch: 12 },
+    { wch: 30 },
     { wch: 15 },
     { wch: 28 },
     { wch: 20 },
@@ -501,6 +524,29 @@ export function exportRealtimeGeoPresensiExcel(
   ];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Presensi Realtime Geo');
+
+  const liburRows = [
+    {
+      Kategori: 'Ringkasan Bulan Berjalan',
+      Tanggal: `${NAMA_BULAN_ID[refMonth - 1] || refMonth} ${refYear}`,
+      Hari: '-',
+      Keterangan: `Total Hari: ${monthStats.totalHariBulan} | Akhir Pekan: ${monthStats.akhirPekan} | Libur Nasional: ${monthStats.liburNasional} | Cuti Bersama: ${monthStats.cutiBersama} | Libur Institusional: ${monthStats.liburInstitusional} | Hari Kerja Efektif: ${monthStats.hariKerjaEfektif}`
+    },
+    ...monthStats.items.map(h => {
+      const dow = getDayOfWeekFromIso(h.date);
+      const isWeekend = dow === 0 || dow === 6;
+      return {
+        Kategori: getHolidayTypeLabel(h.type),
+        Tanggal: h.date,
+        Hari: NAMA_HARI_SINGKAT[dow] || '-',
+        Keterangan: `${h.name}${isWeekend ? ' (Bertepatan Akhir Pekan)' : ' (Memotong Hari Kerja Efektif)'}`
+      };
+    })
+  ];
+  const wsLibur = XLSX.utils.json_to_sheet(liburRows);
+  wsLibur['!cols'] = [{ wch: 26 }, { wch: 18 }, { wch: 8 }, { wch: 68 }];
+  XLSX.utils.book_append_sheet(wb, wsLibur, 'Libur & Hari Efektif');
+
   const today = getCurrentWibDateAndTime().tanggal;
   const safeName = (schoolName || 'SMAN9_Surabaya').replace(/[^a-zA-Z0-9]+/g, '_');
   XLSX.writeFile(wb, `Presensi_Realtime_Geo_${safeName}_${today}.xlsx`);

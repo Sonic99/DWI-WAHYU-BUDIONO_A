@@ -1,5 +1,12 @@
 import * as XLSX from 'xlsx';
-import { Siswa } from '../types';
+import { PresensiHolidayItem, Siswa } from '../types';
+import {
+  getDayOfWeekFromIso,
+  getHolidayTypeLabel,
+  getMonthHolidayStats,
+  NAMA_BULAN_ID,
+  NAMA_HARI_SINGKAT
+} from './presensiBkd';
 
 export type CardBarcodePurpose = 'dual' | 'presensi_link' | 'qris_payment';
 export type PresensiBarcodeMode = 'qr_link' | 'barcode_1d';
@@ -434,27 +441,69 @@ export const formatRupiah = (amount: number): string =>
     maximumFractionDigits: 0
   }).format(Number.isFinite(amount) ? amount : 0);
 
+const appendHolidaySummarySheet = (
+  wb: XLSX.WorkBook,
+  holidays: PresensiHolidayItem[] | undefined,
+  refIso: string
+): void => {
+  const safeIso = (refIso || getCurrentWibDateAndTime().tanggal).slice(0, 10);
+  const year = Number(safeIso.slice(0, 4)) || 2026;
+  const month = Number(safeIso.slice(5, 7)) || 12;
+  const stats = getMonthHolidayStats(holidays || [], year, month);
+  const rows = [
+    {
+      Kategori: 'Ringkasan Bulan Berjalan',
+      Tanggal: `${NAMA_BULAN_ID[month - 1] || month} ${year}`,
+      Hari: '-',
+      Keterangan: `Total Hari: ${stats.totalHariBulan} | Akhir Pekan: ${stats.akhirPekan} | Libur Nasional: ${stats.liburNasional} | Cuti Bersama: ${stats.cutiBersama} | Libur Institusional: ${stats.liburInstitusional} | Hari Kerja Efektif: ${stats.hariKerjaEfektif}`
+    },
+    ...stats.items.map(h => {
+      const dow = getDayOfWeekFromIso(h.date);
+      const isWeekend = dow === 0 || dow === 6;
+      return {
+        Kategori: getHolidayTypeLabel(h.type),
+        Tanggal: h.date,
+        Hari: NAMA_HARI_SINGKAT[dow] || '-',
+        Keterangan: `${h.name}${isWeekend ? ' (Bertepatan Akhir Pekan)' : ' (Memotong Hari Kerja Efektif)'}`
+      };
+    })
+  ];
+  const wsLibur = XLSX.utils.json_to_sheet(rows);
+  wsLibur['!cols'] = [{ wch: 26 }, { wch: 18 }, { wch: 8 }, { wch: 68 }];
+  XLSX.utils.book_append_sheet(wb, wsLibur, 'Libur & Hari Efektif');
+};
+
 export const exportPresensiQrLogsExcel = (
   logs: PresensiSiswaQrRecord[],
-  schoolName: string
+  schoolName: string,
+  holidayOpts?: {
+    holidays: PresensiHolidayItem[];
+    referenceDateIso?: string;
+  }
 ): void => {
-  const rows = logs.map((item, idx) => ({
-    No: idx + 1,
-    Tanggal: item.tanggal,
-    'Jam Masuk (WIB)': item.jamMasukWib,
-    Nama: item.nama,
-    NISN: item.nisn || '-',
-    NIPD: item.nipd || '-',
-    Kelas: item.kelas,
-    'Kode Penyandingan': item.kodePenyandingan,
-    Status: item.status,
-    Metode: item.metode,
-    Catatan: item.catatan || '-'
-  }));
+  const holMap = new Map((holidayOpts?.holidays || []).map(h => [h.date, h]));
+  const rows = logs.map((item, idx) => {
+    const hol = holMap.get(item.tanggal);
+    return {
+      No: idx + 1,
+      Tanggal: item.tanggal,
+      'Status Hari': hol ? `${getHolidayTypeLabel(hol.type)} (${hol.name})` : 'Hari Sekolah',
+      'Jam Masuk (WIB)': item.jamMasukWib,
+      Nama: item.nama,
+      NISN: item.nisn || '-',
+      NIPD: item.nipd || '-',
+      Kelas: item.kelas,
+      'Kode Penyandingan': item.kodePenyandingan,
+      Status: item.status,
+      Metode: item.metode,
+      Catatan: item.catatan || '-'
+    };
+  });
   const ws = XLSX.utils.json_to_sheet(rows);
   ws['!cols'] = [
     { wch: 5 },
     { wch: 13 },
+    { wch: 28 },
     { wch: 14 },
     { wch: 28 },
     { wch: 14 },
@@ -467,6 +516,9 @@ export const exportPresensiQrLogsExcel = (
   ];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Presensi QR Siswa');
+  if (holidayOpts) {
+    appendHolidaySummarySheet(wb, holidayOpts.holidays, holidayOpts.referenceDateIso || logs[0]?.tanggal || '');
+  }
   const today = getCurrentWibDateAndTime().tanggal;
   const safeName = (schoolName || 'Sekolah').replace(/[^a-zA-Z0-9]+/g, '_');
   XLSX.writeFile(wb, `Presensi_QR_Siswa_${safeName}_${today}.xlsx`);
@@ -597,25 +649,35 @@ export const buildGtkQrisPayload = (
 
 export const exportPresensiGtkQrLogsExcel = (
   logs: PresensiGtkQrRecord[],
-  schoolName: string
+  schoolName: string,
+  holidayOpts?: {
+    holidays: PresensiHolidayItem[];
+    referenceDateIso?: string;
+  }
 ): void => {
-  const rows = logs.map((item, idx) => ({
-    No: idx + 1,
-    Tanggal: item.tanggal,
-    'Jam Masuk (WIB)': item.jamMasukWib || '-',
-    'Status Masuk': item.statusMasuk || '-',
-    'Jam Pulang (WIB)': item.jamPulangWib || '-',
-    'Status Pulang': item.statusPulang || '-',
-    Nama: item.nama,
-    Jabatan: item.roleLabel,
-    NIP: item.nip || '-',
-    'Kode Penyandingan': item.kodePenyandingan,
-    Metode: item.metode
-  }));
+  const holMap = new Map((holidayOpts?.holidays || []).map(h => [h.date, h]));
+  const rows = logs.map((item, idx) => {
+    const hol = holMap.get(item.tanggal);
+    return {
+      No: idx + 1,
+      Tanggal: item.tanggal,
+      'Status Hari': hol ? `${getHolidayTypeLabel(hol.type)} (${hol.name})` : 'Hari Kerja',
+      'Jam Masuk (WIB)': item.jamMasukWib || '-',
+      'Status Masuk': item.statusMasuk || '-',
+      'Jam Pulang (WIB)': item.jamPulangWib || '-',
+      'Status Pulang': item.statusPulang || '-',
+      Nama: item.nama,
+      Jabatan: item.roleLabel,
+      NIP: item.nip || '-',
+      'Kode Penyandingan': item.kodePenyandingan,
+      Metode: item.metode
+    };
+  });
   const ws = XLSX.utils.json_to_sheet(rows);
   ws['!cols'] = [
     { wch: 5 },
     { wch: 13 },
+    { wch: 28 },
     { wch: 14 },
     { wch: 14 },
     { wch: 14 },
@@ -628,6 +690,9 @@ export const exportPresensiGtkQrLogsExcel = (
   ];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Presensi QR GTK');
+  if (holidayOpts) {
+    appendHolidaySummarySheet(wb, holidayOpts.holidays, holidayOpts.referenceDateIso || logs[0]?.tanggal || '');
+  }
   const today = getCurrentWibDateAndTime().tanggal;
   const safeName = (schoolName || 'Sekolah').replace(/[^a-zA-Z0-9]+/g, '_');
   XLSX.writeFile(wb, `Presensi_QR_GTK_${safeName}_${today}.xlsx`);

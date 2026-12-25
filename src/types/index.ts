@@ -1059,7 +1059,7 @@ export interface PresensiHolidayItem {
   id: string;
   date: string; // YYYY-MM-DD
   name: string;
-  type: 'NASIONAL' | 'INSTITUSIONAL';
+  type: 'NASIONAL' | 'CUTI_BERSAMA' | 'INSTITUSIONAL';
 }
 
 export interface PresensiBuktiIzinItem {

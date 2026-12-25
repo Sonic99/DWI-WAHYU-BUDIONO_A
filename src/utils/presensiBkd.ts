@@ -169,23 +169,194 @@ export const resolvePresensiStatusMeta = (rawStatus: unknown) => {
 };
 
 export const DEFAULT_HOLIDAYS_2026: PresensiHolidayItem[] = [
+  // SKB 3 Menteri RI — Hari Libur Nasional & Cuti Bersama Tahun 2026
   { id: 'hol-2026-01', date: '2026-01-01', name: 'Tahun Baru 2026 Masehi', type: 'NASIONAL' },
   { id: 'hol-2026-02', date: '2026-01-16', name: 'Isra Mikraj Nabi Muhammad SAW', type: 'NASIONAL' },
+  { id: 'hol-2026-cb-01', date: '2026-02-16', name: 'Cuti Bersama Tahun Baru Imlek 2577 Kongzili', type: 'CUTI_BERSAMA' },
   { id: 'hol-2026-03', date: '2026-02-17', name: 'Tahun Baru Imlek 2577 Kongzili', type: 'NASIONAL' },
+  { id: 'hol-2026-cb-02', date: '2026-03-18', name: 'Cuti Bersama Hari Suci Nyepi (Tahun Baru Saka 1948)', type: 'CUTI_BERSAMA' },
   { id: 'hol-2026-04', date: '2026-03-19', name: 'Hari Suci Nyepi (Tahun Baru Saka 1948)', type: 'NASIONAL' },
-  { id: 'hol-2026-05', date: '2026-03-20', name: 'Idul Fitri 1447 H (Hari ke-1)', type: 'NASIONAL' },
-  { id: 'hol-2026-06', date: '2026-03-23', name: 'Cuti Bersama Idul Fitri 1447 H', type: 'NASIONAL' },
+  { id: 'hol-2026-cb-03', date: '2026-03-20', name: 'Cuti Bersama Idulfitri 1447 H', type: 'CUTI_BERSAMA' },
+  { id: 'hol-2026-05', date: '2026-03-21', name: 'Hari Raya Idulfitri 1447 H (Hari ke-1)', type: 'NASIONAL' },
+  { id: 'hol-2026-05b', date: '2026-03-22', name: 'Hari Raya Idulfitri 1447 H (Hari ke-2)', type: 'NASIONAL' },
+  { id: 'hol-2026-06', date: '2026-03-23', name: 'Cuti Bersama Idulfitri 1447 H', type: 'CUTI_BERSAMA' },
+  { id: 'hol-2026-cb-04', date: '2026-03-24', name: 'Cuti Bersama Idulfitri 1447 H', type: 'CUTI_BERSAMA' },
   { id: 'hol-2026-07', date: '2026-04-03', name: 'Wafat Yesus Kristus', type: 'NASIONAL' },
+  { id: 'hol-2026-07b', date: '2026-04-05', name: 'Kebangkitan Yesus Kristus (Paskah)', type: 'NASIONAL' },
   { id: 'hol-2026-08', date: '2026-05-01', name: 'Hari Buruh Internasional', type: 'NASIONAL' },
   { id: 'hol-2026-09', date: '2026-05-14', name: 'Kenaikan Yesus Kristus', type: 'NASIONAL' },
-  { id: 'hol-2026-10', date: '2026-05-27', name: 'Hari Raya Idul Adha 1447 H', type: 'NASIONAL' },
+  { id: 'hol-2026-cb-05', date: '2026-05-15', name: 'Cuti Bersama Kenaikan Yesus Kristus', type: 'CUTI_BERSAMA' },
+  { id: 'hol-2026-10', date: '2026-05-27', name: 'Hari Raya Iduladha 1447 H', type: 'NASIONAL' },
+  { id: 'hol-2026-cb-06', date: '2026-05-28', name: 'Cuti Bersama Iduladha 1447 H', type: 'CUTI_BERSAMA' },
+  { id: 'hol-2026-10b', date: '2026-05-31', name: 'Hari Raya Waisak 2570 BE', type: 'NASIONAL' },
   { id: 'hol-2026-11', date: '2026-06-01', name: 'Hari Lahir Pancasila', type: 'NASIONAL' },
-  { id: 'hol-2026-12', date: '2026-06-16', name: 'Tahun Baru Islam 1448 H', type: 'NASIONAL' },
-  { id: 'hol-2026-13', date: '2026-08-17', name: 'Hari Kemerdekaan RI ke-81', type: 'NASIONAL' },
+  { id: 'hol-2026-12', date: '2026-06-16', name: '1 Muharam Tahun Baru Islam 1448 H', type: 'NASIONAL' },
+  { id: 'hol-2026-13', date: '2026-08-17', name: 'Proklamasi Kemerdekaan RI ke-81', type: 'NASIONAL' },
   { id: 'hol-2026-14', date: '2026-08-25', name: 'Maulid Nabi Muhammad SAW', type: 'NASIONAL' },
   { id: 'hol-2026-15', date: '2026-11-10', name: 'Kegiatan Evaluasi GTK / Hari Pahlawan (Institusional)', type: 'INSTITUSIONAL' },
-  { id: 'hol-2026-16', date: '2026-12-25', name: 'Hari Raya Natal', type: 'NASIONAL' }
+  { id: 'hol-2026-cb-07', date: '2026-12-24', name: 'Cuti Bersama Kelahiran Yesus Kristus (Natal)', type: 'CUTI_BERSAMA' },
+  { id: 'hol-2026-16', date: '2026-12-25', name: 'Kelahiran Yesus Kristus (Natal)', type: 'NASIONAL' }
 ];
+
+export const getHolidayTypeLabel = (type?: PresensiHolidayItem['type']): string => {
+  if (type === 'CUTI_BERSAMA') return 'Cuti Bersama';
+  if (type === 'INSTITUSIONAL') return 'Libur Institusional';
+  return 'Libur Nasional';
+};
+
+export const getHolidayTypeShortLabel = (type?: PresensiHolidayItem['type']): string => {
+  if (type === 'CUTI_BERSAMA') return 'CB';
+  if (type === 'INSTITUSIONAL') return 'LI';
+  return 'LN';
+};
+
+export const formatHolidayKeterangan = (hol: PresensiHolidayItem): string =>
+  `${getHolidayTypeLabel(hol.type)}: ${hol.name || 'Hari Libur'}`;
+
+export const findHolidayByDate = (
+  holidays: PresensiHolidayItem[] | undefined,
+  isoDate: string
+): PresensiHolidayItem | undefined => {
+  if (!isoDate || !Array.isArray(holidays)) return undefined;
+  return holidays.find(h => h && typeof h.date === 'string' && h.date === isoDate);
+};
+
+/**
+ * Menggabungkan hari libur nasional & cuti bersama resmi SKB 3 Menteri 2026
+ * tanpa menghapus hari libur institusional kustom milik sekolah.
+ */
+export const mergeOfficialHolidays2026 = (
+  existing: PresensiHolidayItem[]
+): { merged: PresensiHolidayItem[]; addedCount: number; updatedCount: number } => {
+  const officialMap = new Map<string, PresensiHolidayItem>();
+  DEFAULT_HOLIDAYS_2026.forEach(h => {
+    if (h.type === 'NASIONAL' || h.type === 'CUTI_BERSAMA') {
+      officialMap.set(h.date, { ...h });
+    }
+  });
+
+  const byDate = new Map<string, PresensiHolidayItem>();
+  let updatedCount = 0;
+
+  (Array.isArray(existing) ? existing : []).forEach(raw => {
+    if (!raw || typeof raw.date !== 'string' || !raw.date.trim()) return;
+    const d = raw.date.trim();
+    const official = officialMap.get(d);
+    if (official) {
+      const normalizedType: PresensiHolidayItem['type'] =
+        /cuti\s+bersama/i.test(raw.name || '') ? 'CUTI_BERSAMA' : raw.type;
+      if (raw.type !== official.type || raw.name !== official.name) {
+        // Keep institutional override if user explicitly changed a date to INSTITUSIONAL
+        if (raw.type === 'INSTITUSIONAL') {
+          byDate.set(d, { ...raw, date: d });
+        } else {
+          byDate.set(d, { ...official, id: raw.id || official.id });
+          if (normalizedType !== official.type || raw.type !== official.type || raw.name !== official.name) {
+            updatedCount++;
+          }
+        }
+      } else {
+        byDate.set(d, { ...raw, date: d, type: normalizedType });
+      }
+    } else {
+      const normalizedType: PresensiHolidayItem['type'] =
+        raw.type === 'NASIONAL' && /cuti\s+bersama/i.test(raw.name || '')
+          ? 'CUTI_BERSAMA'
+          : raw.type === 'CUTI_BERSAMA' || raw.type === 'INSTITUSIONAL'
+            ? raw.type
+            : 'NASIONAL';
+      if (normalizedType !== raw.type) updatedCount++;
+      byDate.set(d, { ...raw, date: d, type: normalizedType });
+    }
+  });
+
+  let addedCount = 0;
+  officialMap.forEach((off, d) => {
+    if (!byDate.has(d)) {
+      byDate.set(d, { ...off });
+      addedCount++;
+    }
+  });
+
+  const merged = Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+  return { merged, addedCount, updatedCount };
+};
+
+export interface MonthHolidayStats {
+  year: number;
+  month: number;
+  monthPrefix: string;
+  totalHariBulan: number;
+  akhirPekan: number;
+  liburNasional: number;
+  cutiBersama: number;
+  liburInstitusional: number;
+  liburHariKerja: number; // Senin–Jumat yang bertepatan dengan libur/cuti bersama
+  totalHariLiburKalender: number;
+  hariKerjaEfektif: number;
+  items: PresensiHolidayItem[];
+}
+
+export const getMonthHolidayStats = (
+  holidays: PresensiHolidayItem[] | undefined,
+  year: number,
+  month1To12: number
+): MonthHolidayStats => {
+  const safeYear =
+    Number.isFinite(Number(year)) && Number(year) >= 1970 && Number(year) <= 2100
+      ? Math.trunc(Number(year))
+      : 2026;
+  const safeMonth = Number.isFinite(Number(month1To12))
+    ? Math.min(12, Math.max(1, Math.trunc(Number(month1To12))))
+    : 12;
+  const monthPrefix = `${safeYear}-${String(safeMonth).padStart(2, '0')}-`;
+  const totalHariBulan = getDaysInMonth(safeYear, safeMonth);
+  const items = (Array.isArray(holidays) ? holidays : [])
+    .filter(h => h && typeof h.date === 'string' && h.date.startsWith(monthPrefix))
+    .slice()
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const holidayMap = new Map<string, PresensiHolidayItem>();
+  items.forEach(h => holidayMap.set(h.date, h));
+
+  let akhirPekan = 0;
+  let liburHariKerja = 0;
+  let liburNasional = 0;
+  let cutiBersama = 0;
+  let liburInstitusional = 0;
+
+  items.forEach(h => {
+    if (h.type === 'CUTI_BERSAMA') cutiBersama++;
+    else if (h.type === 'INSTITUSIONAL') liburInstitusional++;
+    else liburNasional++;
+  });
+
+  for (let day = 1; day <= totalHariBulan; day++) {
+    const iso = formatDateIso(safeYear, safeMonth, day);
+    const dow = getDayOfWeekFromIso(iso);
+    const isWeekend = dow === 0 || dow === 6;
+    if (isWeekend) {
+      akhirPekan++;
+    } else if (holidayMap.has(iso)) {
+      liburHariKerja++;
+    }
+  }
+
+  const hariKerjaEfektif = Math.max(0, totalHariBulan - akhirPekan - liburHariKerja);
+  return {
+    year: safeYear,
+    month: safeMonth,
+    monthPrefix,
+    totalHariBulan,
+    akhirPekan,
+    liburNasional,
+    cutiBersama,
+    liburInstitusional,
+    liburHariKerja,
+    totalHariLiburKalender: items.length,
+    hariKerjaEfektif,
+    items
+  };
+};
 
 export const normalizePresensiAtasanJabatan = (
   rawJabatan?: string,
@@ -682,9 +853,9 @@ export const sanitizeHolidaysInAttendanceMap = (
           menitTerlambat: 0,
           menitPulangAwal: 0,
           keterangan:
-            existingKet && existingKet.startsWith('Libur')
+            existingKet && (existingKet.startsWith('Libur') || existingKet.startsWith('Cuti Bersama'))
               ? existingKet
-              : `${hol.type === 'NASIONAL' ? 'Libur Nasional' : 'Libur Institusional'}: ${hol.name || 'Hari Libur'}`
+              : formatHolidayKeterangan(hol)
         };
       }
     });
@@ -936,9 +1107,7 @@ export const reconcileHolidayChangesInAttendanceMap = ({
         jamPulang: undefined,
         menitTerlambat: 0,
         menitPulangAwal: 0,
-        keterangan: `${hol.type === 'NASIONAL' ? 'Libur Nasional' : 'Libur Institusional'}: ${
-          hol.name || 'Hari Libur'
-        }`
+        keterangan: formatHolidayKeterangan(hol)
       };
       empModified = true;
       holidayMarkedCount++;
@@ -1841,6 +2010,8 @@ export const exportPresensiToExcel = (
     )
   );
 
+  const monthHolidayStats = getMonthHolidayStats(config.holidays, year, month1To12);
+
   // Sheet 2: Rekapitulasi & Predikat Kehadiran Bulanan
   const rekapRows = summaries.map((s, idx) => {
     const pred = evaluateAttendancePredicate(s);
@@ -1852,6 +2023,9 @@ export const exportPresensiToExcel = (
       Status: s.employee.statusKepegawaian,
       Jabatan: s.employee.jabatan,
       'Hari Kerja Efektif': s.hariKerjaEfektif,
+      'Libur Nasional (Bln)': monthHolidayStats.liburNasional,
+      'Cuti Bersama (Bln)': monthHolidayStats.cutiBersama,
+      'Total Libur (Akh. Pekan+Tgl Merah)': s.libur,
       'Hadir Tepat (V)': s.hadirTepat,
       'Terlambat (T)': s.terlambatHari,
       'Menit Terlambat': s.totalMenitTerlambat,
@@ -1912,6 +2086,28 @@ export const exportPresensiToExcel = (
     }));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(buktiRows), 'Bukti Izin & SPTJM');
   }
+
+  const holidaySummaryRows = [
+    {
+      Kategori: 'Ringkasan Hari Kerja Bulan Berjalan',
+      Tanggal: `${NAMA_BULAN_ID[month1To12 - 1] || month1To12} ${year}`,
+      Hari: '-',
+      Keterangan: `Total Hari: ${monthHolidayStats.totalHariBulan} | Akhir Pekan: ${monthHolidayStats.akhirPekan} | Libur Nasional: ${monthHolidayStats.liburNasional} | Cuti Bersama: ${monthHolidayStats.cutiBersama} | Libur Institusional: ${monthHolidayStats.liburInstitusional} | Hari Kerja Efektif: ${monthHolidayStats.hariKerjaEfektif}`
+    },
+    ...monthHolidayStats.items.map(h => {
+      const dow = getDayOfWeekFromIso(h.date);
+      const isWeekend = dow === 0 || dow === 6;
+      return {
+        Kategori: getHolidayTypeLabel(h.type),
+        Tanggal: h.date,
+        Hari: NAMA_HARI_SINGKAT[dow] || '-',
+        Keterangan: `${h.name}${isWeekend ? ' (Bertepatan Akhir Pekan)' : ' (Memotong Hari Kerja Efektif)'}`
+      };
+    })
+  ];
+  const wsLibur = XLSX.utils.json_to_sheet(holidaySummaryRows);
+  wsLibur['!cols'] = [{ wch: 30 }, { wch: 18 }, { wch: 8 }, { wch: 70 }];
+  XLSX.utils.book_append_sheet(wb, wsLibur, 'Libur & Cuti Bersama');
 
   const bulanSlug = (NAMA_BULAN_ID[month1To12 - 1] || String(month1To12)).replace(/\s+/g, '_');
   XLSX.writeFile(wb, `Report_Log_Presensi_BKD_${bulanSlug}_${year}.xlsx`);

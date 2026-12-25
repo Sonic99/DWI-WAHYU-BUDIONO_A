@@ -27,10 +27,19 @@ import {
   recordRealtimeAttendance,
   subscribeRealtimePresensiHub
 } from '../services/realtimePresensiService';
+import { getStoredPresensiConfig } from '../services/storageService';
+import {
+  findHolidayByDate,
+  getHolidayTypeLabel,
+  getHolidayTypeShortLabel,
+  getMonthHolidayStats,
+  NAMA_BULAN_ID
+} from '../utils/presensiBkd';
 import { QrCameraScannerCard } from './QrCameraScannerCard';
 import { ExamCardBarcode } from './ExamCardBarcode';
 import {
   AlertCircle,
+  CalendarDays,
   Check,
   CheckCircle2,
   Clock,
@@ -100,6 +109,14 @@ export const PresensiRealtimeGeoView: React.FC<PresensiRealtimeGeoViewProps> = (
   useEffect(() => {
     const t = window.setInterval(() => setClock(getCurrentWibDateAndTime()), 1000);
     return () => window.clearInterval(t);
+  }, []);
+
+  // Holidays from E-Presensi Config (shared between GTK & Siswa)
+  const [holidays, setHolidays] = useState(() => getStoredPresensiConfig().holidays || []);
+  useEffect(() => {
+    const refreshHolidays = () => setHolidays(getStoredPresensiConfig().holidays || []);
+    window.addEventListener('focus', refreshHolidays);
+    return () => window.removeEventListener('focus', refreshHolidays);
   }, []);
 
   // Subscribe to Realtime Presensi Hub (SSE + BroadcastChannel + Firestore onSnapshot)
@@ -358,6 +375,18 @@ export const PresensiRealtimeGeoView: React.FC<PresensiRealtimeGeoViewProps> = (
     });
   }, [logs, filterTanggal, filterKategori, filterZona]);
 
+  const activeHolidayRefDate = filterTanggal || clock.tanggal;
+  const activeDateHoliday = useMemo(
+    () => findHolidayByDate(holidays, activeHolidayRefDate),
+    [holidays, activeHolidayRefDate]
+  );
+  const monthHolidayStats = useMemo(() => {
+    const y = Number(activeHolidayRefDate.slice(0, 4)) || 2026;
+    const m = Number(activeHolidayRefDate.slice(5, 7)) || 12;
+    return getMonthHolidayStats(holidays, y, m);
+  }, [holidays, activeHolidayRefDate]);
+  const activeBulanLabel = NAMA_BULAN_ID[monthHolidayStats.month - 1] || String(monthHolidayStats.month);
+
   // SVG radar dot calculation (clamped inside radar circle radius = 64px)
   const radarDot = useMemo(() => {
     if (!geoFix?.ok || geoFix.latitude == null || geoFix.longitude == null) {
@@ -447,7 +476,12 @@ export const PresensiRealtimeGeoView: React.FC<PresensiRealtimeGeoViewProps> = (
 
             <button
               type="button"
-              onClick={() => exportRealtimeGeoPresensiExcel(filteredLogsTable, profile.namaSekolah)}
+              onClick={() =>
+                exportRealtimeGeoPresensiExcel(filteredLogsTable, profile.namaSekolah, {
+                  holidays,
+                  referenceDateIso: activeHolidayRefDate
+                })
+              }
               disabled={filteredLogsTable.length === 0}
               className="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 disabled:text-slate-400 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
             >
@@ -495,6 +529,71 @@ export const PresensiRealtimeGeoView: React.FC<PresensiRealtimeGeoViewProps> = (
             <Users className="w-3.5 h-3.5 text-emerald-600" />
             <span>Log Presensi Geolocation ({logs.length})</span>
           </button>
+        </div>
+      </div>
+
+      {/* Kalender Libur Nasional, Cuti Bersama & Hari Efektif Bulan Berjalan */}
+      <div
+        className={`rounded-2xl border p-3.5 sm:px-4 text-xs space-y-2 ${
+          activeDateHoliday
+            ? activeDateHoliday.type === 'CUTI_BERSAMA'
+              ? 'bg-amber-50 border-amber-300 text-amber-950'
+              : activeDateHoliday.type === 'INSTITUSIONAL'
+                ? 'bg-indigo-50 border-indigo-200 text-indigo-950'
+                : 'bg-rose-50 border-rose-300 text-rose-950'
+            : 'bg-white border-slate-200 text-slate-800'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <CalendarDays className="w-4 h-4 shrink-0" />
+            {activeDateHoliday ? (
+              <span className="font-bold">
+                Tanggal {activeHolidayRefDate}: {getHolidayTypeLabel(activeDateHoliday.type)} — {activeDateHoliday.name}
+              </span>
+            ) : (
+              <span className="font-bold">
+                Kalender E-Presensi {activeBulanLabel} {monthHolidayStats.year} (Siswa, Guru &amp; Tendik)
+              </span>
+            )}
+          </div>
+          {onNavigateTab && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('kehadiran-pegawai')}
+              className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-semibold text-[11px] cursor-pointer"
+            >
+              Kelola Kalender Libur
+            </button>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold tabular-nums">
+            {monthHolidayStats.hariKerjaEfektif} Hari Kerja Efektif
+          </span>
+          <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 font-semibold tabular-nums">
+            {monthHolidayStats.akhirPekan} Akhir Pekan
+          </span>
+          <span className="px-2 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-rose-800 font-bold tabular-nums">
+            {monthHolidayStats.liburNasional} Libur Nasional
+          </span>
+          <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-300 text-amber-900 font-bold tabular-nums">
+            {monthHolidayStats.cutiBersama} Cuti Bersama
+          </span>
+          {monthHolidayStats.items.map(h => (
+            <span
+              key={h.id}
+              className={`px-2 py-0.5 rounded border font-semibold ${
+                h.type === 'CUTI_BERSAMA'
+                  ? 'bg-amber-100/70 border-amber-300 text-amber-900'
+                  : h.type === 'INSTITUSIONAL'
+                    ? 'bg-indigo-100/70 border-indigo-200 text-indigo-900'
+                    : 'bg-rose-100/70 border-rose-200 text-rose-900'
+              }`}
+            >
+              {Number(h.date.slice(8, 10))} {activeBulanLabel.slice(0, 3)} ({getHolidayTypeShortLabel(h.type)}): {h.name.replace(/^Cuti Bersama\s+/i, '')}
+            </span>
+          ))}
         </div>
       </div>
 
@@ -1237,7 +1336,12 @@ export const PresensiRealtimeGeoView: React.FC<PresensiRealtimeGeoViewProps> = (
               <button
                 type="button"
                 disabled={filteredLogsTable.length === 0}
-                onClick={() => exportRealtimeGeoPresensiExcel(filteredLogsTable, profile.namaSekolah)}
+                onClick={() =>
+                  exportRealtimeGeoPresensiExcel(filteredLogsTable, profile.namaSekolah, {
+                    holidays,
+                    referenceDateIso: activeHolidayRefDate
+                  })
+                }
                 className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
