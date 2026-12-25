@@ -29,6 +29,7 @@ import {
   Network,
   ScrollText,
   CalendarCheck,
+  CalendarDays,
   Contact2,
   MapPin,
   Award,
@@ -334,6 +335,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
             icon: UserCheck,
             isSubMenu: true,
             parentId: 'program-kerja-tu',
+            roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
+          },
+          {
+            id: 'kalender-terpadu',
+            label: 'Kalender Kegiatan Terpadu',
+            shortLabel: 'Kalender',
+            icon: CalendarDays,
             roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
           },
           {

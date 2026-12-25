@@ -118,6 +118,7 @@ import { PresensiRealtimeGeoView } from './components/PresensiRealtimeGeoView';
 import { getStoredKartuPelajarSettings } from './utils/kartuPelajarBridge';
 import { KodeKlasifikasiView } from './components/KodeKlasifikasiView';
 import { ProgramKerjaTuView } from './components/ProgramKerjaTuView';
+import { KalenderTerpaduView } from './components/KalenderTerpaduView';
 import { analyzeEmployeeBup } from './utils/pensiunSkppPresets';
 import {
   JadwalPengawasScanPortal,
@@ -1652,6 +1653,15 @@ export default function App() {
                 fallbackStempelUrl={kartuUjianSettings.stempelUrl}
                 onSaveToSuratKeluar={handleSaveSuratKeluar}
                 requestedSubMenu={prokerTuRequestedSubMenu}
+              />
+            )}
+
+            {/* View: Kalender Kegiatan Terpadu & Skala Prioritas */}
+            {currentTab === 'kalender-terpadu' && (
+              <KalenderTerpaduView
+                key={`kalender-terpadu-${dbRevision}`}
+                profile={schoolProfile}
+                currentUser={currentUser}
               />
             )}
 

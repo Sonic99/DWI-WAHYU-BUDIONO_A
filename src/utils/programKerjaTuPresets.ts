@@ -1564,3 +1564,313 @@ export const createInitialProgramKerjaTuBundle = (
     updatedAt: new Date().toISOString()
   };
 };
+
+export const replaceYearInText = (text: string, oldYear: number, newYear: number): string => {
+  if (!text || oldYear === newYear) return text;
+  const delta = newYear - oldYear;
+  const oldPrev = oldYear - 1;
+  const oldNext = oldYear + 1;
+  const newPrev = oldPrev + delta;
+  const newNext = oldNext + delta;
+  return text
+    .replace(new RegExp(`\\b${oldPrev}/${oldYear}\\b`, 'g'), `${newPrev}/${newYear}`)
+    .replace(new RegExp(`\\b${oldYear}/${oldNext}\\b`, 'g'), `${newYear}/${newNext}`)
+    .replace(new RegExp(`\\b${oldYear}\\b`, 'g'), String(newYear));
+};
+
+const shiftIsoDateYear = (isoDate: string | undefined, oldYear: number, newYear: number): string => {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) {
+    return `${newYear}-01-05`;
+  }
+  const mmdd = isoDate.slice(5);
+  // Handle Feb 29 on non-leap target year
+  if (mmdd === '02-29' && !((newYear % 4 === 0 && newYear % 100 !== 0) || newYear % 400 === 0)) {
+    return `${newYear}-02-28`;
+  }
+  const parsedYear = Number(isoDate.slice(0, 4));
+  return `${parsedYear === oldYear ? newYear : newYear}-${mmdd}`;
+};
+
+export const extractProkerYearSnapshot = (
+  bundle: ProgramKerjaTuBundle
+): Omit<ProgramKerjaTuBundle, 'arsipTahunan' | 'logHarianTupoksi'> => {
+  const { arsipTahunan: _arsip, logHarianTupoksi: _logs, ...snapshot } = bundle;
+  return JSON.parse(JSON.stringify(snapshot));
+};
+
+export const getAvailableProkerYears = (bundle: ProgramKerjaTuBundle): number[] => {
+  const set = new Set<number>([bundle.tahun]);
+  if (bundle.arsipTahunan) {
+    Object.keys(bundle.arsipTahunan).forEach(k => {
+      const yr = Number(k);
+      if (Number.isFinite(yr) && yr > 2000 && yr < 2100) set.add(yr);
+    });
+  }
+  return Array.from(set).sort((a, b) => a - b);
+};
+
+export interface SyncTupoksiResult {
+  bundle: ProgramKerjaTuBundle;
+  updatedBidangCount: number;
+  addedBidangCount: number;
+  syncedHarianAgendaCount: number;
+}
+
+export const syncProgramKerjaWithTupoksi = (
+  bundle: ProgramKerjaTuBundle,
+  options: { syncMatriksBidang?: boolean; syncAgendaHarian?: boolean } = {}
+): SyncTupoksiResult => {
+  const { syncMatriksBidang = true, syncAgendaHarian = true } = options;
+  const tupoksiBidang =
+    bundle.tupoksiBidangList && bundle.tupoksiBidangList.length > 0
+      ? bundle.tupoksiBidangList
+      : DEFAULT_TUPOKSI_BIDANG_LIST;
+
+  // Gather daily (Harian) tasks across all TU staff grouped by bidang label
+  const dailyByBidang = new Map<string, { stafNama: string; task: ProgramKerjaTuStafTupoksiDetailItem }[]>();
+  bundle.stafTuList.forEach((staf, sIdx) => {
+    const resolved = resolveStafTupoksiDetails(staf, sIdx);
+    resolved.tupoksiSpesifikList
+      .filter(t => t.frekuensi === 'Harian')
+      .forEach(task => {
+        const key = (task.bidangTerkait || staf.urusanUtama || 'Lainnya').trim().toLowerCase();
+        const prev = dailyByBidang.get(key) || [];
+        prev.push({ stafNama: formatNamaGelarTu(staf.nama, staf.gelar), task });
+        dailyByBidang.set(key, prev);
+      });
+  });
+
+  const matchBidangDaily = (namaBidang: string) => {
+    const lower = (namaBidang || '').trim().toLowerCase();
+    const collected: { stafNama: string; task: ProgramKerjaTuStafTupoksiDetailItem }[] = [];
+    dailyByBidang.forEach((entries, key) => {
+      if (key === lower || lower.includes(key) || key.includes(lower)) {
+        collected.push(...entries);
+      }
+    });
+    return collected;
+  };
+
+  let updatedBidangCount = 0;
+  let addedBidangCount = 0;
+  let nextBidangProgramList = [...bundle.bidangProgramList];
+
+  if (syncMatriksBidang) {
+    tupoksiBidang.forEach(tp => {
+      const tpCode = (tp.kodeBidang || '').trim().toLowerCase();
+      const tpName = (tp.namaBidang || '').trim().toLowerCase();
+      const idx = nextBidangProgramList.findIndex(b => {
+        const bCode = (b.kode || '').trim().toLowerCase();
+        const bName = (b.bidangUrusan || '').trim().toLowerCase();
+        return (tpCode && bCode === tpCode) || (tpName && (bName === tpName || bName.includes(tpName) || tpName.includes(bName)));
+      });
+
+      const dailyTasks = matchBidangDaily(tp.namaBidang);
+      const uraianParts = (tp.rincianUraianPekerjaan || []).filter(Boolean);
+      const dailySummary =
+        dailyTasks.length > 0
+          ? `\n• Tupoksi Harian (${dailyTasks.length} tugas): ${dailyTasks
+              .slice(0, 4)
+              .map(d => d.task.namaTugas)
+              .join('; ')}${dailyTasks.length > 4 ? '; dll.' : ''}`
+          : '';
+      const kegiatanFromTupoksi =
+        uraianParts.length > 0
+          ? `${uraianParts.map(u => `• ${u}`).join('\n')}${dailySummary}`
+          : `${tp.tugasPokok}${dailySummary}`;
+
+      if (idx >= 0) {
+        nextBidangProgramList[idx] = {
+          ...nextBidangProgramList[idx],
+          bidangUrusan: tp.namaBidang || nextBidangProgramList[idx].bidangUrusan,
+          tujuanProgram: tp.tugasPokok || nextBidangProgramList[idx].tujuanProgram,
+          kegiatanPokok: kegiatanFromTupoksi,
+          targetOutput: tp.hasilKerjaDokumen || nextBidangProgramList[idx].targetOutput,
+          penanggungJawab: tp.penanggungJawab || nextBidangProgramList[idx].penanggungJawab,
+          waktuPelaksanaan: `Setiap Hari Kerja (Jan – Des ${bundle.tahun})`
+        };
+        updatedBidangCount += 1;
+      } else {
+        nextBidangProgramList.push({
+          id: `bid-tupoksi-${tp.id}`,
+          kode: tp.kodeBidang || `TU-0${nextBidangProgramList.length + 1}`,
+          bidangUrusan: tp.namaBidang,
+          tujuanProgram: tp.tugasPokok,
+          kegiatanPokok: kegiatanFromTupoksi,
+          indikatorKeberhasilan: '100% layanan harian bidang terlaksana tepat waktu sesuai SOP',
+          targetOutput: tp.hasilKerjaDokumen || 'Laporan & Arsip Layanan Harian',
+          waktuPelaksanaan: `Setiap Hari Kerja (Jan – Des ${bundle.tahun})`,
+          sumberDana: 'BPOPP / BOSP / Rutin',
+          penanggungJawab: tp.penanggungJawab,
+          statusPelaksanaan: 'Terjadwal'
+        });
+        addedBidangCount += 1;
+      }
+    });
+  }
+
+  let nextAgendaList = [...bundle.agendaTahunanList];
+  let syncedHarianAgendaCount = 0;
+
+  if (syncAgendaHarian) {
+    // Keep all manual/preset agenda items intact; replace only deterministic tupoksi-synced items
+    const existingStatusMap = new Map<string, { status: ProgramKerjaTuAgendaBulanItem['status']; realisasiPersen: number; keterangan: string }>();
+    nextAgendaList.forEach(ag => {
+      if (ag.id.startsWith('ag-harian-tupoksi-')) {
+        existingStatusMap.set(ag.id, {
+          status: ag.status,
+          realisasiPersen: ag.realisasiPersen,
+          keterangan: ag.keterangan
+        });
+      }
+    });
+    const preservedAgenda = nextAgendaList.filter(ag => !ag.id.startsWith('ag-harian-tupoksi-'));
+
+    const generatedDailyAgenda: ProgramKerjaTuAgendaBulanItem[] = [];
+    tupoksiBidang.forEach(tp => {
+      const dailyTasks = matchBidangDaily(tp.namaBidang);
+      const summaryText =
+        dailyTasks.length > 0
+          ? dailyTasks.map(d => d.task.namaTugas).join('; ')
+          : (tp.rincianUraianPekerjaan || [])[0] || tp.tugasPokok;
+      const outputText =
+        dailyTasks.length > 0
+          ? Array.from(new Set(dailyTasks.map(d => d.task.outputDokumen).filter(Boolean))).slice(0, 2).join(' & ')
+          : tp.hasilKerjaDokumen || 'Rekap Layanan Harian & Arsip';
+      const agId = `ag-harian-tupoksi-${tp.id}`;
+      const prevMeta = existingStatusMap.get(agId);
+      generatedDailyAgenda.push({
+        id: agId,
+        bulanIndex: 1,
+        bulanNama: 'Januari',
+        mingguTanggal: `Harian (Jan–Des ${bundle.tahun})`,
+        bidangUrusan: tp.namaBidang,
+        uraianKegiatan: `[Tupoksi Harian] ${summaryText}`,
+        penanggungJawab: tp.penanggungJawab,
+        targetDokumen: outputText,
+        anggaranSumber: 'Rutin / Operasional',
+        status: prevMeta?.status || 'Proses',
+        realisasiPersen: prevMeta?.realisasiPersen ?? 0,
+        keterangan:
+          prevMeta?.keterangan ||
+          `Disesuaikan otomatis dari tupoksi harian bidang ${tp.kodeBidang || ''} (${dailyTasks.length} tugas staf).`
+      });
+    });
+
+    syncedHarianAgendaCount = generatedDailyAgenda.length;
+    nextAgendaList = [...generatedDailyAgenda, ...preservedAgenda].sort(
+      (a, b) => a.bulanIndex - b.bulanIndex
+    );
+  }
+
+  return {
+    bundle: {
+      ...bundle,
+      bidangProgramList: nextBidangProgramList,
+      agendaTahunanList: nextAgendaList,
+      updatedAt: new Date().toISOString()
+    },
+    updatedBidangCount,
+    addedBidangCount,
+    syncedHarianAgendaCount
+  };
+};
+
+export const switchProkerTuYear = (
+  currentBundle: ProgramKerjaTuBundle,
+  targetYear: number
+): ProgramKerjaTuBundle | null => {
+  if (targetYear === currentBundle.tahun) return currentBundle;
+  const archive = { ...(currentBundle.arsipTahunan || {}) };
+  const targetSnap = archive[String(targetYear)];
+  if (!targetSnap) return null;
+  archive[String(currentBundle.tahun)] = extractProkerYearSnapshot(currentBundle);
+  return {
+    ...JSON.parse(JSON.stringify(targetSnap)),
+    arsipTahunan: archive,
+    logHarianTupoksi: currentBundle.logHarianTupoksi || {},
+    updatedAt: new Date().toISOString()
+  };
+};
+
+export const createYearRolloverBundle = (
+  sourceBundle: ProgramKerjaTuBundle,
+  targetYear: number,
+  options: {
+    resetProgress: boolean;
+    syncTupoksiNow: boolean;
+    nomorDokumenBaru?: string;
+    tanggalPenetapanBaru?: string;
+  }
+): ProgramKerjaTuBundle => {
+  const oldYear = sourceBundle.tahun;
+  const archive = { ...(sourceBundle.arsipTahunan || {}) };
+  archive[String(oldYear)] = extractProkerYearSnapshot(sourceBundle);
+
+  const shiftStr = (s: string) => replaceYearInText(s, oldYear, targetYear);
+
+  let nextBundle: ProgramKerjaTuBundle = {
+    ...JSON.parse(JSON.stringify(extractProkerYearSnapshot(sourceBundle))),
+    id: `proker-tu-${targetYear}`,
+    tahun: targetYear,
+    kodeDokumen:
+      options.nomorDokumenBaru?.trim() ||
+      shiftStr(sourceBundle.kodeDokumen || `421.3/014/101.8.1.9/${targetYear}`),
+    judulDokumen: shiftStr(sourceBundle.judulDokumen),
+    subJudul: shiftStr(sourceBundle.subJudul),
+    tanggalPenetapan:
+      options.tanggalPenetapanBaru?.trim() ||
+      shiftIsoDateYear(sourceBundle.tanggalPenetapan, oldYear, targetYear),
+    kataPengantar: shiftStr(sourceBundle.kataPengantar),
+    latarBelakang: shiftStr(sourceBundle.latarBelakang),
+    dasarHukum: sourceBundle.dasarHukum.map(shiftStr),
+    visiTu: shiftStr(sourceBundle.visiTu),
+    misiTu: sourceBundle.misiTu.map(shiftStr),
+    tujuanSasaran: sourceBundle.tujuanSasaran.map(shiftStr),
+    ruangLingkup: sourceBundle.ruangLingkup.map(shiftStr),
+    rapatAwal: {
+      ...JSON.parse(JSON.stringify(sourceBundle.rapatAwal)),
+      nomorUndangan: shiftStr(sourceBundle.rapatAwal.nomorUndangan),
+      tanggalRapat: shiftIsoDateYear(sourceBundle.rapatAwal.tanggalRapat, oldYear, targetYear),
+      agendaPokok: shiftStr(sourceBundle.rapatAwal.agendaPokok),
+      susunanAcara: sourceBundle.rapatAwal.susunanAcara.map(ac => ({
+        ...ac,
+        acara: shiftStr(ac.acara)
+      })),
+      pokokBahasan: sourceBundle.rapatAwal.pokokBahasan.map(shiftStr),
+      keputusanRapat: sourceBundle.rapatAwal.keputusanRapat.map(shiftStr),
+      tindakLanjut: sourceBundle.rapatAwal.tindakLanjut.map(shiftStr),
+      catatanTambahan: shiftStr(sourceBundle.rapatAwal.catatanTambahan)
+    },
+    bidangProgramList: sourceBundle.bidangProgramList.map(b => ({
+      ...b,
+      kegiatanPokok: shiftStr(b.kegiatanPokok),
+      waktuPelaksanaan: shiftStr(b.waktuPelaksanaan),
+      statusPelaksanaan: options.resetProgress ? 'Terjadwal' : b.statusPelaksanaan
+    })),
+    agendaTahunanList: sourceBundle.agendaTahunanList.map(ag => ({
+      ...ag,
+      mingguTanggal: shiftStr(ag.mingguTanggal),
+      uraianKegiatan: shiftStr(ag.uraianKegiatan),
+      keterangan: shiftStr(ag.keterangan),
+      status: options.resetProgress ? 'Terjadwal' : ag.status,
+      realisasiPersen: options.resetProgress ? 0 : ag.realisasiPersen
+    })),
+    mekanismeMonev: sourceBundle.mekanismeMonev.map(shiftStr),
+    kesimpulanPenutup: shiftStr(sourceBundle.kesimpulanPenutup),
+    recordedToSuratKeluar: false,
+    arsipTahunan: archive,
+    logHarianTupoksi: sourceBundle.logHarianTupoksi || {},
+    updatedAt: new Date().toISOString()
+  };
+
+  if (options.syncTupoksiNow) {
+    nextBundle = syncProgramKerjaWithTupoksi(nextBundle, {
+      syncMatriksBidang: true,
+      syncAgendaHarian: true
+    }).bundle;
+  }
+
+  return nextBundle;
+};
+

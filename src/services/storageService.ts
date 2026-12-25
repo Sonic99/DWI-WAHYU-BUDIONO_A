@@ -44,7 +44,8 @@ import {
   SuketPipRecord,
   SuratRekomendasiRecord,
   SuratPerjanjianRecord,
-  SiswaKeluarMasukBundle
+  SiswaKeluarMasukBundle,
+  KalenderTerpaduBundle
 } from '../types';
 import { createInitialSkpRecords } from '../utils/skpPresets';
 import {
@@ -52,6 +53,7 @@ import {
   createSkRecordFromPreset
 } from '../utils/cutiSkPresets';
 import { createInitialProgramKerjaTuBundle } from '../utils/programKerjaTuPresets';
+import { createInitialKalenderTerpaduBundle } from '../utils/kalenderTerpaduPresets';
 import { createInitialKontrakKerjaRecords } from '../utils/kontrakKerjaPresets';
 import { createInitialDirektoriBundle } from '../utils/direktoriBerkasPresets';
 import { createInitialPensiunSkppBundle } from '../utils/pensiunSkppPresets';
@@ -189,7 +191,8 @@ const STORAGE_KEYS = {
   SUKET_PIP_RECORDS: 'sip_tu_suket_pip_records_v1',
   SURAT_REKOMENDASI_RECORDS: 'sip_tu_surat_rekomendasi_records_v1',
   SURAT_PERJANJIAN_RECORDS: 'sip_tu_surat_perjanjian_records_v1',
-  SISWA_KELUAR_MASUK: 'sip_tu_siswa_keluar_masuk_v1'
+  SISWA_KELUAR_MASUK: 'sip_tu_siswa_keluar_masuk_v1',
+  KALENDER_TERPADU: 'sip_tu_kalender_terpadu_v1'
 };
 
 export type PurgableDatabaseModule =
@@ -6549,6 +6552,37 @@ export const saveStoredProgramKerjaTu = (bundle: ProgramKerjaTuBundle | null): v
   emitRepositoryMutation('program_kerja_tu');
 };
 
+export const getStoredKalenderTerpadu = (): KalenderTerpaduBundle => {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.KALENDER_TERPADU);
+    if (!raw) {
+      const seeded = createInitialKalenderTerpaduBundle(getStoredSchoolProfile().namaSekolah);
+      localStorage.setItem(STORAGE_KEYS.KALENDER_TERPADU, JSON.stringify(seeded));
+      return seeded;
+    }
+    const parsed = JSON.parse(raw) as Partial<KalenderTerpaduBundle>;
+    return {
+      items: Array.isArray(parsed.items) ? parsed.items : [],
+      brainstormingLogs:
+        parsed.brainstormingLogs && typeof parsed.brainstormingLogs === 'object'
+          ? parsed.brainstormingLogs
+          : {},
+      updatedAt: parsed.updatedAt || new Date().toISOString()
+    };
+  } catch {
+    return createInitialKalenderTerpaduBundle(getStoredSchoolProfile().namaSekolah);
+  }
+};
+
+export const saveStoredKalenderTerpadu = (bundle: KalenderTerpaduBundle): void => {
+  try {
+    localStorage.setItem(STORAGE_KEYS.KALENDER_TERPADU, JSON.stringify(bundle));
+  } catch {
+    // ignore quota fallback
+  }
+  emitRepositoryMutation('kalender_terpadu');
+};
+
 export const getStoredKontrakKerjaRecords = (): KontrakKerjaRecord[] => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.KONTRAK_KERJA_RECORDS);
@@ -6827,6 +6861,7 @@ export const exportAllRepositoryModulesBundle = (overrides?: {
   const cutiList = getStoredCutiRecords();
   const skList = getStoredSkRecords();
   const programKerjaTu = getStoredProgramKerjaTu();
+  const kalenderTerpadu = getStoredKalenderTerpadu();
   const kontrakKerjaList = getStoredKontrakKerjaRecords();
   const direktoriKepegawaian = getStoredDirektoriKepegawaian();
   const pensiunSkpp = getStoredPensiunSkpp();
@@ -6971,6 +7006,11 @@ export const exportAllRepositoryModulesBundle = (overrides?: {
       moduleKey: 'program_kerja_tu',
       recordCount: programKerjaTu ? 1 : 0,
       payload: { bundle: programKerjaTu }
+    },
+    {
+      moduleKey: 'kalender_terpadu',
+      recordCount: kalenderTerpadu.items.length,
+      payload: { bundle: kalenderTerpadu }
     },
     {
       moduleKey: 'kontrak_kerja_records',
@@ -7217,6 +7257,10 @@ export const applyAllRepositoryModulesBundle = (
         unmarkModuleDummyPurged(['program_kerja_tu']);
         localStorage.setItem(STORAGE_KEYS.PROGRAM_KERJA_TU, JSON.stringify(bundle));
       }
+    }
+    if (modulesByKey.kalender_terpadu && modulesByKey.kalender_terpadu.bundle) {
+      const bundle = modulesByKey.kalender_terpadu.bundle as KalenderTerpaduBundle;
+      localStorage.setItem(STORAGE_KEYS.KALENDER_TERPADU, JSON.stringify(bundle));
     }
     if (modulesByKey.kontrak_kerja_records && Array.isArray(modulesByKey.kontrak_kerja_records.items)) {
       const items = modulesByKey.kontrak_kerja_records.items as KontrakKerjaRecord[];

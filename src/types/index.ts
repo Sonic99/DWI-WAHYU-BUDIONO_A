@@ -1566,6 +1566,18 @@ export interface ProgramKerjaTuAgendaBulanItem {
   keterangan: string;
 }
 
+export interface ProgramKerjaTuDailyLogEntry {
+  done: boolean;
+  catatan?: string;
+  updatedAt: string;
+  updatedBy?: string;
+}
+
+export type ProgramKerjaTuYearSnapshot = Omit<
+  ProgramKerjaTuBundle,
+  'arsipTahunan' | 'logHarianTupoksi'
+>;
+
 export interface ProgramKerjaTuBundle {
   id: string;
   tahun: number;
@@ -1601,6 +1613,64 @@ export interface ProgramKerjaTuBundle {
   tampilkanTtdStempel: boolean;
   tampilkanQrVerifikasi: boolean;
   recordedToSuratKeluar?: boolean;
+  arsipTahunan?: Record<string, ProgramKerjaTuYearSnapshot>;
+  logHarianTupoksi?: Record<string, Record<string, ProgramKerjaTuDailyLogEntry>>;
+  updatedAt: string;
+}
+
+export type KalenderBidangId =
+  | 'kepegawaian'
+  | 'kurikulum'
+  | 'kesiswaan'
+  | 'kehumasan'
+  | 'aset_sarpras';
+
+export type KalenderPrioritasLevel = 'P1_UTAMA' | 'P2_TINGGI' | 'P3_SEDANG' | 'P4_RUTIN';
+
+export type KalenderStatus =
+  | 'Terjadwal'
+  | 'Berjalan'
+  | 'Selesai'
+  | 'Ditunda'
+  | 'Didelegasikan';
+
+export interface KalenderKegiatanItem {
+  id: string;
+  sourceId?: string;
+  judul: string;
+  bidang: KalenderBidangId;
+  tanggalMulai: string; // YYYY-MM-DD
+  tanggalSelesai: string; // YYYY-MM-DD
+  jamMulai?: string; // HH:mm
+  jamSelesai?: string; // HH:mm
+  lokasi?: string;
+  penanggungJawab: string;
+  pesertaUnsur?: string;
+  deskripsi?: string;
+  status: KalenderStatus;
+  prioritas: KalenderPrioritasLevel;
+  urgensiSkor: number; // 1..5
+  dampakSkor: number; // 1..5
+  isRecurringAnnual?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface KalenderBrainstormingNote {
+  id: string;
+  tanggal: string; // YYYY-MM-DD
+  topik: string;
+  catatanDiskusi: string;
+  keputusanAkhir: string;
+  peringkatKegiatanIds: string[];
+  pesertaRapat?: string;
+  updatedAt: string;
+  updatedBy?: string;
+}
+
+export interface KalenderTerpaduBundle {
+  items: KalenderKegiatanItem[];
+  brainstormingLogs: Record<string, KalenderBrainstormingNote>;
   updatedAt: string;
 }
 

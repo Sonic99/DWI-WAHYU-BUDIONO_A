@@ -31,11 +31,16 @@ import {
   buildTupoksiBidangSyncedWithStaf,
   computeParafSeed,
   createInitialProgramKerjaTuBundle,
+  createYearRolloverBundle,
   DEFAULT_TUPOKSI_BIDANG_LIST,
   formatNamaGelarTu,
   FREKUENSI_TUPOKSI_OPTIONS,
+  getAvailableProkerYears,
+  replaceYearInText,
   resolveStafTupoksiDetails,
   STAF_TUPOKSI_TEMPLATE_BANK,
+  switchProkerTuYear,
+  syncProgramKerjaWithTupoksi,
   URUSAN_TU_LABELS
 } from '../utils/programKerjaTuPresets';
 import {
@@ -59,7 +64,9 @@ import {
   Briefcase,
   CalendarDays,
   CheckCircle2,
+  CheckSquare,
   ClipboardList,
+  Copy,
   Eye,
   FileSpreadsheet,
   FileText,
@@ -75,7 +82,8 @@ import {
   Shuffle,
   Trash2,
   UserCheck,
-  Users
+  Users,
+  X
 } from 'lucide-react';
 
 interface ProgramKerjaTuViewProps {
@@ -99,6 +107,7 @@ type WorkspaceTab =
   | 'rapat_awal'
   | 'matriks_bidang'
   | 'agenda_tahunan'
+  | 'cek_harian'
   | 'pratinjau_cetak';
 
 type PaperSizeOption = 'A4' | 'F4';
@@ -172,10 +181,25 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
     })
   );
 
-  // Filters for Agenda Tahunan 2026
+  // Filters for Agenda Tahunan
   const [filterBulan, setFilterBulan] = useState<number>(0); // 0 = semua bulan
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [searchAgenda, setSearchAgenda] = useState<string>('');
+
+  // Multi-Year Rollover Modal State
+  const [isRolloverModalOpen, setIsRolloverModalOpen] = useState<boolean>(false);
+  const [rolloverTargetYear, setRolloverTargetYear] = useState<number>(
+    () => (bundle?.tahun || new Date().getFullYear()) + 1
+  );
+  const [rolloverResetProgress, setRolloverResetProgress] = useState<boolean>(true);
+  const [rolloverSyncTupoksi, setRolloverSyncTupoksi] = useState<boolean>(true);
+  const [rolloverNomorDokumen, setRolloverNomorDokumen] = useState<string>('');
+  const [rolloverTanggalPenetapan, setRolloverTanggalPenetapan] = useState<string>('');
+
+  // Daily Tupoksi Checklist State
+  const [dailyDate, setDailyDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [dailyFilterBidang, setDailyFilterBidang] = useState<string>('all');
+  const [dailySearch, setDailySearch] = useState<string>('');
 
   // Quick toast
   const [toast, setToast] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(
@@ -258,7 +282,135 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
       'SIMPAN_PROKER_TU_2026',
       `Menyimpan pembaruan Program Kerja Tata Usaha Tahun ${nextBundle.tahun} (${nextBundle.agendaTahunanList.length} agenda tahunan).`
     );
-    showToast('success', 'Program Kerja Tata Usaha 2026 berhasil disimpan ke repositori.');
+    showToast('success', `Program Kerja Tata Usaha ${nextBundle.tahun} berhasil disimpan ke repositori.`);
+  };
+
+  const availableYears = useMemo(
+    () => (bundle ? getAvailableProkerYears(bundle) : []),
+    [bundle]
+  );
+
+  const handleSwitchYear = (targetYear: number) => {
+    if (!bundle || targetYear === bundle.tahun) return;
+    const switched = switchProkerTuYear(bundle, targetYear);
+    if (!switched) return;
+    saveStoredProgramKerjaTu(switched);
+    setBundle(switched);
+    appendAuditLog(
+      'GANTI_TAHUN_PROKER_TU',
+      `Membuka dokumen Program Kerja Tata Usaha Tahun ${targetYear}.`
+    );
+    showToast('info', `Menampilkan Program Kerja Tata Usaha Tahun ${targetYear}.`);
+  };
+
+  const handleOpenRolloverModal = () => {
+    if (!bundle) return;
+    const maxYear = Math.max(...getAvailableProkerYears(bundle));
+    const suggestedYear = maxYear + 1;
+    setRolloverTargetYear(suggestedYear);
+    setRolloverResetProgress(true);
+    setRolloverSyncTupoksi(true);
+    setRolloverNomorDokumen(
+      replaceYearInText(
+        bundle.kodeDokumen || `421.3/014/101.8.1.9/${bundle.tahun}`,
+        bundle.tahun,
+        suggestedYear
+      )
+    );
+    setRolloverTanggalPenetapan(`${suggestedYear}-01-05`);
+    setIsRolloverModalOpen(true);
+  };
+
+  const handleConfirmRollover = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!bundle) return;
+    const yr = Number(rolloverTargetYear);
+    if (!Number.isFinite(yr) || yr < 2020 || yr > 2100) {
+      showToast('error', 'Masukkan tahun program kerja yang valid (2020–2100).');
+      return;
+    }
+    const nextBundle = createYearRolloverBundle(bundle, yr, {
+      resetProgress: rolloverResetProgress,
+      syncTupoksiNow: rolloverSyncTupoksi,
+      nomorDokumenBaru: rolloverNomorDokumen,
+      tanggalPenetapanBaru: rolloverTanggalPenetapan
+    });
+    saveStoredProgramKerjaTu(nextBundle);
+    setBundle(nextBundle);
+    setIsRolloverModalOpen(false);
+    appendAuditLog(
+      'SALIN_TAHUN_PROKER_TU',
+      `Membuat & memodifikasi Program Kerja Tata Usaha Tahun ${yr} dari Tahun ${bundle.tahun} (reset=${rolloverResetProgress ? 'ya' : 'tidak'}, sinkron tupoksi=${rolloverSyncTupoksi ? 'ya' : 'tidak'}).`
+    );
+    showToast(
+      'success',
+      `Program Kerja TU Tahun ${yr} siap dimodifikasi. Arsip Tahun ${bundle.tahun} tetap tersimpan di pemilih tahun.`
+    );
+  };
+
+  const handleSyncFromTupoksi = (mode: 'all' | 'matriks' | 'agenda' = 'all') => {
+    if (!bundle) return;
+    const res = syncProgramKerjaWithTupoksi(bundle, {
+      syncMatriksBidang: mode === 'all' || mode === 'matriks',
+      syncAgendaHarian: mode === 'all' || mode === 'agenda'
+    });
+    saveStoredProgramKerjaTu(res.bundle);
+    setBundle(res.bundle);
+    appendAuditLog(
+      'SINKRON_TUPOKSI_PROKER_TU',
+      `Menyesuaikan Program Kerja TU Tahun ${bundle.tahun} dengan tupoksi bidang & harian (${res.updatedBidangCount} diperbarui, ${res.addedBidangCount} ditambah, ${res.syncedHarianAgendaCount} agenda harian).`
+    );
+    showToast(
+      'success',
+      `Program Kerja ${bundle.tahun} disesuaikan dengan Tupoksi: ${res.updatedBidangCount} bidang diperbarui${
+        res.addedBidangCount > 0 ? `, ${res.addedBidangCount} bidang baru` : ''
+      }${res.syncedHarianAgendaCount > 0 ? `, ${res.syncedHarianAgendaCount} agenda harian disinkronkan` : ''}.`
+    );
+  };
+
+  const handleToggleDailyTask = (taskKey: string) => {
+    updateBundle(prev => {
+      const allLogs = prev.logHarianTupoksi || {};
+      const dayMap = allLogs[dailyDate] || {};
+      const currentDone = Boolean(dayMap[taskKey]?.done);
+      return {
+        ...prev,
+        logHarianTupoksi: {
+          ...allLogs,
+          [dailyDate]: {
+            ...dayMap,
+            [taskKey]: {
+              ...dayMap[taskKey],
+              done: !currentDone,
+              updatedAt: new Date().toISOString(),
+              updatedBy: currentUser.name
+            }
+          }
+        }
+      };
+    });
+  };
+
+  const handleUpdateDailyNote = (taskKey: string, catatan: string) => {
+    updateBundle(prev => {
+      const allLogs = prev.logHarianTupoksi || {};
+      const dayMap = allLogs[dailyDate] || {};
+      return {
+        ...prev,
+        logHarianTupoksi: {
+          ...allLogs,
+          [dailyDate]: {
+            ...dayMap,
+            [taskKey]: {
+              done: Boolean(dayMap[taskKey]?.done),
+              catatan,
+              updatedAt: new Date().toISOString(),
+              updatedBy: currentUser.name
+            }
+          }
+        }
+      };
+    });
   };
 
   const handleRegisterToSuratKeluar = () => {
@@ -326,7 +478,7 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
       { wch: 14 },
       { wch: 32 }
     ];
-    XLSX.utils.book_append_sheet(wb, wsAgenda, 'Agenda_TU_2026');
+    XLSX.utils.book_append_sheet(wb, wsAgenda, `Agenda_TU_${bundle.tahun}`);
 
     const bidangRows = bundle.bidangProgramList.map(b => ({
       Kode: b.kode,
@@ -413,7 +565,7 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
     );
     showToast(
       'success',
-      'Struktur Organisasi TU, Rancangan, Tupoksi & Agenda 2026 berhasil diekspor ke Excel.'
+      `Struktur Organisasi TU, Rancangan, Tupoksi & Agenda ${bundle.tahun} berhasil diekspor ke Excel.`
     );
   };
 
@@ -626,6 +778,41 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-2 py-1">
+              <span className="text-[11px] font-semibold text-blue-900">Tahun:</span>
+              <select
+                value={bundle.tahun}
+                onChange={e => handleSwitchYear(Number(e.target.value))}
+                className="bg-white border border-blue-200 rounded px-2 py-0.5 text-xs font-bold text-blue-900 focus:outline-none cursor-pointer"
+                aria-label="Pilih Tahun Program Kerja TU"
+              >
+                {availableYears.map(yr => (
+                  <option key={yr} value={yr}>
+                    {yr}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={handleOpenRolloverModal}
+                className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold bg-blue-600 hover:bg-blue-700 text-white rounded transition-colors cursor-pointer whitespace-nowrap"
+                title="Salin & modifikasi Program Kerja TU untuk tahun baru"
+              >
+                <Copy className="w-3 h-3" />
+                Tahun Baru
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleSyncFromTupoksi('all')}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold bg-amber-50 border border-amber-300 hover:bg-amber-100 text-amber-900 rounded-lg transition-colors cursor-pointer"
+              title="Sesuaikan Matriks Bidang dan Agenda Tahunan dari Tupoksi Bidang & Tugas Harian Staf TU"
+            >
+              <RefreshCw className="w-3.5 h-3.5 text-amber-700" />
+              Sesuaikan Tupoksi
+            </button>
+
             <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5">
               {(['A4', 'F4'] as PaperSizeOption[]).map(sz => (
                 <button
@@ -704,9 +891,10 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
             { id: 'koordinasi_staf', label: '2. Struktur Organisasi TU & Koordinasi', icon: Network },
             { id: 'tupoksi_bidang', label: '3. Tupoksi Bidang & Staf', icon: Briefcase },
             { id: 'rapat_awal', label: '4. Rapat Awal Permulaan', icon: Users },
-            { id: 'matriks_bidang', label: '5. Matriks 8 Urusan', icon: Layers },
-            { id: 'agenda_tahunan', label: '6. Agenda 1 Tahun (2026)', icon: CalendarDays },
-            { id: 'pratinjau_cetak', label: '7. Pratinjau & Cetak Laporan', icon: Eye }
+            { id: 'matriks_bidang', label: '5. Matriks Urusan', icon: Layers },
+            { id: 'agenda_tahunan', label: `6. Agenda 1 Tahun (${bundle.tahun})`, icon: CalendarDays },
+            { id: 'cek_harian', label: '7. Ceklis Tupoksi Harian', icon: CheckSquare },
+            { id: 'pratinjau_cetak', label: '8. Pratinjau & Cetak Laporan', icon: Eye }
           ].map(tab => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -2391,6 +2579,14 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
                     </button>
                     <button
                       type="button"
+                      onClick={() => handleSyncFromTupoksi('all')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 rounded-lg cursor-pointer"
+                    >
+                      <CheckSquare className="w-3.5 h-3.5 text-amber-700" />
+                      Terapkan ke Proker {bundle.tahun}
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => {
                         const baru: ProgramKerjaTuTupoksiBidangItem = {
                           id: `tupoksi-${Date.now()}`,
@@ -4045,32 +4241,42 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
                 Keuangan BOSP/BPOPP, Sarpras/BMD, Kurikulum/Ujian, dan Layanan Publik/7K.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                const baru: ProgramKerjaTuBidangItem = {
-                  id: `bid-${Date.now()}`,
-                  kode: `TU-0${bundle.bidangProgramList.length + 1}`,
-                  bidangUrusan: 'Bidang Urusan Tambahan',
-                  tujuanProgram: 'Meningkatkan layanan administrasi bidang terkait',
-                  kegiatanPokok: 'Rincian kegiatan utama selama tahun 2026',
-                  indikatorKeberhasilan: '100% kegiatan terealisasi sesuai jadwal',
-                  targetOutput: 'Laporan Pelaksanaan & Dokumen Arsip',
-                  waktuPelaksanaan: 'Januari – Desember 2026',
-                  sumberDana: 'BPOPP / BOSP',
-                  penanggungJawab: koordinatorDisplay,
-                  statusPelaksanaan: 'Terjadwal'
-                };
-                updateBundle(prev => ({
-                  ...prev,
-                  bidangProgramList: [...prev.bidangProgramList, baru]
-                }));
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-lg cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Tambah Bidang Program
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleSyncFromTupoksi('matriks')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5 text-amber-700" />
+                Sesuaikan dari Tupoksi
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const baru: ProgramKerjaTuBidangItem = {
+                    id: `bid-${Date.now()}`,
+                    kode: `TU-0${bundle.bidangProgramList.length + 1}`,
+                    bidangUrusan: 'Bidang Urusan Tambahan',
+                    tujuanProgram: 'Meningkatkan layanan administrasi bidang terkait',
+                    kegiatanPokok: `Rincian kegiatan utama selama tahun ${bundle.tahun}`,
+                    indikatorKeberhasilan: '100% kegiatan terealisasi sesuai jadwal',
+                    targetOutput: 'Laporan Pelaksanaan & Dokumen Arsip',
+                    waktuPelaksanaan: `Januari – Desember ${bundle.tahun}`,
+                    sumberDana: 'BPOPP / BOSP',
+                    penanggungJawab: koordinatorDisplay,
+                    statusPelaksanaan: 'Terjadwal'
+                  };
+                  updateBundle(prev => ({
+                    ...prev,
+                    bidangProgramList: [...prev.bidangProgramList, baru]
+                  }));
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-lg cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Tambah Bidang Program
+              </button>
+            </div>
           </div>
 
           <div className="overflow-x-auto border border-slate-200 rounded-lg">
@@ -4326,6 +4532,16 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
                 <option value="Terjadwal">Terjadwal</option>
                 <option value="Tertunda">Tertunda</option>
               </select>
+
+              <button
+                type="button"
+                onClick={() => handleSyncFromTupoksi('agenda')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-semibold rounded-lg cursor-pointer"
+                title="Sinkronkan daftar kegiatan harian setiap bidang dari Tupoksi ke Agenda Tahunan"
+              >
+                <RefreshCw className="w-3.5 h-3.5 text-amber-700" />
+                Sinkron Harian
+              </button>
 
               <button
                 type="button"
@@ -4612,7 +4828,249 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
         </div>
       )}
 
-      {/* TAB 6: PRATINJAU & CETAK DOKUMEN RESMI */}
+      {/* TAB 7: CEKLIS TUPOKSI HARIAN PER BIDANG */}
+      {activeTab === 'cek_harian' && (() => {
+        const tupoksiBidang =
+          bundle.tupoksiBidangList && bundle.tupoksiBidangList.length > 0
+            ? bundle.tupoksiBidangList
+            : DEFAULT_TUPOKSI_BIDANG_LIST;
+        const dayLogs = (bundle.logHarianTupoksi && bundle.logHarianTupoksi[dailyDate]) || {};
+
+        type DailyChecklistItem = {
+          key: string;
+          bidangId: string;
+          bidangNama: string;
+          kodeBidang: string;
+          pelaksana: string;
+          tugas: string;
+          output: string;
+          targetWaktu: string;
+          sumber: 'staf_harian' | 'uraian_bidang';
+        };
+
+        const allDailyItems: DailyChecklistItem[] = [];
+        tupoksiBidang.forEach(tp => {
+          const lowerBidang = (tp.namaBidang || '').trim().toLowerCase();
+          const matchedStafTasks: DailyChecklistItem[] = [];
+          bundle.stafTuList.forEach((staf, sIdx) => {
+            const resolved = resolveStafTupoksiDetails(staf, sIdx);
+            const stafName = formatNamaGelarTu(staf.nama, staf.gelar);
+            resolved.tupoksiSpesifikList
+              .filter(t => t.frekuensi === 'Harian')
+              .forEach(t => {
+                const taskBidang = (t.bidangTerkait || staf.urusanUtama || '').trim().toLowerCase();
+                if (
+                  taskBidang === lowerBidang ||
+                  lowerBidang.includes(taskBidang) ||
+                  taskBidang.includes(lowerBidang)
+                ) {
+                  matchedStafTasks.push({
+                    key: `staf-${staf.id}-${t.id}`,
+                    bidangId: tp.id,
+                    bidangNama: tp.namaBidang,
+                    kodeBidang: tp.kodeBidang,
+                    pelaksana: stafName,
+                    tugas: t.namaTugas,
+                    output: t.outputDokumen || tp.hasilKerjaDokumen,
+                    targetWaktu: t.targetWaktu || 'Setiap hari kerja',
+                    sumber: 'staf_harian'
+                  });
+                }
+              });
+          });
+
+          if (matchedStafTasks.length > 0) {
+            allDailyItems.push(...matchedStafTasks);
+          } else {
+            (tp.rincianUraianPekerjaan || []).forEach((uraian, uIdx) => {
+              allDailyItems.push({
+                key: `bid-${tp.id}-${uIdx}`,
+                bidangId: tp.id,
+                bidangNama: tp.namaBidang,
+                kodeBidang: tp.kodeBidang,
+                pelaksana: tp.penanggungJawab,
+                tugas: uraian,
+                output: tp.hasilKerjaDokumen,
+                targetWaktu: 'Setiap hari kerja',
+                sumber: 'uraian_bidang'
+              });
+            });
+          }
+        });
+
+        const qDaily = dailySearch.trim().toLowerCase();
+        const visibleItems = allDailyItems.filter(item => {
+          if (dailyFilterBidang !== 'all' && item.bidangId !== dailyFilterBidang) return false;
+          if (!qDaily) return true;
+          return (
+            item.tugas.toLowerCase().includes(qDaily) ||
+            item.pelaksana.toLowerCase().includes(qDaily) ||
+            item.bidangNama.toLowerCase().includes(qDaily) ||
+            item.output.toLowerCase().includes(qDaily)
+          );
+        });
+
+        const doneCount = visibleItems.filter(i => dayLogs[i.key]?.done).length;
+        const pct = visibleItems.length > 0 ? Math.round((doneCount / visibleItems.length) * 100) : 0;
+
+        const grouped = new Map<string, { kode: string; nama: string; items: DailyChecklistItem[] }>();
+        visibleItems.forEach(item => {
+          const prev = grouped.get(item.bidangId) || {
+            kode: item.kodeBidang,
+            nama: item.bidangNama,
+            items: []
+          };
+          prev.items.push(item);
+          grouped.set(item.bidangId, prev);
+        });
+
+        return (
+          <div className="no-print print:hidden space-y-4 text-xs">
+            <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+              <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    Ceklis Pelaksanaan Tupoksi Harian per Bidang — Tahun {bundle.tahun}
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Pantau pekerjaan harian setiap bidang sesuai Tupoksi staf dan sinkronkan ke
+                    Program Kerja Tahunan {bundle.tahun}.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="date"
+                    value={dailyDate}
+                    onChange={e => setDailyDate(e.target.value)}
+                    className="px-2.5 py-1.5 border border-slate-200 rounded-lg font-mono text-xs bg-white"
+                  />
+                  <select
+                    value={dailyFilterBidang}
+                    onChange={e => setDailyFilterBidang(e.target.value)}
+                    className="px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white"
+                  >
+                    <option value="all">Semua Bidang ({tupoksiBidang.length})</option>
+                    {tupoksiBidang.map(tp => (
+                      <option key={tp.id} value={tp.id}>
+                        {tp.kodeBidang} — {tp.namaBidang}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={dailySearch}
+                      onChange={e => setDailySearch(e.target.value)}
+                      placeholder="Cari tugas / staf..."
+                      className="pl-8 pr-3 py-1.5 border border-slate-200 rounded-lg text-xs w-44"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleSyncFromTupoksi('all')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-semibold rounded-lg cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 text-amber-700" />
+                    Sinkron ke Proker {bundle.tahun}
+                  </button>
+                </div>
+              </div>
+
+              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <CheckSquare className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span className="font-semibold text-slate-800">
+                    Capaian Harian ({dailyDate}): {doneCount} / {visibleItems.length} tugas selesai ({pct}%)
+                  </span>
+                </div>
+                <div className="w-full sm:w-56 h-2 bg-slate-200 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-600 rounded-full transition-all duration-300"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {Array.from(grouped.entries()).length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-slate-500">
+                Tidak ada daftar tugas harian yang cocok dengan filter pencarian.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                {Array.from(grouped.entries()).map(([bId, grp]) => {
+                  const grpDone = grp.items.filter(i => dayLogs[i.key]?.done).length;
+                  return (
+                    <div
+                      key={bId}
+                      className="bg-white border border-slate-200 rounded-xl overflow-hidden"
+                    >
+                      <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-blue-700">
+                            {grp.kode}
+                          </span>
+                          <h3 className="text-xs font-bold text-slate-900 truncate">{grp.nama}</h3>
+                        </div>
+                        <span className="px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-white border border-slate-200 text-slate-700 shrink-0">
+                          {grpDone}/{grp.items.length}
+                        </span>
+                      </div>
+                      <div className="divide-y divide-slate-100">
+                        {grp.items.map(item => {
+                          const entry = dayLogs[item.key];
+                          const checked = Boolean(entry?.done);
+                          return (
+                            <div
+                              key={item.key}
+                              className={`p-3 space-y-1.5 transition-colors ${
+                                checked ? 'bg-emerald-50/40' : 'hover:bg-slate-50/60'
+                              }`}
+                            >
+                              <label className="flex items-start gap-2.5 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => handleToggleDailyTask(item.key)}
+                                  className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                                />
+                                <div className="flex-1 min-w-0">
+                                  <div
+                                    className={`font-semibold leading-snug ${
+                                      checked ? 'line-through text-slate-500' : 'text-slate-900'
+                                    }`}
+                                  >
+                                    {item.tugas}
+                                  </div>
+                                  <div className="text-[10.5px] text-slate-500 mt-0.5 flex flex-wrap gap-x-2 gap-y-0.5">
+                                    <span>Pelaksana: <strong>{item.pelaksana}</strong></span>
+                                    <span>· Output: {item.output}</span>
+                                    <span>· Waktu: {item.targetWaktu}</span>
+                                  </div>
+                                </div>
+                              </label>
+                              <input
+                                type="text"
+                                value={entry?.catatan || ''}
+                                onChange={e => handleUpdateDailyNote(item.key, e.target.value)}
+                                placeholder="Catatan harian / kendala (opsional)..."
+                                className="w-full ml-6 max-w-[calc(100%-1.5rem)] px-2.5 py-1 text-[11px] border border-slate-200 rounded bg-white text-slate-700"
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* TAB 8: PRATINJAU & CETAK DOKUMEN RESMI */}
       {(activeTab === 'pratinjau_cetak' || typeof window !== 'undefined') && (
         <div
           className={
@@ -4662,6 +5120,136 @@ export const ProgramKerjaTuView: React.FC<ProgramKerjaTuViewProps> = ({
                 />
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL BUAT / SALIN PROGRAM KERJA TAHUN BARU */}
+      {isRolloverModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 no-print print:hidden">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden text-xs">
+            <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Salin &amp; Modifikasi Program Kerja TU Tahun Baru
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Arsip Tahun {bundle.tahun} tetap tersimpan aman dan dapat dibuka kembali kapan saja.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsRolloverModalOpen(false)}
+                className="p-1 text-slate-400 hover:text-slate-700 rounded cursor-pointer"
+                aria-label="Tutup"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmRollover} className="p-5 space-y-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Tahun Program Baru
+                  </label>
+                  <input
+                    type="number"
+                    min={2020}
+                    max={2100}
+                    value={rolloverTargetYear}
+                    onChange={e => {
+                      const yr = Number(e.target.value) || bundle.tahun + 1;
+                      setRolloverTargetYear(yr);
+                      setRolloverNomorDokumen(
+                        replaceYearInText(
+                          bundle.kodeDokumen || `421.3/014/101.8.1.9/${bundle.tahun}`,
+                          bundle.tahun,
+                          yr
+                        )
+                      );
+                      setRolloverTanggalPenetapan(`${yr}-01-05`);
+                    }}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-bold text-slate-900"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Tanggal Penetapan Baru
+                  </label>
+                  <input
+                    type="date"
+                    value={rolloverTanggalPenetapan}
+                    onChange={e => setRolloverTanggalPenetapan(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Nomor Dokumen Tahun Baru
+                </label>
+                <input
+                  type="text"
+                  value={rolloverNomorDokumen}
+                  onChange={e => setRolloverNomorDokumen(e.target.value)}
+                  placeholder={`421.3/014/101.8.1.9/${rolloverTargetYear}`}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                />
+              </div>
+
+              <div className="space-y-2 bg-slate-50 border border-slate-200 rounded-lg p-3">
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={rolloverResetProgress}
+                    onChange={e => setRolloverResetProgress(e.target.checked)}
+                    className="mt-0.5 rounded border-slate-300"
+                  />
+                  <span>
+                    <strong className="text-slate-900">Reset status &amp; realisasi agenda ke 0% (Terjadwal)</strong>
+                    <span className="block text-[11px] text-slate-500">
+                      Direkomendasikan agar siap dipakai sebagai rencana kerja baru sepanjang tahun {rolloverTargetYear}.
+                    </span>
+                  </span>
+                </label>
+
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={rolloverSyncTupoksi}
+                    onChange={e => setRolloverSyncTupoksi(e.target.checked)}
+                    className="mt-0.5 rounded border-slate-300"
+                  />
+                  <span>
+                    <strong className="text-slate-900">Sesuaikan otomatis dengan Tupoksi Harian &amp; Bidang</strong>
+                    <span className="block text-[11px] text-slate-500">
+                      Memperbarui Matriks Urusan dan menyisipkan agenda harian tiap bidang berdasarkan tupoksi terbaru.
+                    </span>
+                  </span>
+                </label>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setIsRolloverModalOpen(false)}
+                  className="px-4 py-2 border border-slate-300 rounded-lg font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  Buat Program Kerja {rolloverTargetYear}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
