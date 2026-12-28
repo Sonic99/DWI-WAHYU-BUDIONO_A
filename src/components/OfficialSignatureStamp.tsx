@@ -14,10 +14,10 @@ const BOX_METRICS: Record<
   SignatureSize,
   { boxW: number; boxH: number; stampBase: number; ttdH: number; ttdMaxW: number; factor: number }
 > = {
-  xs: { boxW: 132, boxH: 40, stampBase: 46, ttdH: 34, ttdMaxW: 96, factor: 0.62 },
-  sm: { boxW: 176, boxH: 52, stampBase: 64, ttdH: 44, ttdMaxW: 126, factor: 0.8 },
-  md: { boxW: 216, boxH: 64, stampBase: 78, ttdH: 54, ttdMaxW: 148, factor: 1.0 },
-  lg: { boxW: 256, boxH: 78, stampBase: 92, ttdH: 66, ttdMaxW: 180, factor: 1.18 }
+  xs: { boxW: 132, boxH: 40, stampBase: 46, ttdH: 38, ttdMaxW: 124, factor: 0.62 },
+  sm: { boxW: 176, boxH: 52, stampBase: 64, ttdH: 48, ttdMaxW: 162, factor: 0.8 },
+  md: { boxW: 216, boxH: 64, stampBase: 78, ttdH: 60, ttdMaxW: 196, factor: 1.0 },
+  lg: { boxW: 256, boxH: 78, stampBase: 92, ttdH: 72, ttdMaxW: 232, factor: 1.18 }
 };
 
 interface AlignedKsSignatureStampProps {

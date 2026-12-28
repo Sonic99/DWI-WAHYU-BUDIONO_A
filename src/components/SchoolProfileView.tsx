@@ -1296,8 +1296,8 @@ export const SchoolProfileView: React.FC<SchoolProfileViewProps> = ({
                   </div>
                   <input
                     type="range"
-                    min={-50}
-                    max={50}
+                    min={-80}
+                    max={80}
                     value={activeTtdCfg.ttdKsOffsetX}
                     onChange={e => updateTtdCfg('ttdKsOffsetX', Number(e.target.value))}
                     className="w-full accent-blue-600"
@@ -1310,27 +1310,49 @@ export const SchoolProfileView: React.FC<SchoolProfileViewProps> = ({
                   </div>
                   <input
                     type="range"
-                    min={-25}
-                    max={25}
+                    min={-50}
+                    max={50}
                     value={activeTtdCfg.ttdKsOffsetY}
                     onChange={e => updateTtdCfg('ttdKsOffsetY', Number(e.target.value))}
                     className="w-full accent-blue-600"
                   />
                 </label>
-                <label className="block space-y-0.5">
-                  <div className="flex justify-between">
-                    <span>Ukuran TTD KS</span>
-                    <span className="font-mono font-semibold">{Math.round(activeTtdCfg.ttdKsScale * 100)}%</span>
+                <div className="space-y-1.5">
+                  <label className="block space-y-0.5">
+                    <div className="flex justify-between">
+                      <span>Ukuran TTD KS</span>
+                      <span className="font-mono font-semibold">{Math.round(activeTtdCfg.ttdKsScale * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={60}
+                      max={350}
+                      step={5}
+                      value={Math.round(activeTtdCfg.ttdKsScale * 100)}
+                      onChange={e => updateTtdCfg('ttdKsScale', Number(e.target.value) / 100)}
+                      className="w-full accent-blue-600"
+                    />
+                  </label>
+                  <div className="flex flex-wrap gap-1">
+                    {[100, 150, 200, 250, 300].map(pct => {
+                      const active = Math.round(activeTtdCfg.ttdKsScale * 100) === pct;
+                      return (
+                        <button
+                          key={pct}
+                          type="button"
+                          onClick={() => updateTtdCfg('ttdKsScale', pct / 100)}
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border transition-colors ${
+                            active
+                              ? 'bg-blue-600 text-white border-blue-600'
+                              : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-blue-50 hover:border-blue-300'
+                          }`}
+                        >
+                          {pct}%
+                        </button>
+                      );
+                    })}
                   </div>
-                  <input
-                    type="range"
-                    min={60}
-                    max={160}
-                    value={Math.round(activeTtdCfg.ttdKsScale * 100)}
-                    onChange={e => updateTtdCfg('ttdKsScale', Number(e.target.value) / 100)}
-                    className="w-full accent-blue-600"
-                  />
-                </label>
+                </div>
               </div>
 
               {/* Kolom 3: Posisi TTD Koordinator TU & Mode Tinta */}
