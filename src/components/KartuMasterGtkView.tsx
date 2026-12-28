@@ -40,9 +40,11 @@ import {
   Contact2,
   Crown,
   FileText,
+  FlipHorizontal2,
   Grid2X2,
   IdCard,
   Image as ImageIcon,
+  Layers,
   Link2,
   Mail,
   MapPin,
@@ -50,6 +52,7 @@ import {
   Printer,
   QrCode,
   ScanLine,
+  Scissors,
   Search,
   Shield,
   Sparkles,
@@ -103,11 +106,40 @@ type UnifiedGtkItem = {
 
 type CardLayoutMode = 'profil_individu' | 'kartu_id';
 type CardSideMode = 'both' | 'front' | 'back';
-type ScreenBrowseMode = 'fokus' | 'galeri';
+type ScreenBrowseMode = 'fokus' | 'galeri' | 'lembar';
 type CategoryFilter = 'all' | 'kepala_sekolah' | 'guru' | 'tendik';
 type StatusFilter = 'all' | 'PNS' | 'PPPK' | 'HONORER';
 type PhotoFilter = 'all' | 'has_photo' | 'no_photo';
 type PaperSizeOption = 'A4' | 'F4';
+type CutGuideMode = 'dashed_crop' | 'crop_only' | 'solid_thin' | 'none';
+type SheetRowsOption = 'auto' | '4' | '5';
+
+// Standar internasional ISO/IEC 7810 ID-1 (CR80 / Kartu ATM / KTP / ID Card)
+const CR80_WIDTH_MM = 85.6;
+const CR80_HEIGHT_MM = 53.98;
+const CR80_RADIUS_MM = 3.18;
+
+const PAPER_SPECS: Record<
+  PaperSizeOption,
+  { widthMm: number; heightMm: number; label: string; shortLabel: string; cssSize: string; defaultRows: number }
+> = {
+  A4: {
+    widthMm: 210,
+    heightMm: 297,
+    label: 'A4 (210 × 297 mm)',
+    shortLabel: 'A4 (210×297 mm)',
+    cssSize: '210mm 297mm',
+    defaultRows: 4
+  },
+  F4: {
+    widthMm: 215,
+    heightMm: 330,
+    label: 'F4 / Folio (215 × 330 mm)',
+    shortLabel: 'F4 (215×330 mm)',
+    cssSize: '215mm 330mm',
+    defaultRows: 5
+  }
+};
 
 const BULAN_ID = [
   'Januari',
@@ -258,6 +290,11 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
   const [showGtkScanPanel, setShowGtkScanPanel] = useState<boolean>(false);
   const [browseMode, setBrowseMode] = useState<ScreenBrowseMode>('fokus');
   const [paperSize, setPaperSize] = useState<PaperSizeOption>('A4');
+  const [cutGuideMode, setCutGuideMode] = useState<CutGuideMode>('dashed_crop');
+  const [sheetRowsOption, setSheetRowsOption] = useState<SheetRowsOption>('auto');
+  const [showSheetHeader, setShowSheetHeader] = useState<boolean>(true);
+  const [mirrorBackColumns, setMirrorBackColumns] = useState<boolean>(false);
+  const [sheetPreviewZoomPct, setSheetPreviewZoomPct] = useState<number>(65);
   const integrationSettings = useMemo(() => getStoredKartuPelajarSettings(), []);
 
   const [showKop, setShowKop] = useState(true);
@@ -511,7 +548,86 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
   const resolvedSchoolLogo = resolveDirectImageUrl(profile.sekolahLogoUrl || profile.logoUrl);
 
   const printItems = printScope === 'single' && selectedItem ? [selectedItem] : filteredList;
-  const pageCssSize = paperSize === 'F4' ? '215mm 330mm' : 'A4 portrait';
+  const paperSpec = PAPER_SPECS[paperSize];
+  const pageCssSize = paperSpec.cssSize;
+
+  // Hitung grid A4/F4 yang seimbang kiri-kanan & atas-bawah untuk kartu standar ATM (85.6 × 53.98 mm)
+  const sheetLayout = useMemo(() => {
+    const rowsPerPage =
+      sheetRowsOption === 'auto' ? paperSpec.defaultRows : Number(sheetRowsOption);
+    const cols = 2;
+    const colGapMm = 8; // Jarak aman antar kolom kiri & kanan untuk tanda potong + gunting/cutter
+    const rowGapMm =
+      paperSize === 'A4'
+        ? rowsPerPage >= 5
+          ? 3.0 // 5 baris di A4: tinggi konten 281.9 mm (margin atas/bawah 7.55 mm seimbang)
+          : 8.0 // 4 baris di A4: tinggi konten 239.92 mm (margin atas/bawah 28.54 mm lega & aman)
+        : rowsPerPage >= 5
+        ? 8.0 // 5 baris di F4: tinggi konten 301.9 mm (margin atas/bawah 14.05 mm seimbang)
+        : 14.0; // 4 baris di F4: tinggi konten 257.92 mm
+
+    const gridWidthMm = cols * CR80_WIDTH_MM + colGapMm;
+    const gridHeightMm = rowsPerPage * CR80_HEIGHT_MM + (rowsPerPage - 1) * rowGapMm;
+    const marginXMm = (paperSpec.widthMm - gridWidthMm) / 2;
+    const marginYMm = (paperSpec.heightMm - gridHeightMm) / 2;
+    const itemsPerSheet = sideMode === 'both' ? rowsPerPage : rowsPerPage * cols;
+
+    return {
+      rowsPerPage,
+      cols,
+      colGapMm,
+      rowGapMm,
+      gridWidthMm,
+      gridHeightMm,
+      marginXMm,
+      marginYMm,
+      itemsPerSheet
+    };
+  }, [paperSize, paperSpec, sheetRowsOption, sideMode]);
+
+  const buildSheetPages = (items: UnifiedGtkItem[]) => {
+    const pages: Array<
+      Array<Array<{ item: UnifiedGtkItem; side: 'front' | 'back' } | null>>
+    > = [];
+    const { rowsPerPage, cols } = sheetLayout;
+
+    if (sideMode === 'both') {
+      // 1 baris = 1 pegawai (kiri Depan, kanan Belakang) -> mudah dilipat/laminasi & dipotong
+      for (let i = 0; i < items.length; i += rowsPerPage) {
+        const chunk = items.slice(i, i + rowsPerPage);
+        const rows = chunk.map(item => [
+          { item, side: 'front' as const },
+          { item, side: 'back' as const }
+        ]);
+        pages.push(rows);
+      }
+    } else {
+      // 1 baris = 2 pegawai (kiri & kanan), 8 kartu/hal (4 baris) atau 10 kartu/hal (5 baris)
+      const perPage = rowsPerPage * cols;
+      for (let i = 0; i < items.length; i += perPage) {
+        const chunk = items.slice(i, i + perPage);
+        const rows: Array<Array<{ item: UnifiedGtkItem; side: 'front' | 'back' } | null>> = [];
+        for (let r = 0; r < chunk.length; r += cols) {
+          const left = chunk[r] ? { item: chunk[r], side: sideMode } : null;
+          const right = chunk[r + 1] ? { item: chunk[r + 1], side: sideMode } : null;
+          // Mirror kolom saat cetak belakang bolak-balik (flip long edge) agar sejajar dengan sisi depan
+          rows.push(sideMode === 'back' && mirrorBackColumns ? [right, left] : [left, right]);
+        }
+        pages.push(rows);
+      }
+    }
+    return pages;
+  };
+
+  const batchPreviewPages = useMemo(
+    () => buildSheetPages(filteredList),
+    [filteredList, sheetLayout, sideMode, mirrorBackColumns]
+  );
+
+  const printSheetPages = useMemo(
+    () => buildSheetPages(printItems),
+    [printItems, sheetLayout, sideMode, mirrorBackColumns]
+  );
 
   const renderPhotoBox = (
     item: UnifiedGtkItem,
@@ -854,7 +970,11 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
   // - Guru: Futuristic Cyber-Indigo & Luminous Cyan Glass-Mesh Card
   // - Tendik: Futuristic Obsidian-Teal & Aurora Mint Matrix Card
   // Supports Front (Identity + QR Absen Masuk/Pulang) & Back (QRIS Pembayaran + Pengesahan)
-  const renderCompactIdCard = (item: UnifiedGtkItem, interactive: boolean) => {
+  const renderCompactIdCard = (
+    item: UnifiedGtkItem,
+    interactive: boolean,
+    sideOverride?: 'front' | 'back'
+  ) => {
     const isKs = Boolean(item.isKepalaSekolah);
     const isGuru = item.entityType === 'guru';
     const presensiUrl = buildGtkPresensiValue(integrationSettings, {
@@ -897,14 +1017,18 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
 
     const renderFront = () => (
       <article
-        className={`relative overflow-hidden rounded-[12px] text-white select-none flex flex-col justify-between ${
+        className={`relative overflow-hidden text-white select-none flex flex-col justify-between ${
           forPrint
-            ? 'w-[86mm] h-[54mm]'
-            : 'w-full max-w-[430px] min-h-[214px] sm:min-h-[268px]'
+            ? 'box-border shrink-0'
+            : 'rounded-[12px] w-full max-w-[430px] min-h-[214px] sm:min-h-[268px]'
         }`}
         style={{
           background: cardFrontBg,
           border: `${isKs ? '1.5px' : '1px'} solid ${accentBorder}`,
+          width: forPrint ? `${CR80_WIDTH_MM}mm` : undefined,
+          height: forPrint ? `${CR80_HEIGHT_MM}mm` : undefined,
+          borderRadius: forPrint ? `${CR80_RADIUS_MM}mm` : undefined,
+          boxSizing: 'border-box',
           boxShadow: forPrint
             ? 'none'
             : isKs
@@ -1121,14 +1245,18 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
 
     const renderBack = () => (
       <article
-        className={`relative overflow-hidden rounded-[12px] text-white select-none flex flex-col justify-between ${
+        className={`relative overflow-hidden text-white select-none flex flex-col justify-between ${
           forPrint
-            ? 'w-[86mm] h-[54mm]'
-            : 'w-full max-w-[430px] min-h-[214px] sm:min-h-[268px]'
+            ? 'box-border shrink-0'
+            : 'rounded-[12px] w-full max-w-[430px] min-h-[214px] sm:min-h-[268px]'
         }`}
         style={{
           background: cardFrontBg,
           border: `${isKs ? '1.5px' : '1px'} solid ${accentBorder}`,
+          width: forPrint ? `${CR80_WIDTH_MM}mm` : undefined,
+          height: forPrint ? `${CR80_HEIGHT_MM}mm` : undefined,
+          borderRadius: forPrint ? `${CR80_RADIUS_MM}mm` : undefined,
+          boxSizing: 'border-box',
           boxShadow: forPrint ? 'none' : '0 12px 28px -14px rgba(15, 23, 42, 0.45)'
         }}
       >
@@ -1254,6 +1382,21 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
       </article>
     );
 
+    if (sideOverride === 'front') {
+      return (
+        <div style={getPrintTypographyStyleVars(printTypography)} className="print-card-avoid">
+          {renderFront()}
+        </div>
+      );
+    }
+    if (sideOverride === 'back') {
+      return (
+        <div style={getPrintTypographyStyleVars(printTypography)} className="print-card-avoid">
+          {renderBack()}
+        </div>
+      );
+    }
+
     return (
       <div
         key={item.id}
@@ -1268,6 +1411,325 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
     );
   };
 
+  // Grid & tanda potong presisi (crop marks + garis putus-putus tepat pada batas 85.6 × 53.98 mm)
+  const renderCutCell = (
+    slot: { item: UnifiedGtkItem; side: 'front' | 'back' } | null,
+    key: string
+  ) => {
+    const showDashed = cutGuideMode === 'dashed_crop';
+    const showSolid = cutGuideMode === 'solid_thin';
+    const showCrop = cutGuideMode === 'dashed_crop' || cutGuideMode === 'crop_only';
+    const cropLen = '3mm';
+    const cropOff = '0.9mm';
+    const cropColor = '#1e293b';
+
+    return (
+      <div
+        key={key}
+        className="relative shrink-0"
+        style={{
+          width: `${CR80_WIDTH_MM}mm`,
+          height: `${CR80_HEIGHT_MM}mm`,
+          boxSizing: 'border-box'
+        }}
+      >
+        {slot ? (
+          renderCompactIdCard(slot.item, false, slot.side)
+        ) : (
+          <div
+            style={{
+              width: `${CR80_WIDTH_MM}mm`,
+              height: `${CR80_HEIGHT_MM}mm`,
+              borderRadius: `${CR80_RADIUS_MM}mm`,
+              boxSizing: 'border-box'
+            }}
+            className="flex items-center justify-center bg-slate-50/50 text-[6pt] font-mono text-slate-300"
+          >
+            {cutGuideMode !== 'none' ? 'Slot Kosong' : ''}
+          </div>
+        )}
+
+        {/* Garis potong tepat di keliling kartu ATM/CR80 (85.6 × 53.98 mm) */}
+        {(showDashed || showSolid) && (
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              boxSizing: 'border-box',
+              pointerEvents: 'none',
+              border: showDashed ? '0.25mm dashed #475569' : '0.25mm solid #64748b'
+            }}
+          />
+        )}
+
+        {/* Tanda siku sudut (Crop Marks) untuk potong akurat dengan penggaris / cutter */}
+        {showCrop && (
+          <>
+            {/* Sudut Kiri Atas */}
+            <span
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: `calc(-${cropOff} - ${cropLen})`,
+                width: cropLen,
+                height: '0.28mm',
+                backgroundColor: cropColor
+              }}
+            />
+            <span
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                left: 0,
+                top: `calc(-${cropOff} - ${cropLen})`,
+                width: '0.28mm',
+                height: cropLen,
+                backgroundColor: cropColor
+              }}
+            />
+            {/* Sudut Kanan Atas */}
+            <span
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                top: 0,
+                right: `calc(-${cropOff} - ${cropLen})`,
+                width: cropLen,
+                height: '0.28mm',
+                backgroundColor: cropColor
+              }}
+            />
+            <span
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                right: 0,
+                top: `calc(-${cropOff} - ${cropLen})`,
+                width: '0.28mm',
+                height: cropLen,
+                backgroundColor: cropColor
+              }}
+            />
+            {/* Sudut Kiri Bawah */}
+            <span
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                bottom: 0,
+                left: `calc(-${cropOff} - ${cropLen})`,
+                width: cropLen,
+                height: '0.28mm',
+                backgroundColor: cropColor
+              }}
+            />
+            <span
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                left: 0,
+                bottom: `calc(-${cropOff} - ${cropLen})`,
+                width: '0.28mm',
+                height: cropLen,
+                backgroundColor: cropColor
+              }}
+            />
+            {/* Sudut Kanan Bawah */}
+            <span
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                bottom: 0,
+                right: `calc(-${cropOff} - ${cropLen})`,
+                width: cropLen,
+                height: '0.28mm',
+                backgroundColor: cropColor
+              }}
+            />
+            <span
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                right: 0,
+                bottom: `calc(-${cropOff} - ${cropLen})`,
+                width: '0.28mm',
+                height: cropLen,
+                backgroundColor: cropColor
+              }}
+            />
+          </>
+        )}
+      </div>
+    );
+  };
+
+  // Render lembar A4 / F4 seimbang dengan grid pemotongan kartu & penomoran halaman
+  const renderMassPrintSheets = (
+    pages: Array<Array<Array<{ item: UnifiedGtkItem; side: 'front' | 'back' } | null>>>,
+    isPreview: boolean
+  ) => {
+    const isTight = sheetLayout.marginYMm < 11;
+    const totalPages = pages.length;
+    const showFullRulerLines = cutGuideMode === 'dashed_crop';
+
+    return pages.map((rows, pageIdx) => (
+      <section
+        key={`${isPreview ? 'preview' : 'print'}-sheet-${pageIdx}`}
+        className={`relative bg-white overflow-hidden box-border ${
+          isPreview
+            ? 'shadow-lg border border-slate-300 mx-auto'
+            : 'gtk-print-sheet kartu-gtk-page-break'
+        }`}
+        style={{
+          width: `${paperSpec.widthMm}mm`,
+          height: `${paperSpec.heightMm}mm`,
+          boxSizing: 'border-box',
+          paddingTop: `${sheetLayout.marginYMm}mm`,
+          paddingBottom: `${sheetLayout.marginYMm}mm`,
+          paddingLeft: `${sheetLayout.marginXMm}mm`,
+          paddingRight: `${sheetLayout.marginXMm}mm`
+        }}
+      >
+        {/* Garis pandu penggaris tipis melintasi tepi kertas untuk potong massal dengan cutter/guillotine */}
+        {showFullRulerLines && (
+          <div aria-hidden="true" className="pointer-events-none">
+            {[0, 1].map(colIdx => {
+              const xLeft =
+                sheetLayout.marginXMm + colIdx * (CR80_WIDTH_MM + sheetLayout.colGapMm);
+              const xRight = xLeft + CR80_WIDTH_MM;
+              return (
+                <React.Fragment key={`vguide-${colIdx}`}>
+                  <span
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      bottom: 0,
+                      left: `${xLeft}mm`,
+                      borderLeft: '0.18mm dotted rgba(100,116,139,0.42)'
+                    }}
+                  />
+                  <span
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      bottom: 0,
+                      left: `${xRight}mm`,
+                      borderLeft: '0.18mm dotted rgba(100,116,139,0.42)'
+                    }}
+                  />
+                </React.Fragment>
+              );
+            })}
+            {Array.from({ length: sheetLayout.rowsPerPage }).map((_, rIdx) => {
+              const yTop =
+                sheetLayout.marginYMm + rIdx * (CR80_HEIGHT_MM + sheetLayout.rowGapMm);
+              const yBottom = yTop + CR80_HEIGHT_MM;
+              return (
+                <React.Fragment key={`hguide-${rIdx}`}>
+                  <span
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      right: 0,
+                      top: `${yTop}mm`,
+                      borderTop: '0.18mm dotted rgba(100,116,139,0.42)'
+                    }}
+                  />
+                  <span
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      right: 0,
+                      top: `${yBottom}mm`,
+                      borderTop: '0.18mm dotted rgba(100,116,139,0.42)'
+                    }}
+                  />
+                </React.Fragment>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Header margin tipis (di luar area kartu agar tidak mengganggu ukuran ATM) */}
+        {showSheetHeader && (
+          <div
+            style={{
+              position: 'absolute',
+              top: isTight ? '1.8mm' : '4mm',
+              left: `${sheetLayout.marginXMm}mm`,
+              right: `${sheetLayout.marginXMm}mm`,
+              fontSize: isTight ? '5.5pt' : '6.8pt',
+              lineHeight: 1.2
+            }}
+            className="flex items-center justify-between text-slate-500 font-medium select-none"
+          >
+            <span className="truncate max-w-[58%]">
+              Kartu Digital Presensi GTK &bull; {profile.namaSekolah}
+              {sideMode === 'back' && mirrorBackColumns ? ' (Belakang Mirror Bolak-Balik)' : ''}
+            </span>
+            <span className="font-mono font-semibold text-slate-600 shrink-0">
+              {paperSpec.shortLabel} &bull; CR80 (85,6&times;53,98 mm) &bull; Hal. {pageIdx + 1}/{totalPages}
+            </span>
+          </div>
+        )}
+
+        {/* Grid Kartu Seimbang */}
+        <div
+          className="relative z-10 flex flex-col"
+          style={{
+            gap: `${sheetLayout.rowGapMm}mm`,
+            width: `${sheetLayout.gridWidthMm}mm`
+          }}
+        >
+          {rows.map((row, rowIdx) => (
+            <div
+              key={`sheet-${pageIdx}-row-${rowIdx}`}
+              className="flex items-start"
+              style={{
+                gap: `${sheetLayout.colGapMm}mm`
+              }}
+            >
+              {row.map((slot, colIdx) =>
+                renderCutCell(slot, `sheet-${pageIdx}-r${rowIdx}-c${colIdx}`)
+              )}
+            </div>
+          ))}
+        </div>
+
+        {/* Footer margin panduan potong */}
+        {showSheetHeader && (
+          <div
+            style={{
+              position: 'absolute',
+              bottom: isTight ? '1.8mm' : '4mm',
+              left: `${sheetLayout.marginXMm}mm`,
+              right: `${sheetLayout.marginXMm}mm`,
+              fontSize: isTight ? '5.2pt' : '6.4pt',
+              lineHeight: 1.2
+            }}
+            className="flex items-center justify-between text-slate-400 select-none"
+          >
+            <span>
+              &#9986; Potong tepat pada{' '}
+              {cutGuideMode === 'crop_only'
+                ? 'tanda siku sudut (crop mark)'
+                : cutGuideMode === 'solid_thin'
+                ? 'garis potong tipis'
+                : cutGuideMode === 'none'
+                ? 'tepi bingkai kartu'
+                : 'garis putus-putus & tanda siku sudut'}{' '}
+              (Skala cetak 100% / Actual Size)
+            </span>
+            <span className="font-mono shrink-0">
+              {sheetLayout.rowsPerPage} baris &times; 2 kolom ({sideMode === 'both' ? `${sheetLayout.rowsPerPage} GTK` : `${sheetLayout.rowsPerPage * 2} kartu`}/hal)
+            </span>
+          </div>
+        )}
+      </section>
+    ));
+  };
+
   return (
     <div className="space-y-4">
       <style>{`
@@ -1275,10 +1737,12 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
         @media print {
           @page {
             size: ${pageCssSize};
-            margin: 10mm 12mm;
+            margin: ${cardMode === 'kartu_id' ? '0' : '10mm 12mm'};
           }
           html, body {
             background: #ffffff !important;
+            margin: 0 !important;
+            padding: 0 !important;
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
           }
@@ -1293,11 +1757,18 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
             position: absolute !important;
             left: 0 !important;
             top: 0 !important;
-            width: 100% !important;
+            width: ${cardMode === 'kartu_id' ? `${paperSpec.widthMm}mm` : '100%'} !important;
             display: block !important;
             background: #ffffff !important;
             padding: 0 !important;
             margin: 0 !important;
+          }
+          .gtk-print-sheet {
+            margin: 0 !important;
+            box-shadow: none !important;
+            border: none !important;
+            page-break-inside: avoid;
+            break-inside: avoid;
           }
           .kartu-gtk-page-break {
             break-after: page;
@@ -1361,6 +1832,20 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
                 <Grid2X2 className="w-3.5 h-3.5" />
                 <span>Galeri Kartu</span>
               </button>
+              {cardMode === 'kartu_id' && (
+                <button
+                  type="button"
+                  onClick={() => setBrowseMode('lembar')}
+                  className={`px-2.5 py-1.5 rounded-md flex items-center gap-1.5 transition-colors ${
+                    browseMode === 'lembar'
+                      ? 'bg-white text-indigo-800 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>Lembar Cetak ({batchPreviewPages.length})</span>
+                </button>
+              )}
             </div>
 
             <button
@@ -1393,7 +1878,7 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
               className="px-3.5 py-1.5 bg-blue-700 hover:bg-blue-800 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs disabled:opacity-40"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>Cetak Semua ({filteredList.length})</span>
+              <span>Cetak Massal ({filteredList.length})</span>
             </button>
           </div>
         </div>
@@ -1612,6 +2097,112 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
             compact
           />
         </div>
+
+        {/* Pengaturan Cetak Massal Standar ATM / CR80 (A4 / F4 & Grid Pemotongan) */}
+        {cardMode === 'kartu_id' && (
+          <div className="pt-2.5 border-t border-indigo-100 bg-indigo-50/55 -mx-5 -mb-5 px-5 py-3 rounded-b-lg space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 font-bold text-indigo-950">
+                  <Scissors className="w-3.5 h-3.5 text-indigo-700" />
+                  <span>Cetak Massal CR80 (Standar ATM/ID):</span>
+                </span>
+
+                <select
+                  value={paperSize}
+                  onChange={e => setPaperSize(e.target.value as PaperSizeOption)}
+                  className="px-2.5 py-1 border border-indigo-300 rounded-md bg-white font-semibold text-indigo-950 text-[11px]"
+                  aria-label="Ukuran Kertas Cetak Massal"
+                >
+                  <option value="A4">Kertas A4 (210 &times; 297 mm)</option>
+                  <option value="F4">Kertas F4 / Folio (215 &times; 330 mm)</option>
+                </select>
+
+                <select
+                  value={sheetRowsOption}
+                  onChange={e => setSheetRowsOption(e.target.value as SheetRowsOption)}
+                  className="px-2.5 py-1 border border-indigo-300 rounded-md bg-white font-medium text-slate-800 text-[11px]"
+                  aria-label="Jumlah Baris per Lembar"
+                >
+                  <option value="auto">
+                    Otomatis Seimbang ({paperSpec.defaultRows} baris &bull;{' '}
+                    {sideMode === 'both'
+                      ? `${paperSpec.defaultRows} GTK/hal`
+                      : `${paperSpec.defaultRows * 2} kartu/hal`}
+                    )
+                  </option>
+                  <option value="4">
+                    4 Baris Lega ({sideMode === 'both' ? '4 GTK / 8 sisi per hal' : '8 kartu / hal'})
+                  </option>
+                  <option value="5">
+                    5 Baris Padat ({sideMode === 'both' ? '5 GTK / 10 sisi per hal' : '10 kartu / hal'})
+                  </option>
+                </select>
+
+                <select
+                  value={cutGuideMode}
+                  onChange={e => setCutGuideMode(e.target.value as CutGuideMode)}
+                  className="px-2.5 py-1 border border-indigo-300 rounded-md bg-white font-medium text-slate-800 text-[11px]"
+                  aria-label="Gaya Grid Pemotongan"
+                >
+                  <option value="dashed_crop">Grid Putus-Putus + Tanda Siku Sudut</option>
+                  <option value="crop_only">Tanda Siku Sudut Saja (Crop Mark)</option>
+                  <option value="solid_thin">Garis Potong Tipis Penuh</option>
+                  <option value="none">Tanpa Grid Pemotongan</option>
+                </select>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-700">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={showSheetHeader}
+                    onChange={e => setShowSheetHeader(e.target.checked)}
+                    className="rounded border-slate-300 text-indigo-600"
+                  />
+                  <span>Info Halaman &amp; Panduan Potong</span>
+                </label>
+
+                {sideMode === 'back' && (
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer select-none font-medium text-indigo-900">
+                    <input
+                      type="checkbox"
+                      checked={mirrorBackColumns}
+                      onChange={e => setMirrorBackColumns(e.target.checked)}
+                      className="rounded border-indigo-400 text-indigo-600"
+                    />
+                    <FlipHorizontal2 className="w-3.5 h-3.5 text-indigo-700" />
+                    <span>Mirror Kolom (Bolak-Balik)</span>
+                  </label>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setBrowseMode(browseMode === 'lembar' ? 'fokus' : 'lembar')}
+                  className={`px-2.5 py-1 rounded-md border font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                    browseMode === 'lembar'
+                      ? 'bg-indigo-700 text-white border-indigo-700'
+                      : 'bg-white hover:bg-indigo-100 text-indigo-900 border-indigo-300'
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>{browseMode === 'lembar' ? 'Tutup Pratinjau Lembar' : 'Pratinjau Lembar Cetak'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-indigo-900/90 border-t border-indigo-100/80 pt-2">
+              <div className="font-mono font-semibold tabular-nums">
+                Ukuran kartu presisi: 85,6 &times; 53,98 mm (ISO CR80/ATM) &bull; Margin{' '}
+                {sheetLayout.marginXMm.toFixed(1)} mm kiri/kanan, {sheetLayout.marginYMm.toFixed(1)} mm atas/bawah &bull; Total{' '}
+                {batchPreviewPages.length} lembar ({filteredList.length} GTK)
+              </div>
+              <div className="text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-0.5 font-medium">
+                Tips printer: pilih Skala <strong>100% / Ukuran Asli</strong> &amp; Margin <strong>Tidak Ada (None)</strong> agar ukuran sesuai kartu ATM.
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Optional Embedded GTK Scan Absen Masuk & Pulang Portal */}
@@ -1784,6 +2375,69 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
               </div>
             </div>
           </div>
+        ) : browseMode === 'lembar' && cardMode === 'kartu_id' ? (
+          /* Sheet Layout Preview Mode: Pratinjau Lembar Cetak A4/F4 Lengkap dengan Grid Potong */
+          <div className="space-y-4">
+            <div className="bg-white border border-slate-200 rounded-lg px-4 py-2.5 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2 text-slate-700">
+                <Layers className="w-4 h-4 text-indigo-700" />
+                <span className="font-bold text-slate-900">
+                  Pratinjau Lembar {paperSpec.label}
+                </span>
+                <span className="text-slate-500">
+                  &bull; {batchPreviewPages.length} lembar &bull;{' '}
+                  {sideMode === 'both'
+                    ? `${sheetLayout.rowsPerPage} GTK (depan + belakang)/lembar`
+                    : `${sheetLayout.rowsPerPage * 2} kartu/lembar`}{' '}
+                  &bull; Grid 2&times;{sheetLayout.rowsPerPage}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-semibold text-slate-500">Zoom:</span>
+                {[45, 65, 85, 100].map(pct => (
+                  <button
+                    key={pct}
+                    type="button"
+                    onClick={() => setSheetPreviewZoomPct(pct)}
+                    className={`px-2 py-1 rounded text-[11px] font-semibold border cursor-pointer ${
+                      sheetPreviewZoomPct === pct
+                        ? 'bg-indigo-700 text-white border-indigo-700'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    {pct}%
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={handlePrintBatch}
+                  disabled={filteredList.length === 0}
+                  className="ml-1 px-3 py-1 bg-blue-700 hover:bg-blue-800 text-white rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Cetak Sekarang</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="bg-slate-200/75 border border-slate-300 rounded-lg p-5 overflow-auto max-h-[820px]">
+              <div
+                className="flex flex-col items-center gap-6 origin-top mx-auto"
+                style={{
+                  transform:
+                    sheetPreviewZoomPct !== 100
+                      ? `scale(${sheetPreviewZoomPct / 100})`
+                      : undefined,
+                  marginBottom:
+                    sheetPreviewZoomPct < 100
+                      ? `-${Math.round((100 - sheetPreviewZoomPct) * 0.55)}%`
+                      : undefined
+                }}
+              >
+                {renderMassPrintSheets(batchPreviewPages, true)}
+              </div>
+            </div>
+          </div>
         ) : (
           /* Gallery Mode: Grid of Individual Cards */
           <div
@@ -1842,13 +2496,7 @@ export const KartuMasterGtkView: React.FC<KartuMasterGtkViewProps> = ({
             ))}
           </div>
         ) : (
-          <div className="flex flex-col gap-[5mm] items-center">
-            {printItems.map(item => (
-              <div key={`print-id-${item.id}`} className="print-card-avoid p-[2mm] border border-dashed border-slate-300">
-                {renderCompactIdCard(item, false)}
-              </div>
-            ))}
-          </div>
+          <div>{renderMassPrintSheets(printSheetPages, false)}</div>
         )}
       </div>
 
