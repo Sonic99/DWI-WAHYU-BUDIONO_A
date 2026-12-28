@@ -72,6 +72,7 @@ interface BackupRestoreViewProps {
   }>;
   onSignInGoogle?: () => Promise<void>;
   onSignOutGoogle?: () => Promise<void>;
+  onOpenReviewCleanup?: () => void;
 }
 
 export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
@@ -86,7 +87,8 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
   onPullFromCloud,
   onClearAllDataToZero,
   onSignInGoogle,
-  onSignOutGoogle
+  onSignOutGoogle,
+  onOpenReviewCleanup
 }) => {
   const [fallbackRepoStatus, setFallbackRepoStatus] = useState<RepositorySyncStatus>(() =>
     repositorySyncEngine.getStatus()
@@ -511,12 +513,22 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
                 Repositori Penyimpanan Data Keseluruhan
               </h2>
               <p className="text-xs text-slate-600 mt-0.5">
-                Setiap perubahan otomatis tersimpan dalam 0,25 detik ke repositori internal dengan 1× cadangan terpadu tanpa duplikasi, serta aman berpindah PC/HP melalui akun Google hingga menu Kosongkan Data dijalankan.
+                Setiap perubahan otomatis tersimpan cepat (0,25 detik) dan diperiksa ulang secara otomatis <strong>setiap 2 menit sekali tanpa klik</strong> dengan 1× cadangan terpadu, agar data yang sudah dikerjakan tidak berubah-rubah atau hilang.
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onOpenReviewCleanup && (
+              <button
+                type="button"
+                onClick={onOpenReviewCleanup}
+                className="px-3.5 py-2 text-xs font-bold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-300 rounded flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <FileCheck className="w-3.5 h-3.5" />
+                <span>Tinjau &amp; Hapus Data</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleRepoSaveAllNow}
@@ -545,15 +557,15 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
         {/* 4 Summary Metrics */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
           <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 space-y-1">
-            <div className="text-[11px] font-semibold text-slate-500">Kecepatan Simpan Otomatis</div>
+            <div className="text-[11px] font-semibold text-slate-500">Simpan Otomatis Tanpa Klik</div>
             <div className="text-sm font-bold text-slate-900 tabular-nums">
-              0,25 detik ({repoStatus.debounceMs} ms)
+              Setiap 2 Menit (+ 0,25 dtk)
             </div>
             <div className="text-[11px] text-emerald-700 font-medium">
               {repoStatus.phase === 'saving'
                 ? 'Sedang menyimpan...'
                 : repoStatus.phase === 'pending'
-                ? 'Menunggu jeda 0,25 dtk...'
+                ? 'Menyimpan perubahan terbaru...'
                 : repoStatus.phase === 'syncing_cloud'
                 ? 'Menyinkronkan ke Cloud...'
                 : repoStatus.isClearedZero

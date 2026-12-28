@@ -7,6 +7,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import gedungSman9Watermark from './assets/images/gedung_sman9_surabaya_watermark_1798211563041.jpg';
 import { GlobalMusicPlayer } from './components/GlobalMusicPlayer';
 import { CollaborationModal } from './components/CollaborationModal';
+import { DataReviewCleanupView } from './components/DataReviewCleanupView';
 import { 
   User, 
   SuratMasuk, 
@@ -1754,6 +1755,15 @@ export default function App() {
                 onClearAllDataToZero={handleClearAllDataToZero}
                 onSignInGoogle={handleSignInGoogle}
                 onSignOutGoogle={handleSignOutGoogle}
+                onOpenReviewCleanup={() => setCurrentTab('tinjau-hapus-data')}
+              />
+            )}
+
+            {/* View 6b: Tinjau & Hapus Data yang Tidak Diperlukan */}
+            {currentTab === 'tinjau-hapus-data' && (
+              <DataReviewCleanupView
+                repoStatus={repoStatus}
+                onDataChanged={reloadAllData}
               />
             )}
 

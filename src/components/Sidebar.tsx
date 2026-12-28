@@ -39,6 +39,7 @@ import {
   UserCheck,
   FileSignature,
   Search,
+  SearchCheck,
   X,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -448,6 +449,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
             shortLabel: 'Repositori',
             icon: Database,
             roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
+          },
+          {
+            id: 'tinjau-hapus-data',
+            label: 'Tinjau & Hapus Data',
+            shortLabel: 'Tinjau',
+            icon: SearchCheck,
+            roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek']
           },
           {
             id: 'manajemen-pengguna',

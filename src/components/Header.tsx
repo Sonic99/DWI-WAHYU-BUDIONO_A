@@ -20,7 +20,8 @@ import {
   LogIn,
   LogOut,
   PanelTopOpen,
-  Users
+  Users,
+  Clock
 } from 'lucide-react';
 import type { RepositorySyncStatus } from '../services/repositorySyncService';
 
@@ -74,6 +75,22 @@ export const Header: React.FC<HeaderProps> = ({
   // Incoming mail notification popover state
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const notifContainerRef = useRef<HTMLDivElement>(null);
+
+  // Live 2-minute auto-save countdown ticker (UI-only, zero Firestore reads)
+  const [nowTickMs, setNowTickMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowTickMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const nextSaveSec = repoStatus?.nextAutoSaveAtMs
+    ? Math.max(0, Math.ceil((repoStatus.nextAutoSaveAtMs - nowTickMs) / 1000))
+    : 120;
+  const countdownText = `${String(Math.floor(nextSaveSec / 60)).padStart(2, '0')}:${String(
+    nextSaveSec % 60
+  ).padStart(2, '0')}`;
 
   const pendingSuratMasuk = useMemo(() => {
     return suratMasukList.filter(
@@ -594,6 +611,25 @@ export const Header: React.FC<HeaderProps> = ({
               <span>Masuk Google (PC/HP)</span>
             </button>
           )
+        )}
+
+        {/* Auto-Save Every 2 Minutes Status Pill */}
+        {repoStatus && (
+          <button
+            type="button"
+            onClick={() => onNavigate('tinjau-hapus-data')}
+            title="Penyimpanan otomatis tanpa klik setiap 2 menit sekali. Klik untuk buka menu Tinjau & Hapus Data."
+            className="hidden md:flex items-center gap-1.5 px-2 py-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-lg border border-emerald-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Clock className="w-3 h-3 text-emerald-600 shrink-0" />
+            <span>
+              {repoStatus.phase === 'saving' || repoStatus.phase === 'syncing_cloud'
+                ? 'Menyimpan...'
+                : repoStatus.hasUnsavedChanges
+                ? `Auto ${countdownText}`
+                : `Aman ${countdownText}`}
+            </span>
+          </button>
         )}
 
         {/* Multi-User Parallel Collaboration Pill */}

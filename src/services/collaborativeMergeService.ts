@@ -95,7 +95,8 @@ function mergeKeyedArrays3Way(
   baseArr: unknown[],
   localArr: unknown[],
   remoteArr: unknown[],
-  stats: { conflicts: number; addedRemote: number; addedLocal: number }
+  stats: { conflicts: number; addedRemote: number; addedLocal: number },
+  deletedIds?: Set<string>
 ): unknown[] {
   const toMap = (arr: unknown[]) => {
     const map = new Map<string, unknown>();
@@ -134,6 +135,11 @@ function mergeKeyedArrays3Way(
   const merged: unknown[] = [];
 
   for (const id of allIds) {
+    const rawId = id.includes(':') ? id.slice(id.indexOf(':') + 1) : id;
+    if (deletedIds && (deletedIds.has(id) || deletedIds.has(rawId))) {
+      // Explicitly deleted by user -> NEVER resurrect from stale remote/cloud snapshot
+      continue;
+    }
     const inBase = base.map.has(id);
     const inLocal = local.map.has(id);
     const inRemote = remote.map.has(id);
@@ -241,15 +247,40 @@ function mergeValuesInternal(
   local: unknown,
   remote: unknown,
   stats: { conflicts: number; addedRemote: number; addedLocal: number },
-  bias: 'local' | 'remote' = 'local'
+  bias: 'local' | 'remote' = 'local',
+  deletedIds?: Set<string>
 ): unknown {
-  if (valuesEqual(local, remote)) return deepClone(local);
+  if (valuesEqual(local, remote)) {
+    if (deletedIds && deletedIds.size > 0 && Array.isArray(local)) {
+      return local
+        .filter(item => {
+          const id = getItemIdentity(item);
+          if (!id) return true;
+          const rawId = id.includes(':') ? id.slice(id.indexOf(':') + 1) : id;
+          return !deletedIds.has(id) && !deletedIds.has(rawId);
+        })
+        .map(v => deepClone(v));
+    }
+    return deepClone(local);
+  }
 
   const localChanged = !valuesEqual(base, local);
   const remoteChanged = !valuesEqual(base, remote);
 
   if (localChanged && !remoteChanged) return deepClone(local);
-  if (!localChanged && remoteChanged) return deepClone(remote);
+  if (!localChanged && remoteChanged) {
+    if (deletedIds && deletedIds.size > 0 && Array.isArray(remote)) {
+      return remote
+        .filter(item => {
+          const id = getItemIdentity(item);
+          if (!id) return true;
+          const rawId = id.includes(':') ? id.slice(id.indexOf(':') + 1) : id;
+          return !deletedIds.has(id) && !deletedIds.has(rawId);
+        })
+        .map(v => deepClone(v));
+    }
+    return deepClone(remote);
+  }
 
   // Both changed simultaneously
   if (Array.isArray(local) && Array.isArray(remote)) {
@@ -262,7 +293,7 @@ function mergeValuesInternal(
     if (allKeyed && (baseArr.length > 0 || local.length > 0 || remote.length > 0)) {
       const sample = local[0] ?? remote[0] ?? baseArr[0];
       if (isPlainObject(sample)) {
-        return mergeKeyedArrays3Way(baseArr, local, remote, stats);
+        return mergeKeyedArrays3Way(baseArr, local, remote, stats, deletedIds);
       }
       return mergePrimitiveArrays3Way(baseArr, local, remote, stats);
     }
@@ -305,7 +336,7 @@ function mergeValuesInternal(
       }
 
       if (inL && inR) {
-        out[k] = mergeValuesInternal(baseObj[k], local[k], remote[k], stats, objBias);
+        out[k] = mergeValuesInternal(baseObj[k], local[k], remote[k], stats, objBias, deletedIds);
       }
     });
 
@@ -325,12 +356,13 @@ export function mergeModulePayload3Way(
   moduleKey: string,
   basePayload: Record<string, unknown> | undefined,
   localPayload: Record<string, unknown>,
-  remotePayload: Record<string, unknown>
+  remotePayload: Record<string, unknown>,
+  deletedIds?: Set<string>
 ): MergeResult<Record<string, unknown>> {
   const stats = { conflicts: 0, addedRemote: 0, addedLocal: 0 };
 
   const safeBase = isPlainObject(basePayload) ? basePayload : {};
-  const mergedRaw = mergeValuesInternal(safeBase, localPayload, remotePayload, stats, 'local');
+  const mergedRaw = mergeValuesInternal(safeBase, localPayload, remotePayload, stats, 'local', deletedIds);
   const merged = isPlainObject(mergedRaw) ? mergedRaw : deepClone(localPayload);
 
   // Never let another operator's active session switch override THIS device's currentUser

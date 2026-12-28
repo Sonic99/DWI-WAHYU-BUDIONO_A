@@ -64,6 +64,7 @@ import {
 } from './presensiRepoStorage';
 
 export const AUTO_SAVE_DEBOUNCE_MS = 250; // 0,25 detik untuk repositori internal cepat
+export const AUTO_SAVE_INTERVAL_MS = 120_000; // 2 menit sekali simpan otomatis tanpa klik
 export const CLOUD_SYNC_COALESCE_MS = 1200; // >= 1 dtk coalescing untuk efisiensi kuota tulis Firestore
 
 const BATCH_OP_LIMIT = 350;
@@ -74,6 +75,33 @@ const PRESENCE_ACTIVE_WINDOW_MS = 3 * 60_000;
 const PRESENCE_THROTTLE_MS = 10_000;
 const ACTIVE_WORKSPACE_STORAGE_KEY = 'sip_tu_sman9_active_ws_v1';
 const BROADCAST_CHANNEL_NAME = 'sip_tu_sman9_collab_v1';
+const TOMBSTONES_STORAGE_KEY = 'sip_tu_sman9_tombstones_v1';
+const TOMBSTONE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000; // 30 hari
+const MAX_TOMBSTONES_PER_MODULE = 500;
+
+type TombstoneStore = Record<string, Record<string, number>>;
+
+const readTombstones = (): TombstoneStore => {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(TOMBSTONES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as TombstoneStore;
+    if (!parsed || typeof parsed !== 'object') return {};
+    return parsed;
+  } catch {
+    return {};
+  }
+};
+
+const writeTombstones = (store: TombstoneStore): void => {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(TOMBSTONES_STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // ignore quota issues
+  }
+};
 
 export type ModuleGroupType = 'core' | 'akademik' | 'kepegawaian' | 'presensi' | 'arsip';
 
@@ -145,6 +173,10 @@ export interface WorkspaceInviteItem {
 export interface RepositorySyncStatus {
   phase: 'idle' | 'pending' | 'saving' | 'saved' | 'syncing_cloud' | 'error';
   debounceMs: number;
+  autoSaveIntervalMs: number;
+  nextAutoSaveAtMs: number;
+  hasUnsavedChanges: boolean;
+  lastAutoSaveKind: 'manual' | '2min_interval' | 'auto_edit' | 'tab_hide' | null;
   lastSavedAt: string | null;
   lastChecksum: string | null;
   totalOperationalRecords: number;
@@ -432,6 +464,9 @@ class RepositorySyncEngine {
   private cloudDebounceTimer: number | null = null;
   private deferScheduleTimer: number | null = null;
   private presenceTimer: number | null = null;
+  private periodicAutoSaveTimer: number | null = null;
+  private lastLocalMutationMs = 0;
+  private lastSavedLocalChecksum: string | null = getInternalVaultMeta()?.checksum || null;
   private isCommitting = false;
   private isSyncingCloud = false;
   private queuedCommit = false;
@@ -465,6 +500,10 @@ class RepositorySyncEngine {
   private status: RepositorySyncStatus = {
     phase: 'idle',
     debounceMs: AUTO_SAVE_DEBOUNCE_MS,
+    autoSaveIntervalMs: AUTO_SAVE_INTERVAL_MS,
+    nextAutoSaveAtMs: Date.now() + AUTO_SAVE_INTERVAL_MS,
+    hasUnsavedChanges: false,
+    lastAutoSaveKind: null,
     lastSavedAt: getInternalVaultMeta()?.savedAt || null,
     lastChecksum: getInternalVaultMeta()?.checksum || null,
     totalOperationalRecords: getInternalVaultMeta()?.totalRecords || 0,
@@ -595,6 +634,8 @@ class RepositorySyncEngine {
     void this.restoreFromInternalVaultIfLocalEmpty();
 
     const handleMutation = () => {
+      this.lastLocalMutationMs = Date.now();
+      this.emitStatus({ hasUnsavedChanges: true });
       if (this.deferScheduleTimer !== null) {
         window.clearTimeout(this.deferScheduleTimer);
       }
@@ -605,7 +646,24 @@ class RepositorySyncEngine {
     };
     window.addEventListener(REPOSITORY_MUTATION_EVENT, handleMutation);
 
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        void this.commitLocalAndScheduleCloud({
+          explicitUserTrigger: false,
+          saveKind: 'tab_hide'
+        });
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
     const handleBeforeUnload = () => {
+      // Safe best-effort local flush & presence cleanup before closing tab
+      if (this.status.hasUnsavedChanges && !this.isCommitting) {
+        void this.commitLocalAndScheduleCloud({
+          explicitUserTrigger: false,
+          saveKind: 'tab_hide'
+        });
+      }
       const user = this.currentFirebaseUser || auth.currentUser;
       if (user && user.emailVerified && this.presenceDocCreated) {
         const target = this.getActiveTarget(user);
@@ -615,6 +673,14 @@ class RepositorySyncEngine {
       }
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('pagehide', handleBeforeUnload);
+
+    // Guaranteed periodic auto-save EVERY 2 MINUTES without clicking
+    this.emitStatus({ nextAutoSaveAtMs: Date.now() + AUTO_SAVE_INTERVAL_MS });
+    this.periodicAutoSaveTimer = window.setInterval(() => {
+      this.emitStatus({ nextAutoSaveAtMs: Date.now() + AUTO_SAVE_INTERVAL_MS });
+      void this.runPeriodicTwoMinuteAutoSave();
+    }, AUTO_SAVE_INTERVAL_MS);
 
     const authUnsub = onAuthStateChanged(auth, async user => {
       this.currentFirebaseUser = user;
@@ -646,9 +712,15 @@ class RepositorySyncEngine {
 
     return () => {
       window.removeEventListener(REPOSITORY_MUTATION_EVENT, handleMutation);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('pagehide', handleBeforeUnload);
       authUnsub();
       this.detachCloudListeners();
+      if (this.periodicAutoSaveTimer !== null) {
+        window.clearInterval(this.periodicAutoSaveTimer);
+        this.periodicAutoSaveTimer = null;
+      }
       if (this.broadcastChannel) {
         this.broadcastChannel.close();
         this.broadcastChannel = null;
@@ -667,6 +739,96 @@ class RepositorySyncEngine {
       }
       this.initialized = false;
     };
+  }
+
+  private getDeletedIdSetForModule(moduleKey: string): Set<string> {
+    const store = readTombstones();
+    const bucket = store[moduleKey];
+    if (!bucket || typeof bucket !== 'object') return new Set();
+    const now = Date.now();
+    const set = new Set<string>();
+    Object.entries(bucket).forEach(([id, ts]) => {
+      if (now - Number(ts || 0) <= TOMBSTONE_RETENTION_MS) {
+        set.add(id);
+      }
+    });
+    return set;
+  }
+
+  /**
+   * Catat penghapusan eksplisit agar data yang sudah dihapus pengguna tidak pernah muncul kembali
+   * saat sinkronisasi 3-way merge dengan cloud/perangkat lain.
+   */
+  public recordExplicitDeletion(moduleKey: string, recordIds: string[]): void {
+    const cleanIds = recordIds.map(id => String(id || '').trim()).filter(Boolean);
+    if (cleanIds.length === 0) return;
+    const now = Date.now();
+    const store = readTombstones();
+    const existing = store[moduleKey] ? { ...store[moduleKey] } : {};
+    cleanIds.forEach(id => {
+      existing[id] = now;
+    });
+    // Prune expired & cap per module
+    const kept = Object.entries(existing)
+      .filter(([, ts]) => now - Number(ts || 0) <= TOMBSTONE_RETENTION_MS)
+      .sort((a, b) => Number(b[1]) - Number(a[1]))
+      .slice(0, MAX_TOMBSTONES_PER_MODULE);
+    store[moduleKey] = Object.fromEntries(kept);
+    writeTombstones(store);
+    this.lastLocalMutationMs = now;
+    this.emitStatus({ hasUnsavedChanges: true });
+    // Flush immediately so deletion propagates cleanly to vault + cloud
+    void this.saveAllToRepositoryNow().catch(() => {});
+  }
+
+  /**
+   * Hapus tanda tombstone ketika pengguna memulihkan data melalui tombol Urungkan (Undo).
+   */
+  public clearTombstonesForIds(moduleKey: string, recordIds: string[]): void {
+    const store = readTombstones();
+    const bucket = store[moduleKey];
+    if (!bucket) return;
+    let changed = false;
+    recordIds.forEach(id => {
+      const clean = String(id || '').trim();
+      if (clean && bucket[clean] !== undefined) {
+        delete bucket[clean];
+        changed = true;
+      }
+    });
+    if (changed) {
+      store[moduleKey] = bucket;
+      writeTombstones(store);
+    }
+    this.lastLocalMutationMs = Date.now();
+    void this.saveAllToRepositoryNow().catch(() => {});
+  }
+
+  private async runPeriodicTwoMinuteAutoSave(): Promise<void> {
+    if (this.isCommitting || this.isSyncingCloud) return;
+    try {
+      const snap = await this.buildCurrentRepositorySnapshot();
+      const localChanged = snap.checksum !== this.lastSavedLocalChecksum;
+      const cloudBehind =
+        Boolean(this.currentFirebaseUser?.emailVerified) &&
+        snap.checksum !== this.lastKnownCloudMetaChecksum;
+
+      if (localChanged || cloudBehind || this.status.hasUnsavedChanges) {
+        await this.commitLocalAndScheduleCloud({
+          explicitUserTrigger: false,
+          saveKind: '2min_interval'
+        });
+      } else {
+        // Still confirm timestamp safely without triggering unnecessary cloud writes
+        this.emitStatus({
+          lastAutoSaveKind: '2min_interval',
+          hasUnsavedChanges: false,
+          nextAutoSaveAtMs: Date.now() + AUTO_SAVE_INTERVAL_MS
+        });
+      }
+    } catch {
+      // Non-fatal: retry automatically on next 2-minute tick
+    }
   }
 
   private async refreshFromOtherTab(): Promise<void> {
@@ -896,6 +1058,7 @@ class RepositorySyncEngine {
 
   private async commitLocalAndScheduleCloud(options: {
     explicitUserTrigger: boolean;
+    saveKind?: 'manual' | '2min_interval' | 'auto_edit' | 'tab_hide';
   }): Promise<{
     checksum: string;
     totalRecords: number;
@@ -916,37 +1079,47 @@ class RepositorySyncEngine {
       };
     }
 
+    const saveKind =
+      options.saveKind || (options.explicitUserTrigger ? 'manual' : 'auto_edit');
     this.isCommitting = true;
     this.emitStatus({ phase: 'saving', cloudError: null });
 
     try {
       const snap = await this.buildCurrentRepositorySnapshot();
 
-      // 1. Write to Internal IndexedDB Vault & Single Backup in 0.25s
+      // 1. Write to Internal IndexedDB Vault & Single Backup
       const vaultRes = await writeInternalVaultAndSingleBackupOnce({
         checksum: snap.checksum,
         totalRecords: snap.totalRecords,
         moduleCount: snap.modules.length,
         isCleared: snap.isCleared,
         modules: snap.modulesMap,
-        forceSingleBackupOverwrite: options.explicitUserTrigger
+        forceSingleBackupOverwrite: options.explicitUserTrigger || saveKind === '2min_interval'
       });
 
+      this.lastSavedLocalChecksum = vaultRes.meta.checksum;
       this.emitStatus({
         phase: 'saved',
         lastSavedAt: vaultRes.meta.savedAt,
         lastChecksum: vaultRes.meta.checksum,
         totalOperationalRecords: vaultRes.meta.totalRecords,
         isClearedZero: vaultRes.meta.isCleared,
-        singleBackupCount: 1
+        singleBackupCount: 1,
+        hasUnsavedChanges: false,
+        lastAutoSaveKind: saveKind,
+        nextAutoSaveAtMs: Date.now() + AUTO_SAVE_INTERVAL_MS
       });
       this.broadcastLocalSync(vaultRes.meta.checksum);
 
       let cloudSynced = false;
       const user = this.currentFirebaseUser || auth.currentUser;
       if (user && user.emailVerified) {
-        if (options.explicitUserTrigger) {
-          cloudSynced = await this.pushModulesTransactional(user, snap, true);
+        if (options.explicitUserTrigger || saveKind === '2min_interval') {
+          cloudSynced = await this.pushModulesTransactional(
+            user,
+            snap,
+            options.explicitUserTrigger
+          );
         } else if (
           this.lastKnownCloudMetaChecksum !== snap.checksum ||
           snap.isCleared !== Boolean(getInternalVaultMeta()?.isCleared)
@@ -1274,7 +1447,8 @@ class RepositorySyncEngine {
                   safeModKey,
                   basePayload || undefined,
                   compactPayload,
-                  remotePayload
+                  remotePayload,
+                  this.getDeletedIdSetForModule(safeModKey)
                 );
                 finalPayload = sanitizeForFirestore(
                   mergeRes.merged,
@@ -2038,7 +2212,8 @@ class RepositorySyncEngine {
             modKey,
             basePayload,
             localPayload,
-            remotePayload
+            remotePayload,
+            this.getDeletedIdSetForModule(modKey)
           );
           mergedToApply[modKey] = mergeRes.merged;
           conflictsMerged += mergeRes.conflictCount;
@@ -2139,39 +2314,63 @@ class RepositorySyncEngine {
 
         if (remoteRevision !== this.status.cloudRevision) {
           this.emitStatus({
-            cloudRevision: remoteRevision,
             ...(target.mode === 'workspace' && typeof data.schoolName === 'string'
               ? { activeWorkspaceName: data.schoolName }
               : {})
           });
         }
 
-        if (remoteDeviceId === localDeviceId && remoteChecksum === this.lastKnownCloudMetaChecksum) {
+        // Ignore echoes of our own writes or stale snapshots while local work is pending
+        if (remoteDeviceId === localDeviceId) {
+          if (remoteRevision > this.status.cloudRevision) {
+            this.emitStatus({ cloudRevision: remoteRevision });
+          }
+          return;
+        }
+        if (remoteChecksum === this.lastKnownCloudMetaChecksum) {
+          return;
+        }
+        if (this.isSyncingCloud || this.isCommitting || this.cloudDebounceTimer !== null) {
           return;
         }
 
+        // Never allow stale remote isCleared flag to erase active local work unexpectedly
         if (remoteCleared && !this.status.isClearedZero) {
-          clearEntireDatabaseToZero();
-          void resetInternalVaultToZero();
-          this.baseModulesMap = {};
-          this.lastKnownCloudMetaChecksum = remoteChecksum;
-          this.emitStatus({
-            phase: 'saved',
-            totalOperationalRecords: 0,
-            isClearedZero: true,
-            lastChecksum: remoteChecksum,
-            cloudSyncedAt: new Date().toISOString()
-          });
-          this.onHydratedCallback?.();
+          const remoteEpoch = Number(data.lastSyncEpochMs || 0);
+          const isClearlyNewerRemoteClear =
+            remoteRevision > this.status.cloudRevision &&
+            remoteEpoch > this.lastLocalMutationMs &&
+            this.status.totalOperationalRecords === 0;
+          if (isClearlyNewerRemoteClear) {
+            clearEntireDatabaseToZero();
+            void resetInternalVaultToZero();
+            this.baseModulesMap = {};
+            this.lastKnownCloudMetaChecksum = remoteChecksum;
+            this.emitStatus({
+              phase: 'saved',
+              totalOperationalRecords: 0,
+              isClearedZero: true,
+              lastChecksum: remoteChecksum,
+              cloudRevision: remoteRevision,
+              cloudSyncedAt: new Date().toISOString()
+            });
+            this.onHydratedCallback?.();
+          }
           return;
         }
+
+        const remoteEpoch = Number(data.lastSyncEpochMs || 0);
+        const remoteStrictlyNewer =
+          remoteRevision > this.status.cloudRevision ||
+          (remoteRevision === 0 && remoteEpoch > this.lastLocalMutationMs);
 
         if (
           !remoteCleared &&
           remoteChecksum &&
-          remoteChecksum !== this.status.lastChecksum &&
-          !this.isSyncingCloud
+          remoteStrictlyNewer &&
+          remoteChecksum !== this.status.lastChecksum
         ) {
+          this.emitStatus({ cloudRevision: remoteRevision });
           void this.pullFromCloudInternal(user, remoteChecksum, true);
         }
       },
