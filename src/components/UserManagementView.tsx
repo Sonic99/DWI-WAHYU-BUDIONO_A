@@ -1,5 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { User, UserRole } from '../types';
+import {
+  fetchRoleAuthStatus,
+  RoleAuthStatus,
+  rotateAdminCredential,
+  submitInitialAdminSetup
+} from '../services/roleAuthService';
 import { 
   Users, 
   ShieldCheck, 
@@ -13,12 +19,15 @@ import {
   Lock,
   Shield,
   Eye,
-  CheckCircle2
+  CheckCircle2,
+  AlertCircle
 } from 'lucide-react';
 
 interface UserManagementViewProps {
   users: User[];
   currentUser: User;
+  adminRoleToken?: string | null;
+  onAdminTokenChange?: (token: string | null) => void;
   onSaveUser: (user: User, isNew: boolean) => void;
   onSwitchUser: (user: User) => void;
 }
@@ -26,11 +35,34 @@ interface UserManagementViewProps {
 export const UserManagementView: React.FC<UserManagementViewProps> = ({
   users,
   currentUser,
+  adminRoleToken = null,
+  onAdminTokenChange,
   onSaveUser,
   onSwitchUser
 }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Server-side Admin role credential state
+  const [roleStatus, setRoleStatus] = useState<RoleAuthStatus | null>(null);
+  const [isAdminCredOpen, setIsAdminCredOpen] = useState(false);
+  const [adminUserDraft, setAdminUserDraft] = useState('admin');
+  const [adminPassDraft, setAdminPassDraft] = useState('');
+  const [adminPassConfirm, setAdminPassConfirm] = useState('');
+  const [isSavingAdminCred, setIsSavingAdminCred] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void fetchRoleAuthStatus().then(st => {
+      if (!active) return;
+      setRoleStatus(st);
+      setAdminUserDraft(st.adminUsername || 'admin');
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Form Fields
   const [username, setUsername] = useState('');
@@ -39,7 +71,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
   const [role, setRole] = useState<UserRole>('staf_agenda');
   const [jabatan, setJabatan] = useState('');
   const [email, setEmail] = useState('');
-  const [pin, setPin] = useState('123456');
+  const [pin, setPin] = useState('');
 
   const handleOpenAdd = () => {
     setEditingUser(null);
@@ -49,7 +81,8 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
     setRole('staf_agenda');
     setJabatan('Staf Administrasi Persuratan');
     setEmail('');
-    setPin('123456');
+    setPin('');
+    setNotice(null);
     setIsModalOpen(true);
   };
 
@@ -61,41 +94,108 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
     setRole(user.role);
     setJabatan(user.jabatan);
     setEmail(user.email);
-    setPin(user.pin);
+    setPin('');
+    setNotice(null);
     setIsModalOpen(true);
   };
 
   const handleToggleStatus = (user: User) => {
     if (user.id === currentUser.id) {
-      alert('Anda tidak dapat menonaktifkan akun yang sedang digunakan saat ini.');
+      setNotice({
+        type: 'error',
+        text: 'Anda tidak dapat menonaktifkan akun yang sedang digunakan saat ini.'
+      });
       return;
     }
     const updated = { ...user, isActive: !user.isActive };
     onSaveUser(updated, false);
+    setNotice({
+      type: 'success',
+      text: `Status akun ${user.username} diperbarui menjadi ${updated.isActive ? 'Aktif' : 'Nonaktif'}.`
+    });
+  };
+
+  const handleAdminCredSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setNotice(null);
+    if (adminPassDraft.length < 6) {
+      setNotice({ type: 'error', text: 'Kata sandi Admin minimal 6 karakter.' });
+      return;
+    }
+    if (adminPassDraft !== adminPassConfirm) {
+      setNotice({ type: 'error', text: 'Konfirmasi kata sandi Admin tidak cocok.' });
+      return;
+    }
+    setIsSavingAdminCred(true);
+    const cleanUser = adminUserDraft.trim() || 'admin';
+    const res =
+      roleStatus?.source === 'unset'
+        ? await submitInitialAdminSetup({ username: cleanUser, passcode: adminPassDraft })
+        : await rotateAdminCredential({
+            token: adminRoleToken || '',
+            username: cleanUser,
+            passcode: adminPassDraft
+          });
+    setIsSavingAdminCred(false);
+
+    if (!res.ok) {
+      setNotice({ type: 'error', text: res.message || 'Gagal memperbarui kredensial Admin.' });
+      return;
+    }
+    if (res.token) {
+      onAdminTokenChange?.(res.token);
+    }
+    setRoleStatus({
+      roleAccessEnabled: true,
+      configured: true,
+      source: res.source || 'claimed',
+      adminUsername: res.adminUsername || cleanUser
+    });
+    const adminAcc = users.find(u => u.role === 'admin_tu');
+    if (adminAcc && res.adminUsername && res.adminUsername !== adminAcc.username) {
+      onSaveUser({ ...adminAcc, username: res.adminUsername }, false);
+    }
+    setAdminPassDraft('');
+    setAdminPassConfirm('');
+    setIsAdminCredOpen(false);
+    setNotice({
+      type: 'success',
+      text: 'Kredensial Admin berhasil diperbarui dan disimpan terenkripsi di server.'
+    });
   };
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !username.trim()) {
-      alert('Lengkapi nama dan username pengguna.');
+      setNotice({ type: 'error', text: 'Lengkapi nama dan username pengguna.' });
       return;
     }
 
     const isNew = !editingUser;
+    const cleanPin = pin.trim();
+    if (isNew && role !== 'admin_tu' && cleanPin.length < 4) {
+      setNotice({ type: 'error', text: 'PIN keamanan pengguna baru minimal 4 karakter.' });
+      return;
+    }
+
     const userToSave: User = {
       id: editingUser ? editingUser.id : `usr-${Date.now()}`,
-      username: username.trim().toLowerCase(),
+      username: username.trim(),
       name: name.trim(),
       nip: nip.trim(),
       role,
       jabatan: jabatan.trim(),
       email: email.trim(),
       isActive: editingUser ? editingUser.isActive : true,
-      pin: pin.trim() || '123456'
+      pin: cleanPin || editingUser?.pin || ''
     };
 
     onSaveUser(userToSave, isNew);
     setIsModalOpen(false);
+    setNotice({
+      type: 'success',
+      text: isNew ? `Akun ${userToSave.username} ditambahkan.` : `Akun ${userToSave.username} diperbarui.`
+    });
   };
 
   return (
@@ -112,12 +212,154 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
         </div>
 
         <button
+          type="button"
           onClick={handleOpenAdd}
-          className="px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded flex items-center gap-1.5 transition-colors shadow-xs whitespace-nowrap"
+          className="px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded flex items-center gap-1.5 transition-colors shadow-xs whitespace-nowrap cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           <span>Tambah Akun Pegawai</span>
         </button>
+      </div>
+
+      {notice && (
+        <div
+          className={`p-3 rounded-lg border text-xs font-medium flex items-center justify-between gap-2 ${
+            notice.type === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {notice.type === 'error' ? (
+              <AlertCircle className="w-4 h-4 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            )}
+            <span>{notice.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="p-0.5 rounded hover:bg-black/5 cursor-pointer"
+            aria-label="Tutup pesan"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Server-Verified Admin Credential Card */}
+      <div className="bg-white border border-slate-200 rounded-lg p-5 shadow-xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-lg bg-slate-900 text-amber-400 flex items-center justify-center shrink-0">
+              <KeyRound className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="text-xs font-bold text-slate-900 flex items-center gap-2">
+                <span>Keamanan Akses Admin (RBAC Aktif)</span>
+                <span
+                  className={`text-[10px] px-2 py-0.5 rounded font-bold ${
+                    roleStatus?.configured
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-amber-100 text-amber-900'
+                  }`}
+                >
+                  {roleStatus?.source === 'env'
+                    ? 'Terkunci Secret Server'
+                    : roleStatus?.source === 'claimed'
+                      ? 'Terenkripsi Server'
+                      : 'Perlu Setup Awal'}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-600 mt-0.5">
+                Username Admin aktif: <strong className="font-mono text-slate-900">{roleStatus?.adminUsername || 'admin'}</strong>{' '}
+                · Verifikasi dilakukan di server dengan sesi token sementara di memori.
+              </p>
+            </div>
+          </div>
+
+          {roleStatus?.source !== 'env' && (
+            <button
+              type="button"
+              onClick={() => setIsAdminCredOpen(prev => !prev)}
+              className="px-3 py-1.5 text-xs font-semibold border border-slate-300 bg-white hover:bg-slate-50 rounded text-slate-800 flex items-center gap-1.5 cursor-pointer"
+            >
+              <Lock className="w-3.5 h-3.5 text-blue-700" />
+              <span>
+                {roleStatus?.source === 'unset'
+                  ? 'Setup Kata Sandi Admin'
+                  : 'Ganti Kata Sandi Admin'}
+              </span>
+            </button>
+          )}
+        </div>
+
+        {roleStatus?.source === 'env' && (
+          <p className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded p-2.5">
+            Kata sandi Admin dikelola melalui environment secret <strong className="font-mono">ADMIN_ACCESS_PASSCODE</strong>. Untuk menggantinya, perbarui di <strong>Settings → Secrets</strong>.
+          </p>
+        )}
+
+        {isAdminCredOpen && roleStatus?.source !== 'env' && (
+          <form
+            onSubmit={e => void handleAdminCredSubmit(e)}
+            className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-3 border-t border-slate-100 text-xs items-end"
+          >
+            <div>
+              <label className="block text-slate-700 font-semibold mb-1">Username Admin</label>
+              <input
+                type="text"
+                autoComplete="username"
+                value={adminUserDraft}
+                onChange={e => setAdminUserDraft(e.target.value)}
+                className="w-full px-3 py-1.5 border border-slate-300 rounded font-mono bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-700 font-semibold mb-1">
+                Kata Sandi Admin Baru
+              </label>
+              <input
+                type="password"
+                autoComplete="new-password"
+                value={adminPassDraft}
+                onChange={e => setAdminPassDraft(e.target.value)}
+                placeholder="Min. 6 karakter"
+                className="w-full px-3 py-1.5 border border-slate-300 rounded font-mono bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-700 font-semibold mb-1">
+                Konfirmasi Kata Sandi
+              </label>
+              <input
+                type="password"
+                autoComplete="new-password"
+                value={adminPassConfirm}
+                onChange={e => setAdminPassConfirm(e.target.value)}
+                placeholder="Ulangi kata sandi"
+                className="w-full px-3 py-1.5 border border-slate-300 rounded font-mono bg-white"
+              />
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="submit"
+                disabled={isSavingAdminCred}
+                className="px-4 py-1.5 bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 text-white rounded font-bold cursor-pointer whitespace-nowrap"
+              >
+                {isSavingAdminCred ? 'Menyimpan...' : 'Simpan'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsAdminCredOpen(false)}
+                className="px-3 py-1.5 border border-slate-300 rounded text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Batal
+              </button>
+            </div>
+          </form>
+        )}
       </div>
 
       {/* Role Matrix Card */}
@@ -356,13 +598,15 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
 
                 <div>
                   <label className="block text-slate-700 font-semibold mb-1">
-                    PIN Keamanan (6 Digit):
+                    {editingUser ? 'PIN Baru (kosongkan jika tetap):' : 'PIN Keamanan:'}
                   </label>
                   <input
                     type="password"
-                    maxLength={6}
+                    autoComplete="new-password"
+                    maxLength={12}
                     value={pin}
                     onChange={e => setPin(e.target.value)}
+                    placeholder={editingUser ? '••••••' : 'Min. 4 digit'}
                     className="w-full px-3 py-1.5 border border-slate-300 rounded focus:ring-1 focus:ring-blue-500 font-mono text-center tracking-widest"
                   />
                 </div>

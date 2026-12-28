@@ -576,7 +576,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Full-height Sliding Sidebar */}
       <aside
-        className={`no-print print:hidden fixed inset-y-0 left-0 z-40 h-screen md:relative md:inset-auto md:z-30 md:h-full min-h-0 shrink-0 bg-slate-900 border-r border-slate-800 text-slate-300 flex flex-col select-none transition-[width,transform] duration-250 ease-out ${
+        className={`no-print print:hidden fixed inset-y-0 left-0 z-40 h-screen md:relative md:inset-auto md:z-30 md:h-full min-h-0 shrink-0 bg-gradient-to-b from-sky-900/95 via-blue-950/95 to-teal-950/95 backdrop-blur-md border-r border-sky-300/25 shadow-[10px_0_28px_-14px_rgba(3,105,161,0.45)] text-sky-50 flex flex-col select-none transition-[width,transform] duration-250 ease-out ${
           isOpen ? 'w-72 md:w-[272px] translate-x-0' : 'w-72 -translate-x-full md:translate-x-0 md:w-[68px]'
         }`}
       >
@@ -585,7 +585,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           type="button"
           onClick={onToggle}
           title={isOpen ? 'Ciutkan Menu Samping (Ctrl+B)' : 'Perluas Menu Samping (Ctrl+B)'}
-          className="hidden md:flex absolute -right-3.5 top-4 z-50 w-7 h-7 bg-slate-800 hover:bg-blue-600 text-slate-200 hover:text-white border border-slate-600 hover:border-blue-500 rounded-full shadow-lg items-center justify-center transition-all cursor-pointer"
+          className="hidden md:flex absolute -right-3.5 top-4 z-50 w-7 h-7 bg-gradient-to-b from-sky-500 to-blue-700 hover:from-sky-400 hover:to-blue-600 text-white border border-sky-200/70 rounded-full shadow-[0_4px_12px_rgba(2,132,199,0.5),inset_0_1.5px_0_rgba(255,255,255,0.45)] items-center justify-center transition-all cursor-pointer active:translate-y-0.5"
         >
           {isOpen ? (
             <ChevronLeft className="w-4 h-4" />
@@ -595,7 +595,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
 
         {/* PINNED TOP HEADER + SEARCH + SAVE */}
-        <div className="shrink-0 px-2.5 pt-3 pb-2.5 border-b border-slate-800/90 space-y-2.5 bg-slate-900">
+        <div className="shrink-0 px-2.5 pt-3 pb-2.5 border-b border-sky-300/20 space-y-2.5 bg-sky-900/40">
           {isOpen ? (
             <>
               <div className="flex items-center justify-between px-1">

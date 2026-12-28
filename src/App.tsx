@@ -4,6 +4,9 @@
  */
 
 import React, { useState, useEffect, useMemo } from 'react';
+import gedungSman9Watermark from './assets/images/gedung_sman9_surabaya_watermark_1798211563041.jpg';
+import { GlobalMusicPlayer } from './components/GlobalMusicPlayer';
+import { CollaborationModal } from './components/CollaborationModal';
 import { 
   User, 
   SuratMasuk, 
@@ -146,7 +149,8 @@ import {
   Save,
   CheckCircle2,
   X,
-  ArrowRightLeft
+  ArrowRightLeft,
+  ShieldCheck
 } from 'lucide-react';
 
 interface ViewErrorBoundaryProps {
@@ -355,7 +359,10 @@ export default function App() {
   const [disposisiSurat, setDisposisiSurat] = useState<SuratMasuk | null>(null);
   const [printConfig, setPrintConfig] = useState<PrintConfig | null>(null);
   const [isSwitchUserOpen, setIsSwitchUserOpen] = useState(false);
+  const [switchUserFocusAdmin, setSwitchUserFocusAdmin] = useState(false);
+  const [adminRoleToken, setAdminRoleToken] = useState<string | null>(null);
   const [isWebAddressModalOpen, setIsWebAddressModalOpen] = useState(false);
+  const [isCollabModalOpen, setIsCollabModalOpen] = useState(false);
 
   const hasEditedStrukturRef = React.useRef(false);
   const hasEditedGtkRef = React.useRef(false);
@@ -415,6 +422,11 @@ export default function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Keep live presence context synchronized with active operator & menu tab
+  useEffect(() => {
+    repositorySyncEngine.setPresenceContext(currentUser.name, currentUser.role, currentTab);
+  }, [currentUser.name, currentUser.role, currentTab]);
 
   // Save sidebar preference
   const toggleSidebar = () => {
@@ -520,9 +532,23 @@ export default function App() {
   };
 
   // User Switcher & Management
-  const handleSwitchUser = (user: User) => {
+  const handleSwitchUser = (user: User, roleToken?: string | null) => {
     saveStoredCurrentUser(user);
     setCurrentUser(user);
+    if (user.role === 'admin_tu') {
+      if (roleToken !== undefined) {
+        setAdminRoleToken(roleToken);
+      }
+      // Keep stored admin user record synced if username was set during initial claim
+      const matched = users.find(u => u.id === user.id);
+      if (matched && matched.username !== user.username) {
+        const nextUsers = users.map(u => (u.id === user.id ? { ...u, username: user.username } : u));
+        saveStoredUsers(nextUsers);
+        setUsers(nextUsers);
+      }
+    } else {
+      setAdminRoleToken(null);
+    }
     appendAuditLog('LOGIN_SISTEM', `Beralih sesi login sebagai ${user.name} (${user.jabatan}).`);
     setAuditLogs(getStoredAuditLogs());
   };
@@ -967,14 +993,17 @@ export default function App() {
   }
 
   return (
-    <div className="h-screen overflow-hidden bg-slate-100 flex flex-col text-slate-800 font-sans print:bg-white print:h-auto print:min-h-0 print:overflow-visible">
+    <div className="h-screen overflow-hidden bg-gradient-to-br from-sky-100/80 via-cyan-50/70 to-amber-50/60 flex flex-col text-slate-800 font-sans print:bg-white print:bg-none print:h-auto print:min-h-0 print:overflow-visible">
       {/* Top Header Bar */}
       {!isFocusMode && (
         <Header
           currentTab={currentTab}
           onNavigate={setCurrentTab}
           currentUser={currentUser}
-          onOpenSwitchUser={() => setIsSwitchUserOpen(true)}
+          onOpenSwitchUser={() => {
+            setSwitchUserFocusAdmin(false);
+            setIsSwitchUserOpen(true);
+          }}
           onQuickAdd={() => setCurrentTab('surat-masuk')}
           profile={schoolProfile}
           isSidebarOpen={isSidebarOpen}
@@ -989,6 +1018,7 @@ export default function App() {
             setCurrentTab('backup-restore');
             setRepoScrollTrigger(v => v + 1);
           }}
+          onOpenCollaboration={() => setIsCollabModalOpen(true)}
           isSubToolbarOpen={isSubToolbarOpen}
           onToggleSubToolbar={toggleSubToolbar}
         />
@@ -996,7 +1026,7 @@ export default function App() {
 
       {/* Dynamic Sub-Toolbar Strip */}
       {!isFocusMode && isSubToolbarOpen && (
-      <div className="no-print print:hidden bg-white border-b border-slate-200 px-4 md:px-6 py-2 flex flex-wrap items-center justify-between gap-3 text-xs select-none shadow-xs sticky top-0 md:static z-20">
+      <div className="no-print print:hidden glass-toolbar px-4 md:px-6 py-2 flex flex-wrap items-center justify-between gap-3 text-xs select-none sticky top-0 md:static z-20">
         {/* Left: Dynamic Sliding Toggle & Breadcrumb */}
         <div className="flex items-center gap-3">
           <button
@@ -1177,9 +1207,25 @@ export default function App() {
           />
         )}
 
+        {/* Watermark Gedung SMA Negeri 9 Surabaya (Full-Screen Architectural Backdrop) */}
+        <div
+          aria-hidden="true"
+          className="campus-watermark-layer no-print print:hidden pointer-events-none select-none absolute inset-0 z-0 overflow-hidden"
+        >
+          <img
+            src={gedungSman9Watermark}
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            className="campus-watermark-img w-full h-full object-cover object-center opacity-[0.22]"
+          />
+          <div className="absolute inset-0 bg-gradient-to-br from-sky-50/58 via-white/25 to-amber-50/48" />
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_30%,rgba(224,242,254,0.68)_100%)]" />
+        </div>
+
         {/* Content Area */}
-        <main className="flex-1 min-h-0 overflow-y-auto main-scroll p-4 md:p-6 lg:p-8 transition-all duration-300 print:overflow-visible print:p-0 print:bg-white">
-          <div className="max-w-7xl mx-auto print:max-w-none print:w-full print:m-0">
+        <main className="relative z-10 flex-1 min-h-0 overflow-y-auto main-scroll p-4 md:p-6 lg:p-8 pb-24 transition-all duration-300 print:overflow-visible print:p-0 print:bg-white">
+          <div className="max-w-7xl mx-auto perspective-stage print:max-w-none print:w-full print:m-0">
             {appBannerMessage && (
               <div
                 className={`no-print print:hidden mb-4 p-3 rounded-lg border text-xs flex items-center justify-between gap-2 ${
@@ -1711,32 +1757,112 @@ export default function App() {
               />
             )}
 
-            {/* View 7: Manajemen Hak Akses Pengguna */}
-            {currentTab === 'manajemen-pengguna' && (
-              <UserManagementView
-                users={users}
-                currentUser={currentUser}
-                onSaveUser={handleSaveUser}
-                onSwitchUser={handleSwitchUser}
-              />
-            )}
+            {/* View 7: Manajemen Hak Akses Pengguna (RBAC Server-Verified Admin) */}
+            {currentTab === 'manajemen-pengguna' &&
+              (currentUser.role === 'admin_tu' && adminRoleToken ? (
+                <UserManagementView
+                  users={users}
+                  currentUser={currentUser}
+                  adminRoleToken={adminRoleToken}
+                  onAdminTokenChange={setAdminRoleToken}
+                  onSaveUser={handleSaveUser}
+                  onSwitchUser={u => handleSwitchUser(u)}
+                />
+              ) : (
+                <div className="bg-white border border-slate-200 rounded-xl p-8 max-w-lg mx-auto my-8 text-center space-y-4 shadow-xs">
+                  <div className="w-12 h-12 rounded-xl bg-slate-900 text-amber-400 flex items-center justify-center mx-auto">
+                    <ShieldCheck className="w-6 h-6" />
+                  </div>
+                  <div className="space-y-1">
+                    <h2 className="text-base font-bold text-slate-900">
+                      Akses Terbatas — Khusus Administrator
+                    </h2>
+                    <p className="text-xs text-slate-600">
+                      Menu <strong>Manajemen Hak Akses</strong> memerlukan sesi peran <strong>Admin (admin_tu)</strong> yang terverifikasi di server.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSwitchUserFocusAdmin(true);
+                      setIsSwitchUserOpen(true);
+                    }}
+                    className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold cursor-pointer inline-flex items-center gap-2"
+                  >
+                    <ShieldCheck className="w-4 h-4 text-amber-400" />
+                    <span>Verifikasi / Aktivasi Akses Admin</span>
+                  </button>
+                </div>
+              ))}
 
-            {/* View 8: Profil Sekolah & Konfigurasi Kop Surat */}
-            {currentTab === 'profil-sekolah' && (
-              <SchoolProfileView
-                profile={schoolProfile}
-                currentUser={currentUser}
-                onSaveProfile={handleSaveSchoolProfile}
-              />
-            )}
+            {/* View 8: Profil Sekolah & Konfigurasi Kop Surat (Admin Only) */}
+            {currentTab === 'profil-sekolah' &&
+              (currentUser.role === 'admin_tu' && adminRoleToken ? (
+                <SchoolProfileView
+                  profile={schoolProfile}
+                  currentUser={currentUser}
+                  onSaveProfile={handleSaveSchoolProfile}
+                />
+              ) : (
+                <div className="bg-white border border-slate-200 rounded-xl p-8 max-w-lg mx-auto my-8 text-center space-y-4 shadow-xs">
+                  <div className="w-12 h-12 rounded-xl bg-slate-900 text-amber-400 flex items-center justify-center mx-auto">
+                    <ShieldCheck className="w-6 h-6" />
+                  </div>
+                  <div className="space-y-1">
+                    <h2 className="text-base font-bold text-slate-900">
+                      Akses Terbatas — Khusus Administrator
+                    </h2>
+                    <p className="text-xs text-slate-600">
+                      Menu <strong>Profil &amp; Konfigurasi Kop</strong> memerlukan verifikasi peran <strong>Admin (admin_tu)</strong>.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSwitchUserFocusAdmin(true);
+                      setIsSwitchUserOpen(true);
+                    }}
+                    className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold cursor-pointer inline-flex items-center gap-2"
+                  >
+                    <ShieldCheck className="w-4 h-4 text-amber-400" />
+                    <span>Verifikasi / Aktivasi Akses Admin</span>
+                  </button>
+                </div>
+              ))}
 
-            {/* View 9: Log Aktivitas Audit */}
-            {currentTab === 'audit-log' && (
-              <AuditLogView
-                logs={auditLogs}
-                currentUser={currentUser}
-              />
-            )}
+            {/* View 9: Log Aktivitas Audit (Admin Only) */}
+            {currentTab === 'audit-log' &&
+              (currentUser.role === 'admin_tu' && adminRoleToken ? (
+                <AuditLogView
+                  logs={auditLogs}
+                  currentUser={currentUser}
+                />
+              ) : (
+                <div className="bg-white border border-slate-200 rounded-xl p-8 max-w-lg mx-auto my-8 text-center space-y-4 shadow-xs">
+                  <div className="w-12 h-12 rounded-xl bg-slate-900 text-amber-400 flex items-center justify-center mx-auto">
+                    <ShieldCheck className="w-6 h-6" />
+                  </div>
+                  <div className="space-y-1">
+                    <h2 className="text-base font-bold text-slate-900">
+                      Akses Terbatas — Khusus Administrator
+                    </h2>
+                    <p className="text-xs text-slate-600">
+                      Menu <strong>Log Aktivitas &amp; Keamanan</strong> memerlukan verifikasi peran <strong>Admin (admin_tu)</strong>.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSwitchUserFocusAdmin(true);
+                      setIsSwitchUserOpen(true);
+                    }}
+                    className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold cursor-pointer inline-flex items-center gap-2"
+                  >
+                    <ShieldCheck className="w-4 h-4 text-amber-400" />
+                    <span>Verifikasi / Aktivasi Akses Admin</span>
+                  </button>
+                </div>
+              ))}
             </ViewErrorBoundary>
           </div>
         </main>
@@ -1768,13 +1894,24 @@ export default function App() {
         />
       )}
 
-      {/* User Switcher Modal for Easy Role Testing */}
+      {/* User Switcher Modal with Server-Verified Admin Role Access */}
       {isSwitchUserOpen && (
         <UserSwitcherModal
           users={users}
           currentUser={currentUser}
+          focusAdmin={switchUserFocusAdmin}
+          adminRoleToken={adminRoleToken}
           onSelectUser={handleSwitchUser}
-          onClose={() => setIsSwitchUserOpen(false)}
+          onAdminUsernameSynced={newUsername => {
+            const adminAcc = users.find(u => u.role === 'admin_tu');
+            if (adminAcc && adminAcc.username !== newUsername) {
+              handleSaveUser({ ...adminAcc, username: newUsername }, false);
+            }
+          }}
+          onClose={() => {
+            setIsSwitchUserOpen(false);
+            setSwitchUserFocusAdmin(false);
+          }}
         />
       )}
 
@@ -1796,6 +1933,17 @@ export default function App() {
         initialIncomingCode={incomingPairingCode}
         onInitialCodeConsumed={() => setIncomingPairingCode(null)}
       />
+      {/* Multi-User Parallel Collaboration Modal (10+ Concurrent Users) */}
+      <CollaborationModal
+        isOpen={isCollabModalOpen}
+        onClose={() => setIsCollabModalOpen(false)}
+        repoStatus={repoStatus}
+        onSignInGoogle={() => void handleSignInGoogle()}
+        onDataMerged={reloadAllData}
+        schoolNameDefault={schoolProfile.namaSekolah || 'SMA Negeri 9 Surabaya'}
+      />
+      {/* Persistent Global Ambient & Random Music Player (All Pages) */}
+      <GlobalMusicPlayer />
     </div>
   );
 }

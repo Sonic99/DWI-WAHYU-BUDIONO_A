@@ -161,3 +161,564 @@
 .main-scroll::-webkit-scrollbar-thumb:hover {
   background-color: #94a3b8;
 }
+
+/* ============================================================================
+ * SMAN 9 SURABAYA — Architectural Watermark & 3D Depth UI System
+ * Compositor-only transforms, crisp single-elevation shadows, full print &
+ * reduced-motion hygiene.
+ * ========================================================================== */
+
+@keyframes campusAmbientDrift {
+  0% {
+    transform: scale(1.04) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.08) translate3d(-0.6%, -0.5%, 0);
+  }
+  100% {
+    transform: scale(1.04) translate3d(0, 0, 0);
+  }
+}
+
+.campus-watermark-img {
+  filter: saturate(0.72) contrast(1.05) brightness(1.03);
+  transform: scale(1.04) translate3d(0, 0, 0);
+  will-change: transform;
+  animation: campusAmbientDrift 28s ease-in-out infinite;
+}
+
+.perspective-stage {
+  perspective: 1200px;
+}
+
+.hero-3d-frame {
+  position: relative;
+  transform-style: preserve-3d;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  box-shadow:
+    0 20px 38px -18px rgba(15, 23, 42, 0.55),
+    0 8px 16px -10px rgba(15, 23, 42, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  transition:
+    transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.hero-3d-frame:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 26px 46px -20px rgba(15, 23, 42, 0.62),
+    0 12px 22px -12px rgba(15, 23, 42, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.card-3d {
+  position: relative;
+  background: rgba(255, 255, 255, 0.88);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.9) inset,
+    0 10px 26px -14px rgba(15, 23, 42, 0.22),
+    0 3px 8px -3px rgba(15, 23, 42, 0.1),
+    0 0 0 1px rgba(148, 163, 184, 0.28);
+  transform-style: preserve-3d;
+  transition:
+    transform 190ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 190ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 190ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.card-3d:hover {
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.95) inset,
+    0 18px 34px -16px rgba(15, 23, 42, 0.28),
+    0 6px 14px -5px rgba(15, 23, 42, 0.14),
+    0 0 0 1px rgba(59, 130, 246, 0.32);
+}
+
+.tilt-card-3d {
+  transform: perspective(1000px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(var(--ty, 0px));
+  will-change: transform;
+}
+
+.tilt-card-3d::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: var(--glare-opacity, 0);
+  background: radial-gradient(
+    260px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(255, 255, 255, 0.5),
+    rgba(255, 255, 255, 0) 68%
+  );
+  transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.tilt-float-layer {
+  transform: translateZ(18px);
+}
+
+.card-3d-dark {
+  position: relative;
+  border: 1px solid rgba(96, 165, 250, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 18px 36px -18px rgba(15, 23, 42, 0.62),
+    0 6px 14px -8px rgba(15, 23, 42, 0.42);
+  transform-style: preserve-3d;
+  transition:
+    transform 190ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 190ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.card-3d-dark:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 24px 42px -18px rgba(15, 23, 42, 0.7),
+    0 10px 20px -10px rgba(15, 23, 42, 0.45);
+}
+
+.icon-tile-3d {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.75),
+    0 4px 10px -4px rgba(15, 23, 42, 0.22),
+    0 1px 0 rgba(15, 23, 42, 0.08);
+}
+
+.btn-3d {
+  position: relative;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 3px 0 rgba(15, 23, 42, 0.2),
+    0 8px 16px -8px rgba(15, 23, 42, 0.34);
+  transition:
+    transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 150ms ease;
+}
+
+.btn-3d:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 4px 0 rgba(15, 23, 42, 0.22),
+    0 12px 20px -10px rgba(15, 23, 42, 0.42);
+}
+
+.btn-3d:active {
+  transform: translateY(1.5px);
+  box-shadow:
+    inset 0 1px 2px rgba(15, 23, 42, 0.16),
+    0 1px 0 rgba(15, 23, 42, 0.22),
+    0 4px 8px -4px rgba(15, 23, 42, 0.24);
+}
+
+.glass-toolbar {
+  background: rgba(255, 255, 255, 0.84);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(203, 213, 225, 0.8);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 6px 18px -12px rgba(15, 23, 42, 0.18);
+}
+
+.glass-surface {
+  background: rgba(255, 255, 255, 0.88);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .campus-watermark-img {
+    animation: none !important;
+    transform: scale(1.02) !important;
+  }
+  .tilt-card-3d,
+  .hero-3d-frame:hover,
+  .card-3d-dark:hover,
+  .btn-3d:hover,
+  .btn-3d:active {
+    transform: none !important;
+    transition: none !important;
+  }
+  .tilt-card-3d::after {
+    display: none !important;
+  }
+}
+
+@media print {
+  .campus-watermark-layer,
+  .campus-watermark-img {
+    display: none !important;
+  }
+  .card-3d,
+  .card-3d-dark,
+  .hero-3d-frame,
+  .glass-surface,
+  .glass-toolbar,
+  .tilt-card-3d,
+  .btn-3d,
+  .icon-tile-3d {
+    transform: none !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  .tilt-card-3d::after {
+    display: none !important;
+  }
+}
+
+/* ============================================================================
+ * Global Raised 3D Embossed Buttons & Soft-Bright Alert Design System
+ * Applied across ALL zones (Header, Sub-Toolbar, Sidebar, Main, Modals, Dock).
+ * NOTE: Generic card wrappers avoid `transform` so `position: fixed` modals
+ * nested inside pages never get clipped or re-anchored.
+ * ========================================================================== */
+
+@media screen {
+  /* ---- Soft Bright Pearl-Frosted Cards Across ALL Pages ---- */
+  main .bg-white.border.rounded-lg:not(.suket-a4-sheet):not(.ijin-page):not(.print-container):not([data-print-sheet]):not(.no-glass):not([role="dialog"]),
+  main .bg-white.border.rounded-xl:not(.suket-a4-sheet):not(.ijin-page):not(.print-container):not([data-print-sheet]):not(.no-glass):not([role="dialog"]),
+  main .bg-white.border.rounded-2xl:not(.suket-a4-sheet):not(.ijin-page):not(.print-container):not([data-print-sheet]):not(.no-glass):not([role="dialog"]) {
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.93) 0%,
+      rgba(248, 252, 255, 0.86) 100%
+    );
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    border-color: rgba(186, 230, 253, 0.78);
+    box-shadow:
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.98),
+      inset 0 -1px 0 rgba(14, 165, 233, 0.08),
+      0 10px 24px -15px rgba(14, 116, 144, 0.24),
+      0 3px 8px -3px rgba(15, 23, 42, 0.09);
+    transition:
+      box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 180ms ease;
+  }
+
+  main .bg-white.border.rounded-lg:not(.suket-a4-sheet):not(.ijin-page):not(.print-container):not([data-print-sheet]):not(.no-glass):not([role="dialog"]):hover,
+  main .bg-white.border.rounded-xl:not(.suket-a4-sheet):not(.ijin-page):not(.print-container):not([data-print-sheet]):not(.no-glass):not([role="dialog"]):hover,
+  main .bg-white.border.rounded-2xl:not(.suket-a4-sheet):not(.ijin-page):not(.print-container):not([data-print-sheet]):not(.no-glass):not([role="dialog"]):hover {
+    border-color: rgba(56, 189, 248, 0.7);
+    box-shadow:
+      inset 0 1.5px 0 rgba(255, 255, 255, 1),
+      inset 0 -1.5px 0 rgba(2, 132, 199, 0.14),
+      0 16px 32px -16px rgba(2, 132, 199, 0.28),
+      0 5px 12px -4px rgba(15, 23, 42, 0.11);
+  }
+
+  /* ---- Tactile Recessed Form Fields with Crisp Alert Focus Ring ---- */
+  main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]),
+  main select,
+  main textarea,
+  [role="dialog"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]),
+  [role="dialog"] select,
+  [role="dialog"] textarea {
+    background-color: #ffffff;
+    border-color: #bae6fd;
+    box-shadow:
+      inset 0 1.5px 3px rgba(15, 23, 42, 0.07),
+      0 1px 0 rgba(255, 255, 255, 0.9);
+    transition:
+      border-color 150ms ease,
+      box-shadow 150ms ease,
+      background-color 150ms ease;
+  }
+
+  main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):focus,
+  main select:focus,
+  main textarea:focus,
+  [role="dialog"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):focus,
+  [role="dialog"] select:focus,
+  [role="dialog"] textarea:focus {
+    background-color: #f0f9ff;
+    border-color: #0284c7;
+    outline: none;
+    box-shadow:
+      inset 0 1px 2px rgba(2, 132, 199, 0.08),
+      0 0 0 3px rgba(56, 189, 246, 0.3);
+  }
+
+  /* Preserve pure opaque white print sheets */
+  main .suket-a4-sheet,
+  main .ijin-page,
+  main .print-container {
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  /* ---- Global Raised 3D Embossed Buttons Across ALL Zones ---- */
+  :is(header, aside, main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]).bg-blue-600,
+  :is(header, aside, main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]).bg-blue-700,
+  :is(header, aside, main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]).bg-sky-600,
+  :is(header, aside, main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]).bg-sky-500 {
+    background-image: linear-gradient(180deg, #38bdf8 0%, #2563eb 52%, #1d4ed8 100%);
+    border-color: rgba(186, 230, 253, 0.55);
+    box-shadow:
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.5),
+      inset 0 -1.5px 0 rgba(30, 58, 138, 0.28),
+      0 3px 0 #1e40af,
+      0 8px 16px -6px rgba(37, 99, 235, 0.44);
+    transition:
+      transform 130ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 130ms cubic-bezier(0.16, 1, 0.3, 1),
+      filter 130ms ease;
+  }
+
+  :is(header, aside, main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]).bg-emerald-600,
+  :is(header, aside, main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]).bg-emerald-500,
+  :is(header, aside, main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]).bg-teal-600 {
+    background-image: linear-gradient(180deg, #34d399 0%, #10b981 50%, #059669 100%);
+    border-color: rgba(167, 243, 208, 0.65);
+    box-shadow:
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.52),
+      inset 0 -1.5px 0 rgba(6, 78, 59, 0.24),
+      0 3px 0 #047857,
+      0 8px 16px -6px rgba(5, 150, 105, 0.4);
+    transition:
+      transform 130ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 130ms cubic-bezier(0.16, 1, 0.3, 1),
+      filter 130ms ease;
+  }
+
+  :is(header, aside, main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]).bg-amber-400,
+  :is(header, aside, main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]).bg-amber-500,
+  :is(header, aside, main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]).bg-yellow-400 {
+    background-image: linear-gradient(180deg, #fef08a 0%, #fbbf24 55%, #f59e0b 100%);
+    border-color: rgba(254, 249, 195, 0.9);
+    color: #0f172a;
+    box-shadow:
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.72),
+      inset 0 -1.5px 0 rgba(146, 64, 14, 0.22),
+      0 3px 0 #d97706,
+      0 8px 16px -6px rgba(245, 158, 11, 0.44);
+    transition:
+      transform 130ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 130ms cubic-bezier(0.16, 1, 0.3, 1),
+      filter 130ms ease;
+  }
+
+  :is(header, aside, main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]).bg-rose-600,
+  :is(header, aside, main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]).bg-rose-500,
+  :is(header, aside, main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]).bg-red-600,
+  :is(header, aside, main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]).bg-red-500 {
+    background-image: linear-gradient(180deg, #fda4af 0%, #f43f5e 48%, #e11d48 100%);
+    border-color: rgba(254, 205, 211, 0.65);
+    box-shadow:
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.48),
+      inset 0 -1.5px 0 rgba(136, 19, 55, 0.25),
+      0 3px 0 #be123c,
+      0 8px 16px -6px rgba(225, 29, 72, 0.38);
+    transition:
+      transform 130ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 130ms cubic-bezier(0.16, 1, 0.3, 1),
+      filter 130ms ease;
+  }
+
+  :is(header, aside, main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]).bg-indigo-600,
+  :is(header, aside, main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]).bg-purple-600,
+  :is(header, aside, main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]).bg-violet-600 {
+    background-image: linear-gradient(180deg, #a5b4fc 0%, #6366f1 48%, #4f46e5 100%);
+    border-color: rgba(224, 231, 255, 0.6);
+    box-shadow:
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.48),
+      inset 0 -1.5px 0 rgba(49, 46, 129, 0.26),
+      0 3px 0 #4338ca,
+      0 8px 16px -6px rgba(79, 70, 229, 0.38);
+    transition:
+      transform 130ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 130ms cubic-bezier(0.16, 1, 0.3, 1),
+      filter 130ms ease;
+  }
+
+  :is(header, aside, main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]).bg-slate-900,
+  :is(header, aside, main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]).bg-slate-800 {
+    background-image: linear-gradient(180deg, #335c88 0%, #1e3a5f 55%, #0f2540 100%);
+    border-color: rgba(125, 211, 252, 0.32);
+    box-shadow:
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.28),
+      inset 0 -1.5px 0 rgba(2, 6, 23, 0.35),
+      0 3px 0 #0a192c,
+      0 8px 16px -6px rgba(15, 37, 64, 0.42);
+    transition:
+      transform 130ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 130ms cubic-bezier(0.16, 1, 0.3, 1),
+      filter 130ms ease;
+  }
+
+  /* Raised Soft-Bright Ceramic Buttons (White, Pastel Info/Warn/Success/Danger/Neutral) */
+  :is(main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]):is(.bg-white, .bg-slate-50, .bg-slate-100) {
+    background-image: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
+    border-color: #cbd5e1;
+    box-shadow:
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.98),
+      0 2.5px 0 #cbd5e1,
+      0 5px 10px -5px rgba(15, 23, 42, 0.16);
+    transition:
+      transform 130ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 130ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 130ms ease;
+  }
+
+  :is(main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]):is(.bg-blue-50, .bg-sky-50, .bg-cyan-50) {
+    background-image: linear-gradient(180deg, #f0f9ff 0%, #e0f2fe 100%);
+    border-color: #7dd3fc;
+    box-shadow:
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
+      0 2.5px 0 #7dd3fc,
+      0 5px 12px -5px rgba(14, 165, 233, 0.28);
+    transition:
+      transform 130ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 130ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  :is(main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]):is(.bg-emerald-50, .bg-teal-50) {
+    background-image: linear-gradient(180deg, #ecfdf5 0%, #d1fae5 100%);
+    border-color: #6ee7b7;
+    box-shadow:
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
+      0 2.5px 0 #6ee7b7,
+      0 5px 12px -5px rgba(16, 185, 129, 0.26);
+    transition:
+      transform 130ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 130ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  :is(main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]):is(.bg-amber-50, .bg-yellow-50) {
+    background-image: linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%);
+    border-color: #fcd34d;
+    box-shadow:
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
+      0 2.5px 0 #fcd34d,
+      0 5px 12px -5px rgba(245, 158, 11, 0.28);
+    transition:
+      transform 130ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 130ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  :is(main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]):is(.bg-purple-50, .bg-indigo-50) {
+    background-image: linear-gradient(180deg, #f5f3ff 0%, #ede9fe 100%);
+    border-color: #c4b5fd;
+    box-shadow:
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
+      0 2.5px 0 #c4b5fd,
+      0 5px 12px -5px rgba(139, 92, 246, 0.25);
+    transition:
+      transform 130ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 130ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  :is(main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]):is(.bg-rose-50, .bg-red-50) {
+    background-image: linear-gradient(180deg, #fff1f2 0%, #ffe4e6 100%);
+    border-color: #fda4af;
+    box-shadow:
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
+      0 2.5px 0 #fda4af,
+      0 5px 12px -5px rgba(244, 63, 94, 0.26);
+    transition:
+      transform 130ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 130ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  /* Universal Crisp Hover Lift & Tactile Press Down */
+  :is(header, aside, main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]):is(
+    .bg-blue-600, .bg-blue-700, .bg-sky-600, .bg-sky-500,
+    .bg-emerald-600, .bg-emerald-500, .bg-teal-600,
+    .bg-amber-400, .bg-amber-500, .bg-yellow-400,
+    .bg-rose-600, .bg-rose-500, .bg-red-600, .bg-red-500,
+    .bg-indigo-600, .bg-purple-600, .bg-violet-600,
+    .bg-slate-900, .bg-slate-800
+  ):hover {
+    transform: translateY(-1.5px);
+    filter: brightness(1.05);
+  }
+
+  :is(main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]):is(
+    .bg-white, .bg-slate-50, .bg-slate-100,
+    .bg-blue-50, .bg-sky-50, .bg-cyan-50,
+    .bg-emerald-50, .bg-teal-50,
+    .bg-amber-50, .bg-yellow-50,
+    .bg-purple-50, .bg-indigo-50,
+    .bg-rose-50, .bg-red-50
+  ):hover {
+    transform: translateY(-1px);
+    border-color: #38bdf8;
+    filter: brightness(1.02);
+  }
+
+  :is(header, aside, main, .glass-toolbar, [role="dialog"]) button:not(:disabled):not([aria-disabled="true"]):is(
+    .bg-blue-600, .bg-blue-700, .bg-sky-600, .bg-sky-500,
+    .bg-emerald-600, .bg-emerald-500, .bg-teal-600,
+    .bg-amber-400, .bg-amber-500, .bg-yellow-400,
+    .bg-rose-600, .bg-rose-500, .bg-red-600, .bg-red-500,
+    .bg-indigo-600, .bg-purple-600, .bg-violet-600,
+    .bg-slate-900, .bg-slate-800,
+    .bg-white, .bg-slate-50, .bg-slate-100,
+    .bg-blue-50, .bg-sky-50, .bg-cyan-50,
+    .bg-emerald-50, .bg-teal-50,
+    .bg-amber-50, .bg-yellow-50,
+    .bg-purple-50, .bg-indigo-50,
+    .bg-rose-50, .bg-red-50
+  ):active {
+    transform: translateY(2px);
+    box-shadow:
+      inset 0 1.5px 3px rgba(15, 23, 42, 0.2),
+      0 0.5px 0 rgba(15, 23, 42, 0.16);
+  }
+
+  /* Subtle Raised Highlight for Active Sidebar Navigation Item */
+  aside button.bg-blue-600,
+  aside button.bg-blue-600\/20,
+  aside button.bg-sky-600 {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.38),
+      0 2.5px 0 rgba(7, 89, 133, 0.55),
+      0 6px 14px -6px rgba(14, 165, 233, 0.45);
+  }
+}
+
+/* Music player equalizer bars (compositor-only scaleY) */
+@keyframes eqBarBounce {
+  0%, 100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.eq-bar {
+  transform-origin: bottom center;
+  transform: scaleY(0.32);
+}
+
+.eq-bar-active {
+  animation: eqBarBounce 0.72s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eq-bar-active {
+    animation: none !important;
+    transform: scaleY(0.7) !important;
+  }
+  :is(header, aside, main, .glass-toolbar, [role="dialog"]) button:hover,
+  :is(header, aside, main, .glass-toolbar, [role="dialog"]) button:active {
+    transform: none !important;
+    transition: none !important;
+  }
+}
+
+
+

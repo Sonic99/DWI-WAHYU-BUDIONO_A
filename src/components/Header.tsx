@@ -19,7 +19,8 @@ import {
   Cloud,
   LogIn,
   LogOut,
-  PanelTopOpen
+  PanelTopOpen,
+  Users
 } from 'lucide-react';
 import type { RepositorySyncStatus } from '../services/repositorySyncService';
 
@@ -39,6 +40,7 @@ interface HeaderProps {
   onSignInGoogle?: () => void;
   onSignOutGoogle?: () => void;
   onOpenRepository?: () => void;
+  onOpenCollaboration?: () => void;
   isSubToolbarOpen?: boolean;
   onToggleSubToolbar?: () => void;
 }
@@ -59,6 +61,7 @@ export const Header: React.FC<HeaderProps> = ({
   onSignInGoogle,
   onSignOutGoogle,
   onOpenRepository,
+  onOpenCollaboration,
   isSubToolbarOpen = true,
   onToggleSubToolbar
 }) => {
@@ -157,7 +160,7 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   return (
-    <header className="no-print print:hidden sticky top-0 z-40 flex items-center justify-between gap-3 md:gap-6 px-4 md:px-6 py-2.5 bg-slate-900 border-b border-slate-800 text-white select-none shadow-md backdrop-blur-md">
+    <header className="no-print print:hidden sticky top-0 z-40 flex items-center justify-between gap-3 md:gap-6 px-4 md:px-6 py-2.5 bg-gradient-to-r from-sky-900/95 via-blue-900/95 to-teal-900/95 border-b border-sky-300/25 text-white select-none shadow-[0_10px_28px_-10px_rgba(3,105,161,0.48),inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-md">
       {/* Zone 1: Sidebar Toggle Button + Wordmark Brand */}
       <div className="flex items-center gap-3 whitespace-nowrap shrink-0">
         <button
@@ -591,6 +594,24 @@ export const Header: React.FC<HeaderProps> = ({
               <span>Masuk Google (PC/HP)</span>
             </button>
           )
+        )}
+
+        {/* Multi-User Parallel Collaboration Pill */}
+        {onOpenCollaboration && (
+          <button
+            type="button"
+            onClick={onOpenCollaboration}
+            title="Panel kolaborasi paralel 10+ pengguna (3-Way Merge anti-timpa)"
+            className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 rounded-lg border border-teal-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Users className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+            <span className="hidden xl:inline">
+              {repoStatus?.collaborationMode === 'workspace' ? 'Tim Bersama' : 'Tim Aktif'}
+            </span>
+            <span className="px-1.5 py-0.5 text-[10px] font-bold font-mono rounded bg-emerald-600 text-white">
+              {repoStatus?.activeCollaborators?.length || (repoStatus?.cloudConnected ? 1 : 0)}
+            </span>
+          </button>
         )}
 
         {/* User Role Switcher Trigger */}

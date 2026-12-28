@@ -508,7 +508,7 @@ export const PersuratanMonthlyChart: React.FC<PersuratanMonthlyChartProps> = ({
         : 'Ringkasan volume persuratan sepanjang Januari–Desember untuk pemantauan pimpinan';
 
   return (
-    <div className="bg-white border border-slate-200 rounded-lg p-5 shadow-xs space-y-3">
+    <div className="card-3d rounded-xl p-5 space-y-3">
       {/* Header Row */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 pb-3 border-b border-slate-100">
         <div>

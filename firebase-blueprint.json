@@ -47,6 +47,22 @@
           "description": "Email terverifikasi pemilik repositori.",
           "maxLength": 200
         },
+        "revision": {
+          "type": "integer",
+          "description": "Nomor revisi atomik untuk transaksi merge paralel 10+ pengguna."
+        },
+        "lastActorName": {
+          "type": "string",
+          "description": "Nama operator pengubah terakhir."
+        },
+        "lastDeviceId": {
+          "type": "string",
+          "description": "ID perangkat pengubah terakhir."
+        },
+        "mergedConflictCount": {
+          "type": "integer",
+          "description": "Jumlah rekaman konflik yang digabungkan otomatis secara 3-way merge."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -106,6 +122,22 @@
         "updatedAtMs": {
           "type": "integer",
           "description": "Timestamp milidetik pembaruan modul untuk kueri inkremental dan paginasi."
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Nomor revisi transaksi modul."
+        },
+        "lastEditorUid": {
+          "type": "string",
+          "description": "UID pengedit terakhir."
+        },
+        "lastActorName": {
+          "type": "string",
+          "description": "Nama operator pengedit terakhir."
+        },
+        "lastDeviceId": {
+          "type": "string",
+          "description": "ID perangkat pengedit terakhir."
         },
         "payload": {
           "type": "object",
@@ -575,6 +607,117 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "WorkspaceMeta": {
+      "title": "WorkspaceMeta",
+      "description": "Metadata ruang kerja kolektif SMAN 9 Surabaya untuk kolaborasi paralel 10+ akun Google tanpa saling menimpa.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "schoolName": { "type": "string", "maxLength": 200 },
+        "maxMembers": { "type": "integer" },
+        "checksum": { "type": "string", "maxLength": 128 },
+        "totalRecords": { "type": "integer" },
+        "moduleCount": { "type": "integer" },
+        "isCleared": { "type": "boolean" },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "lastSyncEpochMs": { "type": "integer" },
+        "revision": { "type": "integer" },
+        "lastActorName": { "type": "string", "maxLength": 120 },
+        "lastDeviceId": { "type": "string", "maxLength": 128 },
+        "mergedConflictCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId",
+        "ownerId",
+        "schoolName",
+        "maxMembers",
+        "checksum",
+        "totalRecords",
+        "moduleCount",
+        "isCleared",
+        "deviceId",
+        "revision",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkspaceMember": {
+      "title": "WorkspaceMember",
+      "description": "Keanggotaan operator dalam ruang kerja kolektif sekolah (tanpa PII email/telepon).",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["owner", "editor"] },
+        "inviteId": { "type": "string", "maxLength": 128 },
+        "joinedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "uid", "displayName", "role", "joinedAtMs", "createdAt", "updatedAt"]
+    },
+    "WorkspaceInvite": {
+      "title": "WorkspaceInvite",
+      "description": "Undangan email terarah menuju ruang kerja kolektif dengan ID hash SHA-256.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "inviteId": { "type": "string", "maxLength": 128 },
+        "invitedEmail": { "type": "string", "maxLength": 200 },
+        "role": { "type": "string", "enum": ["editor"] },
+        "status": { "type": "string", "enum": ["pending", "accepted", "revoked"] },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "acceptedByUid": { "type": "string", "maxLength": 128 },
+        "acceptedAtMs": { "type": "integer" },
+        "schoolName": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId",
+        "inviteId",
+        "invitedEmail",
+        "role",
+        "status",
+        "createdByUid",
+        "schoolName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PresenceSession": {
+      "title": "PresenceSession",
+      "description": "Indikator kehadiran aktif operator real-time (tanpa PII email).",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string", "maxLength": 128 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "appUserName": { "type": "string", "maxLength": 120 },
+        "appRole": { "type": "string", "maxLength": 64 },
+        "activeTab": { "type": "string", "maxLength": 80 },
+        "deviceLabel": { "type": "string", "maxLength": 120 },
+        "lastSeenMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "sessionId",
+        "uid",
+        "displayName",
+        "appUserName",
+        "appRole",
+        "activeTab",
+        "deviceLabel",
+        "lastSeenMs",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -597,6 +740,38 @@
     "/repositories/{repoOwnerId}/realtimePresensiLogs/{logId}": {
       "schema": { "$ref": "#/entities/RealtimePresensiLogDoc" },
       "description": "Subkoleksi log presensi realtime Guru, KS, Tendik, dan Siswa berbasis titik geolokasi SMAN 9 Surabaya dan QR penyandingan kartu digital."
+    },
+    "/repositories/{repoOwnerId}/presence/{sessionId}": {
+      "schema": { "$ref": "#/entities/PresenceSession" },
+      "description": "Kehadiran sesi aktif lintas perangkat dalam satu akun Google yang sama."
+    },
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/WorkspaceMeta" },
+      "description": "Dokumen induk ruang kerja kolektif untuk kolaborasi 10+ akun Google."
+    },
+    "/workspaces/{workspaceId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/WorkspaceMember" },
+      "description": "Daftar anggota resmi ruang kerja kolektif."
+    },
+    "/workspaces/{workspaceId}/invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/WorkspaceInvite" },
+      "description": "Undangan email terarah menuju ruang kerja kolektif."
+    },
+    "/workspaces/{workspaceId}/modules/{moduleKey}": {
+      "schema": { "$ref": "#/entities/RepositoryModuleVault" },
+      "description": "Subkoleksi modul kolektif yang dimodifikasi melalui transaksi 3-way merge."
+    },
+    "/workspaces/{workspaceId}/presensiArchives/{archiveId}": {
+      "schema": { "$ref": "#/entities/PresensiArchiveDoc" },
+      "description": "Arsip presensi bulanan kolektif ruang kerja."
+    },
+    "/workspaces/{workspaceId}/activityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLogDoc" },
+      "description": "Log aktivitas kolektif ruang kerja."
+    },
+    "/workspaces/{workspaceId}/presence/{sessionId}": {
+      "schema": { "$ref": "#/entities/PresenceSession" },
+      "description": "Kehadiran operator aktif real-time dalam ruang kerja kolektif."
     },
     "/pairingSessions/{pairId}": {
       "schema": { "$ref": "#/entities/PairingSession" },

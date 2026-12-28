@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteDoc,
   doc,
   documentId,
   DocumentData,
@@ -12,9 +13,12 @@ import {
   query,
   QueryConstraint,
   QueryDocumentSnapshot,
+  runTransaction,
   serverTimestamp,
+  setDoc,
   startAfter,
   Unsubscribe,
+  updateDoc,
   where,
   writeBatch,
   WriteBatch
@@ -30,6 +34,11 @@ import {
   testConnection,
   type FirebaseUser
 } from '../firebase';
+import {
+  countModulePayloadRecords,
+  deepClone,
+  mergeModulePayload3Way
+} from './collaborativeMergeService';
 import {
   computeDeterministicHash,
   getInternalVaultMeta,
@@ -60,7 +69,11 @@ export const CLOUD_SYNC_COALESCE_MS = 1200; // >= 1 dtk coalescing untuk efisien
 const BATCH_OP_LIMIT = 350;
 const MODULE_PAGE_SIZE = 15;
 const ARCHIVE_PAGE_SIZE = 12;
-const LOG_PAGE_SIZE = 15;
+const PRESENCE_HEARTBEAT_MS = 45_000;
+const PRESENCE_ACTIVE_WINDOW_MS = 3 * 60_000;
+const PRESENCE_THROTTLE_MS = 10_000;
+const ACTIVE_WORKSPACE_STORAGE_KEY = 'sip_tu_sman9_active_ws_v1';
+const BROADCAST_CHANNEL_NAME = 'sip_tu_sman9_collab_v1';
 
 export type ModuleGroupType = 'core' | 'akademik' | 'kepegawaian' | 'presensi' | 'arsip';
 
@@ -98,6 +111,37 @@ const MODULE_GROUP_MAP: Record<string, ModuleGroupType> = {
   backup_history: 'arsip'
 };
 
+export interface CollaboratorPresence {
+  sessionId: string;
+  uid: string;
+  displayName: string;
+  appUserName: string;
+  appRole: string;
+  activeTab: string;
+  deviceLabel: string;
+  lastSeenMs: number;
+  isCurrentSession: boolean;
+}
+
+export interface WorkspaceMemberItem {
+  workspaceId: string;
+  uid: string;
+  displayName: string;
+  role: 'owner' | 'editor';
+  joinedAtMs: number;
+}
+
+export interface WorkspaceInviteItem {
+  workspaceId: string;
+  inviteId: string;
+  invitedEmail: string;
+  role: 'editor';
+  status: 'pending' | 'accepted' | 'revoked';
+  schoolName: string;
+  createdByUid: string;
+  acceptedByUid?: string;
+}
+
 export interface RepositorySyncStatus {
   phase: 'idle' | 'pending' | 'saving' | 'saved' | 'syncing_cloud' | 'error';
   debounceMs: number;
@@ -113,6 +157,17 @@ export interface RepositorySyncStatus {
   cloudSyncedAt: string | null;
   cloudError: string | null;
   deviceId: string;
+  collaborationMode: 'personal' | 'workspace';
+  activeWorkspaceId: string | null;
+  activeWorkspaceName: string | null;
+  activeWorkspaceRole: 'owner' | 'editor' | null;
+  activeWorkspaceMaxMembers: number;
+  cloudRevision: number;
+  totalAutoMergedRecords: number;
+  lastMergeNotice: string | null;
+  activeCollaborators: CollaboratorPresence[];
+  workspaceMembers: WorkspaceMemberItem[];
+  pendingInvites: WorkspaceInviteItem[];
 }
 
 export interface CloudVaultCounts {
@@ -204,6 +259,84 @@ const toValidFirestoreId = (raw: unknown, fallbackPrefix: string): string => {
 const getModuleGroup = (moduleKey: string): ModuleGroupType =>
   MODULE_GROUP_MAP[moduleKey] || 'core';
 
+const sha256HexPrefix = async (text: string, hexLen = 32): Promise<string> => {
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const enc = new TextEncoder().encode(text);
+    const buf = await crypto.subtle.digest('SHA-256', enc);
+    const hex = Array.from(new Uint8Array(buf))
+      .map(b => b.toString(16).padStart(2, '0'))
+      .join('');
+    return hex.slice(0, hexLen);
+  }
+  // Fallback deterministic ID if subtle crypto is unavailable
+  return toValidFirestoreId(computeDeterministicHash([text]), 'inv').slice(0, hexLen);
+};
+
+const getDeviceLabel = (): string => {
+  if (typeof navigator === 'undefined') return 'Browser';
+  const ua = navigator.userAgent || '';
+  if (/Android/i.test(ua)) return 'HP Android';
+  if (/iPhone|iPad|iPod/i.test(ua)) return 'iPhone / iPad';
+  if (/Windows/i.test(ua)) return 'PC Windows';
+  if (/Macintosh|Mac OS/i.test(ua)) return 'Mac';
+  if (/Linux/i.test(ua)) return 'PC Linux';
+  return 'Perangkat Web';
+};
+
+const createTabSessionId = (): string => {
+  if (typeof window !== 'undefined') {
+    try {
+      const existing = window.sessionStorage.getItem('sip_tu_sman9_tab_sess_v1');
+      if (existing && /^[a-zA-Z0-9_\-]+$/.test(existing)) return existing;
+      const rand =
+        typeof crypto !== 'undefined' && crypto.getRandomValues
+          ? Array.from(crypto.getRandomValues(new Uint8Array(6)))
+              .map(b => b.toString(16).padStart(2, '0'))
+              .join('')
+          : Math.random().toString(36).slice(2, 10);
+      const id = `sess_${Date.now().toString(36)}_${rand}`.slice(0, 64);
+      window.sessionStorage.setItem('sip_tu_sman9_tab_sess_v1', id);
+      return id;
+    } catch {
+      // fall through
+    }
+  }
+  return `sess_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+};
+
+interface StoredWorkspacePref {
+  workspaceId: string;
+  schoolName?: string;
+}
+
+const readStoredWorkspacePref = (): StoredWorkspacePref | null => {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_WORKSPACE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredWorkspacePref;
+    if (parsed && typeof parsed.workspaceId === 'string' && /^[a-zA-Z0-9_\-]+$/.test(parsed.workspaceId)) {
+      return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+};
+
+const saveStoredWorkspacePref = (pref: StoredWorkspacePref | null): void => {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!pref) {
+      window.localStorage.removeItem(ACTIVE_WORKSPACE_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(ACTIVE_WORKSPACE_STORAGE_KEY, JSON.stringify(pref));
+    }
+  } catch {
+    // ignore
+  }
+};
+
 /**
  * Sanitasi objek native untuk Firestore (tanpa JSON.stringify):
  * - Menghapus key undefined agar Firestore tidak menolak payload
@@ -251,8 +384,6 @@ const fitCloudPayloadWithinLimit = (
   moduleKey: string,
   rawPayload: Record<string, unknown>
 ): Record<string, unknown> => {
-  // Normalisasi: presensi_monthly_repo dan audit_logs disimpan sebagai subkoleksi terpisah,
-  // sehingga dokumen module induk hanya menyimpan ringkasan ringan (< 5 KB).
   if (moduleKey === 'presensi_monthly_repo') {
     const items = Array.isArray(rawPayload.items) ? rawPayload.items : [];
     return {
@@ -289,23 +420,45 @@ const fitCloudPayloadWithinLimit = (
 
 type BatchOpFn = (batch: WriteBatch) => void;
 
+interface ActiveTarget {
+  mode: 'personal' | 'workspace';
+  rootCollection: 'repositories' | 'workspaces';
+  rootId: string;
+  metaPath: string;
+}
+
 class RepositorySyncEngine {
   private debounceTimer: number | null = null;
   private cloudDebounceTimer: number | null = null;
   private deferScheduleTimer: number | null = null;
+  private presenceTimer: number | null = null;
   private isCommitting = false;
   private isSyncingCloud = false;
   private queuedCommit = false;
   private initialized = false;
   private currentFirebaseUser: FirebaseUser | null = null;
   private cloudUnsubscribe: Unsubscribe | null = null;
+  private presenceUnsubscribe: Unsubscribe | null = null;
+  private broadcastChannel: BroadcastChannel | null = null;
+  private tabSessionId = createTabSessionId();
+  private deviceLabel = getDeviceLabel();
+  private presenceContext = {
+    appUserName: 'Operator TU',
+    appRole: 'STAFF',
+    activeTab: 'dashboard'
+  };
+  private lastPresenceSentMs = 0;
+  private presenceDocCreated = false;
   private knownCloudModuleChecksums: Record<string, string> = {};
   private knownCloudArchiveChecksums: Record<string, string> = {};
   private knownCloudLogIds = new Set<string>();
   private knownCloudDocsExist = new Set<string>();
+  private baseModulesMap: Record<string, Record<string, unknown>> = {};
   private hasScannedCloudInventory = false;
   private lastKnownCloudMetaChecksum: string | null = null;
   private lastCloudSyncEpochMs = 0;
+  private activeWorkspaceId: string | null = readStoredWorkspacePref()?.workspaceId || null;
+  private activeWorkspaceName: string | null = readStoredWorkspacePref()?.schoolName || null;
   private listeners = new Set<(status: RepositorySyncStatus) => void>();
   private onHydratedCallback: (() => void) | null = null;
 
@@ -323,7 +476,18 @@ class RepositorySyncEngine {
     cloudUserId: null,
     cloudSyncedAt: getInternalVaultMeta()?.cloudSyncedAt || null,
     cloudError: null,
-    deviceId: getOrCreateDeviceId()
+    deviceId: getOrCreateDeviceId(),
+    collaborationMode: this.activeWorkspaceId ? 'workspace' : 'personal',
+    activeWorkspaceId: this.activeWorkspaceId,
+    activeWorkspaceName: this.activeWorkspaceName,
+    activeWorkspaceRole: null,
+    activeWorkspaceMaxMembers: 10,
+    cloudRevision: 0,
+    totalAutoMergedRecords: 0,
+    lastMergeNotice: null,
+    activeCollaborators: [],
+    workspaceMembers: [],
+    pendingInvites: []
   };
 
   public subscribe(listener: (status: RepositorySyncStatus) => void): () => void {
@@ -350,6 +514,49 @@ class RepositorySyncEngine {
     });
   }
 
+  private getActiveTarget(user: FirebaseUser): ActiveTarget {
+    if (this.activeWorkspaceId) {
+      return {
+        mode: 'workspace',
+        rootCollection: 'workspaces',
+        rootId: this.activeWorkspaceId,
+        metaPath: `workspaces/${this.activeWorkspaceId}`
+      };
+    }
+    return {
+      mode: 'personal',
+      rootCollection: 'repositories',
+      rootId: user.uid,
+      metaPath: `repositories/${user.uid}`
+    };
+  }
+
+  private getActiveActorLabel(user?: FirebaseUser | null): string {
+    const raw =
+      this.presenceContext.appUserName ||
+      user?.displayName ||
+      user?.email ||
+      'Operator TU';
+    return String(raw).trim().slice(0, 120) || 'Operator TU';
+  }
+
+  public setPresenceContext(appUserName: string, appRole: string, activeTab: string): void {
+    const nextName = (appUserName || 'Operator TU').trim().slice(0, 120);
+    const nextRole = (appRole || 'STAFF').trim().slice(0, 64);
+    const nextTab = (activeTab || 'dashboard').trim().slice(0, 80);
+    const changed =
+      this.presenceContext.appUserName !== nextName ||
+      this.presenceContext.appRole !== nextRole ||
+      this.presenceContext.activeTab !== nextTab;
+    this.presenceContext = { appUserName: nextName, appRole: nextRole, activeTab: nextTab };
+    if (changed) {
+      const user = this.currentFirebaseUser || auth.currentUser;
+      if (user && user.emailVerified && Date.now() - this.lastPresenceSentMs >= PRESENCE_THROTTLE_MS) {
+        void this.upsertPresence(user);
+      }
+    }
+  }
+
   public start(onHydratedFromCloud: () => void): () => void {
     this.onHydratedCallback = onHydratedFromCloud;
     if (this.initialized || typeof window === 'undefined') {
@@ -365,6 +572,25 @@ class RepositorySyncEngine {
       }
     });
 
+    // Multi-tab instant sync via BroadcastChannel (zero Firestore reads)
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        this.broadcastChannel = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
+        this.broadcastChannel.onmessage = (ev: MessageEvent) => {
+          const msg = ev.data;
+          if (
+            msg &&
+            msg.type === 'LOCAL_SYNC' &&
+            msg.tabSessionId !== this.tabSessionId
+          ) {
+            void this.refreshFromOtherTab();
+          }
+        };
+      } catch {
+        this.broadcastChannel = null;
+      }
+    }
+
     // Restore from internal IndexedDB vault if localStorage was wiped on same device
     void this.restoreFromInternalVaultIfLocalEmpty();
 
@@ -379,12 +605,20 @@ class RepositorySyncEngine {
     };
     window.addEventListener(REPOSITORY_MUTATION_EVENT, handleMutation);
 
+    const handleBeforeUnload = () => {
+      const user = this.currentFirebaseUser || auth.currentUser;
+      if (user && user.emailVerified && this.presenceDocCreated) {
+        const target = this.getActiveTarget(user);
+        void deleteDoc(
+          doc(db, target.rootCollection, target.rootId, 'presence', this.tabSessionId)
+        ).catch(() => {});
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
     const authUnsub = onAuthStateChanged(auth, async user => {
       this.currentFirebaseUser = user;
-      if (this.cloudUnsubscribe) {
-        this.cloudUnsubscribe();
-        this.cloudUnsubscribe = null;
-      }
+      this.detachCloudListeners();
       this.resetCloudMemoryCache();
 
       if (user && user.emailVerified) {
@@ -395,14 +629,14 @@ class RepositorySyncEngine {
           cloudUserId: user.uid,
           cloudError: null
         });
-        await this.syncInitialOnAuth(user);
-        this.attachCloudMetaListener(user);
+        await this.activateForUser(user);
       } else {
         this.emitStatus({
           cloudConnected: false,
           cloudUserEmail: user?.email || null,
           cloudUserName: user?.displayName || null,
-          cloudUserId: user?.uid || null
+          cloudUserId: user?.uid || null,
+          activeCollaborators: []
         });
       }
     });
@@ -412,10 +646,12 @@ class RepositorySyncEngine {
 
     return () => {
       window.removeEventListener(REPOSITORY_MUTATION_EVENT, handleMutation);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
       authUnsub();
-      if (this.cloudUnsubscribe) {
-        this.cloudUnsubscribe();
-        this.cloudUnsubscribe = null;
+      this.detachCloudListeners();
+      if (this.broadcastChannel) {
+        this.broadcastChannel.close();
+        this.broadcastChannel = null;
       }
       if (this.deferScheduleTimer !== null) {
         window.clearTimeout(this.deferScheduleTimer);
@@ -433,13 +669,131 @@ class RepositorySyncEngine {
     };
   }
 
+  private async refreshFromOtherTab(): Promise<void> {
+    try {
+      const snap = await this.buildCurrentRepositorySnapshot();
+      this.emitStatus({
+        phase: 'saved',
+        lastChecksum: snap.checksum,
+        totalOperationalRecords: snap.totalRecords,
+        isClearedZero: snap.isCleared
+      });
+      this.onHydratedCallback?.();
+    } catch {
+      // ignore
+    }
+  }
+
+  private broadcastLocalSync(checksum: string): void {
+    if (!this.broadcastChannel) return;
+    try {
+      this.broadcastChannel.postMessage({
+        type: 'LOCAL_SYNC',
+        tabSessionId: this.tabSessionId,
+        checksum,
+        timestampMs: Date.now()
+      });
+    } catch {
+      // ignore
+    }
+  }
+
+  private detachCloudListeners(): void {
+    if (this.cloudUnsubscribe) {
+      this.cloudUnsubscribe();
+      this.cloudUnsubscribe = null;
+    }
+    if (this.presenceUnsubscribe) {
+      this.presenceUnsubscribe();
+      this.presenceUnsubscribe = null;
+    }
+    if (this.presenceTimer !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.presenceTimer);
+      this.presenceTimer = null;
+    }
+    this.presenceDocCreated = false;
+  }
+
+  private async activateForUser(user: FirebaseUser): Promise<void> {
+    // Verify saved workspace preference is still accessible; otherwise fall back safely to personal repo
+    if (this.activeWorkspaceId) {
+      try {
+        const wsRef = doc(db, 'workspaces', this.activeWorkspaceId);
+        const wsSnap = await getDoc(wsRef);
+        if (!wsSnap.exists()) {
+          this.activeWorkspaceId = null;
+          this.activeWorkspaceName = null;
+          saveStoredWorkspacePref(null);
+        } else {
+          const data = wsSnap.data();
+          const role: 'owner' | 'editor' =
+            data.ownerId === user.uid ? 'owner' : 'editor';
+          this.activeWorkspaceName = String(data.schoolName || 'Ruang Kerja Bersama');
+          saveStoredWorkspacePref({
+            workspaceId: this.activeWorkspaceId,
+            schoolName: this.activeWorkspaceName
+          });
+          this.emitStatus({
+            collaborationMode: 'workspace',
+            activeWorkspaceId: this.activeWorkspaceId,
+            activeWorkspaceName: this.activeWorkspaceName,
+            activeWorkspaceRole: role,
+            activeWorkspaceMaxMembers: Number(data.maxMembers || 10),
+            cloudRevision: Number(data.revision || 0)
+          });
+        }
+      } catch {
+        // User may have been removed from workspace; fall back gracefully to personal repo
+        this.activeWorkspaceId = null;
+        this.activeWorkspaceName = null;
+        saveStoredWorkspacePref(null);
+        this.emitStatus({
+          collaborationMode: 'personal',
+          activeWorkspaceId: null,
+          activeWorkspaceName: null,
+          activeWorkspaceRole: null,
+          activeWorkspaceMaxMembers: 10
+        });
+      }
+    } else {
+      this.emitStatus({
+        collaborationMode: 'personal',
+        activeWorkspaceId: null,
+        activeWorkspaceName: null,
+        activeWorkspaceRole: null,
+        activeWorkspaceMaxMembers: 10
+      });
+    }
+
+    await this.syncInitialOnAuth(user);
+    this.attachCloudMetaListener(user);
+    this.attachPresenceListener(user);
+    void this.upsertPresence(user);
+    if (typeof window !== 'undefined') {
+      this.presenceTimer = window.setInterval(() => {
+        if (document.visibilityState === 'visible') {
+          const activeUser = this.currentFirebaseUser || auth.currentUser;
+          if (activeUser && activeUser.emailVerified) {
+            void this.upsertPresence(activeUser);
+          }
+        }
+      }, PRESENCE_HEARTBEAT_MS);
+    }
+    if (this.activeWorkspaceId) {
+      void this.loadWorkspaceDetails().catch(() => {});
+    }
+  }
+
   private resetCloudMemoryCache(): void {
     this.knownCloudModuleChecksums = {};
     this.knownCloudArchiveChecksums = {};
     this.knownCloudLogIds.clear();
     this.knownCloudDocsExist.clear();
+    this.baseModulesMap = {};
     this.hasScannedCloudInventory = false;
     this.lastCloudSyncEpochMs = 0;
+    this.lastKnownCloudMetaChecksum = null;
+    this.presenceDocCreated = false;
   }
 
   private async restoreFromInternalVaultIfLocalEmpty(): Promise<void> {
@@ -493,6 +847,7 @@ class RepositorySyncEngine {
     cloudSynced: boolean;
     backupUpdated: boolean;
     savedAt: string;
+    conflictsMerged?: number;
   }> {
     if (typeof window !== 'undefined') {
       if (this.debounceTimer !== null) {
@@ -547,6 +902,7 @@ class RepositorySyncEngine {
     cloudSynced: boolean;
     backupUpdated: boolean;
     savedAt: string;
+    conflictsMerged?: number;
   }> {
     if (this.isCommitting) {
       this.queuedCommit = true;
@@ -584,12 +940,13 @@ class RepositorySyncEngine {
         isClearedZero: vaultRes.meta.isCleared,
         singleBackupCount: 1
       });
+      this.broadcastLocalSync(vaultRes.meta.checksum);
 
       let cloudSynced = false;
       const user = this.currentFirebaseUser || auth.currentUser;
       if (user && user.emailVerified) {
         if (options.explicitUserTrigger) {
-          cloudSynced = await this.pushModulesToFirestoreBatched(user, snap);
+          cloudSynced = await this.pushModulesTransactional(user, snap, true);
         } else if (
           this.lastKnownCloudMetaChecksum !== snap.checksum ||
           snap.isCleared !== Boolean(getInternalVaultMeta()?.isCleared)
@@ -603,7 +960,8 @@ class RepositorySyncEngine {
         totalRecords: vaultRes.meta.totalRecords,
         cloudSynced,
         backupUpdated: vaultRes.backupUpdated,
-        savedAt: vaultRes.meta.savedAt
+        savedAt: vaultRes.meta.savedAt,
+        conflictsMerged: this.status.totalAutoMergedRecords
       };
     } catch (err: any) {
       this.emitStatus({
@@ -632,7 +990,7 @@ class RepositorySyncEngine {
       if (!activeUser || !activeUser.emailVerified) return;
       try {
         const snap = await this.buildCurrentRepositorySnapshot();
-        await this.pushModulesToFirestoreBatched(activeUser, snap);
+        await this.pushModulesTransactional(activeUser, snap, false);
       } catch {
         // Error surfaced in status via handleFirestoreError
       }
@@ -641,12 +999,11 @@ class RepositorySyncEngine {
 
   /**
    * Memindai daftar eksistensi dokumen cloud secara terpaginasi (sekali per sesi bila cache kosong)
-   * sehingga proses push batch mengetahui dokumen mana yang create vs update tanpa 20+ getDoc() sekuensial.
    */
   private async ensureCloudInventoryScanned(user: FirebaseUser): Promise<void> {
     if (this.hasScannedCloudInventory) return;
-
-    const metaRef = doc(db, 'repositories', user.uid);
+    const target = this.getActiveTarget(user);
+    const metaRef = doc(db, target.rootCollection, target.rootId);
     try {
       const metaSnap = await getDoc(metaRef);
       if (metaSnap.exists()) {
@@ -654,16 +1011,19 @@ class RepositorySyncEngine {
         const metaData = metaSnap.data();
         this.lastKnownCloudMetaChecksum = String(metaData.checksum || '');
         this.lastCloudSyncEpochMs = Number(metaData.lastSyncEpochMs || 0);
+        this.emitStatus({
+          cloudRevision: Number(metaData.revision || 0)
+        });
       }
     } catch (err) {
-      handleFirestoreError(err, OperationType.GET, `repositories/${user.uid}`);
+      handleFirestoreError(err, OperationType.GET, target.metaPath);
     }
 
-    // Bounded paginated scan of modules
+    // Bounded paginated scan of modules (no composite index required)
     let modCursor: QueryDocumentSnapshot<DocumentData> | null = null;
     while (true) {
       const constraints: QueryConstraint[] = [
-        where('ownerId', '==', user.uid),
+        where('ownerId', '==', target.rootId),
         orderBy(documentId()),
         limit(MODULE_PAGE_SIZE)
       ];
@@ -671,10 +1031,13 @@ class RepositorySyncEngine {
       let snap;
       try {
         snap = await getDocs(
-          query(collection(db, 'repositories', user.uid, 'modules'), ...constraints)
+          query(
+            collection(db, target.rootCollection, target.rootId, 'modules'),
+            ...constraints
+          )
         );
       } catch (err) {
-        handleFirestoreError(err, OperationType.LIST, `repositories/${user.uid}/modules`);
+        handleFirestoreError(err, OperationType.LIST, `${target.metaPath}/modules`);
       }
       snap.forEach(d => {
         this.knownCloudDocsExist.add(`mod:${d.id}`);
@@ -682,16 +1045,19 @@ class RepositorySyncEngine {
         if (typeof data.checksum === 'string') {
           this.knownCloudModuleChecksums[d.id] = data.checksum;
         }
+        if (data.payload && typeof data.payload === 'object' && !this.baseModulesMap[d.id]) {
+          this.baseModulesMap[d.id] = deepClone(data.payload as Record<string, unknown>);
+        }
       });
       if (snap.docs.length < MODULE_PAGE_SIZE) break;
       modCursor = snap.docs[snap.docs.length - 1];
     }
 
-    // Bounded scan of existing archive IDs & log IDs (newest first)
+    // Bounded scan of existing archive IDs
     let archCursor: QueryDocumentSnapshot<DocumentData> | null = null;
     while (true) {
       const constraints: QueryConstraint[] = [
-        where('ownerId', '==', user.uid),
+        where('ownerId', '==', target.rootId),
         orderBy(documentId()),
         limit(ARCHIVE_PAGE_SIZE)
       ];
@@ -699,14 +1065,13 @@ class RepositorySyncEngine {
       let snap;
       try {
         snap = await getDocs(
-          query(collection(db, 'repositories', user.uid, 'presensiArchives'), ...constraints)
+          query(
+            collection(db, target.rootCollection, target.rootId, 'presensiArchives'),
+            ...constraints
+          )
         );
       } catch (err) {
-        handleFirestoreError(
-          err,
-          OperationType.LIST,
-          `repositories/${user.uid}/presensiArchives`
-        );
+        handleFirestoreError(err, OperationType.LIST, `${target.metaPath}/presensiArchives`);
       }
       snap.forEach(d => {
         this.knownCloudDocsExist.add(`arch:${d.id}`);
@@ -725,16 +1090,17 @@ class RepositorySyncEngine {
       archCursor = snap.docs[snap.docs.length - 1];
     }
 
-    // Fetch latest page of active activityLogs IDs (matches composite index in firestore.indexes.json)
+    // Index-safe scan of latest activityLogs IDs
     try {
+      const logConstraints: QueryConstraint[] = [
+        where('ownerId', '==', target.rootId),
+        orderBy(documentId()),
+        limit(60)
+      ];
       const logSnap = await getDocs(
         query(
-          collection(db, 'repositories', user.uid, 'activityLogs'),
-          where('ownerId', '==', user.uid),
-          where('isCleared', '==', false),
-          orderBy('timestampMs', 'desc'),
-          orderBy(documentId()),
-          limit(60)
+          collection(db, target.rootCollection, target.rootId, 'activityLogs'),
+          ...logConstraints
         )
       );
       logSnap.forEach(d => {
@@ -742,7 +1108,7 @@ class RepositorySyncEngine {
         this.knownCloudLogIds.add(d.id);
       });
     } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, `repositories/${user.uid}/activityLogs`);
+      handleFirestoreError(err, OperationType.LIST, `${target.metaPath}/activityLogs`);
     }
 
     this.hasScannedCloudInventory = true;
@@ -766,20 +1132,22 @@ class RepositorySyncEngine {
   }
 
   /**
-   * Sinkronisasi penulisan ke Firestore menggunakan writeBatch (atomik + inkremental):
-   * - Parent /repositories/{uid} ditulis bersama modul yang berubah & subkoleksi baru dalam batch atomik
-   * - Modul yang checksumnya identik dilewati (skip no-op writes)
+   * Sinkronisasi Anti-Timpa Multi-User (10+ Operator Paralel):
+   * Menggunakan Firestore `runTransaction` + 3-Way Semantic Merge per modul berubah!
+   * Ketika dua operator menambah/mengubah data pada modul yang sama di detik yang sama,
+   * kedua perubahan digabung otomatis (tidak saling menimpa).
    */
-  private async pushModulesToFirestoreBatched(
+  private async pushModulesTransactional(
     user: FirebaseUser,
     snap: {
       modules: RepositoryModuleExportItem[];
       checksum: string;
       totalRecords: number;
       isCleared: boolean;
-    }
+    },
+    forceMetaCheck: boolean
   ): Promise<boolean> {
-    if (this.lastKnownCloudMetaChecksum === snap.checksum && !snap.isCleared) {
+    if (!forceMetaCheck && this.lastKnownCloudMetaChecksum === snap.checksum && !snap.isCleared) {
       return true;
     }
     if (this.isSyncingCloud) return false;
@@ -790,13 +1158,15 @@ class RepositorySyncEngine {
     try {
       await this.ensureCloudInventoryScanned(user);
 
+      const target = this.getActiveTarget(user);
       const nowMs = Date.now();
       const deviceId = getOrCreateDeviceId().trim().slice(0, 128) || `dev-${nowMs.toString(36)}`;
+      const actorName = this.getActiveActorLabel(user);
       const profile = getStoredSchoolProfile();
-      const metaPath = `repositories/${user.uid}`;
-      const metaRef = doc(db, 'repositories', user.uid);
+      const schoolName = (profile.namaSekolah || 'SMA Negeri 9 Surabaya').slice(0, 200);
+      const metaRef = doc(db, target.rootCollection, target.rootId);
 
-      // Guard against stale cache when metaRef already exists remotely (prevents set() overwriting immutable createdAt)
+      // Ensure parent metadata exists before running module transactions
       let parentExists = this.knownCloudDocsExist.has('__meta__');
       if (!parentExists) {
         try {
@@ -806,110 +1176,222 @@ class RepositorySyncEngine {
             this.knownCloudDocsExist.add('__meta__');
           }
         } catch (err) {
-          handleFirestoreError(err, OperationType.GET, metaPath);
+          handleFirestoreError(err, OperationType.GET, target.metaPath);
+        }
+      }
+
+      if (!parentExists) {
+        try {
+          if (target.mode === 'workspace') {
+            throw new Error('Ruang kerja bersama belum tersedia atau sudah dihapus.');
+          }
+          await setDoc(metaRef, {
+            ownerId: user.uid,
+            checksum: (snap.checksum || 'v1-empty').slice(0, 128),
+            totalRecords: Math.min(1_000_000, Math.max(0, Math.trunc(Number(snap.totalRecords) || 0))),
+            moduleCount: Math.min(50, Math.max(0, snap.modules.length)),
+            isCleared: Boolean(snap.isCleared),
+            deviceId,
+            lastSyncEpochMs: nowMs,
+            schoolName,
+            ownerEmail: (user.email || '').slice(0, 200),
+            revision: 1,
+            lastActorName: actorName,
+            lastDeviceId: deviceId,
+            mergedConflictCount: 0,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          });
+          this.knownCloudDocsExist.add('__meta__');
+          this.emitStatus({ cloudRevision: 1 });
+        } catch (err) {
+          handleFirestoreError(err, OperationType.CREATE, target.metaPath);
         }
       }
 
       const safeModules = snap.modules.slice(0, 50);
-      const baseMetaFields = {
-        ownerId: user.uid,
-        checksum: (snap.checksum || 'v1-empty').slice(0, 128),
-        totalRecords: Math.min(1_000_000, Math.max(0, Math.trunc(Number(snap.totalRecords) || 0))),
-        moduleCount: Math.min(50, Math.max(0, safeModules.length)),
-        isCleared: Boolean(snap.isCleared),
-        deviceId,
-        lastSyncEpochMs: Math.max(0, Math.trunc(nowMs)),
-        schoolName: (profile.namaSekolah || 'SMA Negeri 9 Surabaya').slice(0, 200),
-        ownerEmail: (user.email || '').slice(0, 200)
-      };
+      const mergedRemotePatches: Record<string, Record<string, unknown>> = {};
+      let mergedConflictsThisRun = 0;
+      let latestRevision = this.status.cloudRevision;
+      let totalMergedItemsThisRun = 0;
+      let anyModulePushed = false;
 
-      const ops: BatchOpFn[] = [];
-      const pendingModuleChecksums: Record<string, string> = {};
-      const pendingArchiveChecksums: Record<string, string> = {};
-      const pendingLogIds: string[] = [];
-      const newlyCreatedKeys: string[] = [];
-
-      // 1. Parent Meta Vault write MUST be queued in the first batch so getAfter() passes for subcollections
-      ops.push(batch => {
-        if (!parentExists) {
-          batch.set(metaRef, {
-            ...baseMetaFields,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp()
-          });
-          newlyCreatedKeys.push('__meta__');
-        } else {
-          batch.update(metaRef, {
-            checksum: baseMetaFields.checksum,
-            totalRecords: baseMetaFields.totalRecords,
-            moduleCount: baseMetaFields.moduleCount,
-            isCleared: baseMetaFields.isCleared,
-            deviceId: baseMetaFields.deviceId,
-            lastSyncEpochMs: baseMetaFields.lastSyncEpochMs,
-            schoolName: baseMetaFields.schoolName,
-            ownerEmail: baseMetaFields.ownerEmail,
-            updatedAt: serverTimestamp()
-          });
-        }
-      });
-
-      // 2. Changed Module Documents
       const seenModuleKeys = new Set<string>();
       for (const mod of safeModules) {
         const safeModKey = toValidFirestoreId(mod.moduleKey, 'mod').slice(0, 64);
         if (!safeModKey || seenModuleKeys.has(safeModKey)) continue;
         seenModuleKeys.add(safeModKey);
 
+        // Normalized subcollections are handled in per-record batch section below
         const compactPayload = fitCloudPayloadWithinLimit(mod.moduleKey, mod.payload);
-        // Ensure payload map never exceeds firestore.rules 40-key limit
-        const payloadKeys = Object.keys(compactPayload);
-        if (payloadKeys.length > 40) continue;
+        if (Object.keys(compactPayload).length > 40) continue;
 
-        const modChecksum = computeDeterministicHash([mod.recordCount, compactPayload]).slice(0, 128);
-        if (this.knownCloudModuleChecksums[safeModKey] === modChecksum && !snap.isCleared) {
+        const localModChecksum = computeDeterministicHash([mod.recordCount, compactPayload]).slice(
+          0,
+          128
+        );
+        if (
+          !forceMetaCheck &&
+          !snap.isCleared &&
+          this.knownCloudModuleChecksums[safeModKey] === localModChecksum
+        ) {
           continue;
         }
 
-        const modRef = doc(db, 'repositories', user.uid, 'modules', safeModKey);
-        const modExists = this.knownCloudDocsExist.has(`mod:${safeModKey}`);
+        const isNormalizedMarker =
+          safeModKey === 'presensi_monthly_repo' || safeModKey === 'audit_logs';
         const isModCleared = snap.isCleared && OPERATIONAL_MODULE_KEYS.has(mod.moduleKey);
-        const safeRecordCount = isModCleared
-          ? 0
-          : Math.min(500_000, Math.max(0, Math.trunc(Number(mod.recordCount) || 0)));
         const modGroup = getModuleGroup(mod.moduleKey);
+        const modRef = doc(db, target.rootCollection, target.rootId, 'modules', safeModKey);
+        const basePayload = this.baseModulesMap[safeModKey] || null;
 
-        pendingModuleChecksums[safeModKey] = modChecksum;
+        try {
+          const txResult = await runTransaction(db, async tx => {
+            const [parentSnap, modSnap] = await Promise.all([
+              tx.get(metaRef),
+              tx.get(modRef)
+            ]);
+            const parentData = parentSnap.exists() ? parentSnap.data() : {};
+            const currentParentRev = Number(parentData.revision || 0);
+            const currentMergedCount = Number(parentData.mergedConflictCount || 0);
 
-        ops.push(batch => {
-          if (!modExists) {
-            batch.set(modRef, {
-              ownerId: user.uid,
-              moduleKey: safeModKey,
+            let finalPayload: Record<string, unknown> = compactPayload;
+            let conflictsResolved = 0;
+            let changedFromLocal = false;
+            let shouldWriteMod = true;
+            let nextModRev = 1;
+
+            if (modSnap.exists()) {
+              const remoteData = modSnap.data();
+              nextModRev = Number(remoteData.revision || 0) + 1;
+              const remotePayload =
+                remoteData.payload && typeof remoteData.payload === 'object'
+                  ? (remoteData.payload as Record<string, unknown>)
+                  : {};
+
+              if (!snap.isCleared && !isNormalizedMarker) {
+                const mergeRes = mergeModulePayload3Way(
+                  safeModKey,
+                  basePayload || undefined,
+                  compactPayload,
+                  remotePayload
+                );
+                finalPayload = sanitizeForFirestore(
+                  mergeRes.merged,
+                  true
+                ) as Record<string, unknown>;
+                conflictsResolved = mergeRes.conflictCount;
+                changedFromLocal = mergeRes.changedFromLocal;
+                shouldWriteMod = mergeRes.changedFromRemote;
+              }
+            }
+
+            const finalRecordCount = isModCleared
+              ? 0
+              : isNormalizedMarker
+              ? Math.min(500_000, Math.max(0, Math.trunc(Number(mod.recordCount) || 0)))
+              : countModulePayloadRecords(safeModKey, finalPayload);
+
+            const finalChecksum = computeDeterministicHash([
+              finalRecordCount,
+              finalPayload
+            ]).slice(0, 128);
+
+            if (modSnap.exists() && !shouldWriteMod) {
+              return {
+                wrote: false,
+                finalPayload,
+                finalChecksum,
+                finalRecordCount,
+                conflictsResolved,
+                changedFromLocal,
+                nextParentRev: currentParentRev
+              };
+            }
+
+            const nextParentRev = currentParentRev + 1;
+            const modFields: Record<string, unknown> = {
               moduleGroup: modGroup,
-              checksum: modChecksum,
-              recordCount: safeRecordCount,
+              checksum: finalChecksum,
+              recordCount: finalRecordCount,
               isCleared: isModCleared,
-              updatedAtMs: nowMs,
-              payload: compactPayload,
-              createdAt: serverTimestamp(),
+              updatedAtMs: Date.now(),
+              revision: nextModRev,
+              lastEditorUid: user.uid,
+              lastActorName: actorName,
+              lastDeviceId: deviceId,
+              payload: finalPayload,
               updatedAt: serverTimestamp()
-            });
-            newlyCreatedKeys.push(`mod:${mod.moduleKey}`);
-          } else {
-            batch.update(modRef, {
-              moduleGroup: modGroup,
-              checksum: modChecksum,
-              recordCount: safeRecordCount,
-              isCleared: isModCleared,
-              updatedAtMs: nowMs,
-              payload: compactPayload,
-              updatedAt: serverTimestamp()
-            });
+            };
+
+            if (!modSnap.exists()) {
+              tx.set(modRef, {
+                ownerId: target.rootId,
+                moduleKey: safeModKey,
+                ...modFields,
+                createdAt: serverTimestamp()
+              });
+            } else {
+              tx.update(modRef, modFields);
+            }
+
+            // Touch parent meta inside the SAME transaction so onSnapshot wakes up all other devices
+            // and ownsParentRepoAfter() passes automatically!
+            if (parentSnap.exists()) {
+              const parentPatch: Record<string, unknown> = {
+                deviceId,
+                lastSyncEpochMs: Date.now(),
+                revision: nextParentRev,
+                lastActorName: actorName,
+                lastDeviceId: deviceId,
+                mergedConflictCount: currentMergedCount + conflictsResolved,
+                isCleared: Boolean(snap.isCleared),
+                updatedAt: serverTimestamp()
+              };
+              if (target.mode === 'personal') {
+                parentPatch.schoolName = schoolName;
+              }
+              tx.update(metaRef, parentPatch);
+            }
+
+            return {
+              wrote: true,
+              finalPayload,
+              finalChecksum,
+              finalRecordCount,
+              conflictsResolved,
+              changedFromLocal,
+              nextParentRev
+            };
+          });
+
+          this.knownCloudDocsExist.add(`mod:${safeModKey}`);
+          this.knownCloudModuleChecksums[safeModKey] = txResult.finalChecksum;
+          if (!isNormalizedMarker) {
+            this.baseModulesMap[safeModKey] = deepClone(txResult.finalPayload);
           }
-        });
+          if (txResult.wrote) {
+            anyModulePushed = true;
+            latestRevision = txResult.nextParentRev;
+          }
+          if (txResult.conflictsResolved > 0) {
+            mergedConflictsThisRun += txResult.conflictsResolved;
+          }
+          if (txResult.changedFromLocal && !isNormalizedMarker) {
+            mergedRemotePatches[safeModKey] = txResult.finalPayload;
+            totalMergedItemsThisRun += 1;
+          }
+        } catch (err) {
+          handleFirestoreError(err, OperationType.WRITE, `${target.metaPath}/modules/${safeModKey}`);
+        }
       }
 
-      // 3. Normalized Subcollection: presensiArchives/{archiveId}
+      // 3. Normalized Subcollections (per-record documents — naturally conflict-free!)
+      const batchOps: BatchOpFn[] = [];
+      const pendingArchiveChecksums: Record<string, string> = {};
+      const pendingLogIds: string[] = [];
+      const newlyCreatedKeys: string[] = [];
+
       const monthlyRepoMod = snap.modules.find(m => m.moduleKey === 'presensi_monthly_repo');
       const archiveItems = Array.isArray(monthlyRepoMod?.payload?.items)
         ? (monthlyRepoMod.payload.items as any[])
@@ -950,12 +1432,10 @@ class RepositorySyncEngine {
           isCleared
         ]);
 
-        if (this.knownCloudArchiveChecksums[archiveId] === archHash) {
-          continue;
-        }
+        if (this.knownCloudArchiveChecksums[archiveId] === archHash) continue;
         pendingArchiveChecksums[archiveId] = archHash;
 
-        const archRef = doc(db, 'repositories', user.uid, 'presensiArchives', archiveId);
+        const archRef = doc(db, target.rootCollection, target.rootId, 'presensiArchives', archiveId);
         const archExists = this.knownCloudDocsExist.has(`arch:${archiveId}`);
         const cleanPayload = sanitizeForFirestore(
           {
@@ -978,7 +1458,7 @@ class RepositorySyncEngine {
           ? String(rawItem.importedBy).slice(0, 120)
           : undefined;
 
-        ops.push(batch => {
+        batchOps.push(batch => {
           const commonFields: Record<string, unknown> = {
             year,
             month,
@@ -994,7 +1474,7 @@ class RepositorySyncEngine {
           };
           if (!archExists) {
             batch.set(archRef, {
-              ownerId: user.uid,
+              ownerId: target.rootId,
               archiveId,
               ...commonFields,
               createdAt: serverTimestamp()
@@ -1006,12 +1486,17 @@ class RepositorySyncEngine {
         });
       }
 
-      // Mark removed/cleared archives as isCleared: true in batch if repository cleared
       if (snap.isCleared) {
         Object.keys(this.knownCloudArchiveChecksums).forEach(existingId => {
           if (!activeArchiveIds.has(existingId)) {
-            const archRef = doc(db, 'repositories', user.uid, 'presensiArchives', existingId);
-            ops.push(batch => {
+            const archRef = doc(
+              db,
+              target.rootCollection,
+              target.rootId,
+              'presensiArchives',
+              existingId
+            );
+            batchOps.push(batch => {
               batch.update(archRef, {
                 isCleared: true,
                 updatedAt: serverTimestamp()
@@ -1021,8 +1506,6 @@ class RepositorySyncEngine {
         });
       }
 
-      // 4. Normalized Subcollection: activityLogs/{logId}
-      // Deduplicate IDs and verify existence for uncached candidate IDs so batch.set() never overwrites an existing log doc.
       const auditMod = snap.modules.find(m => m.moduleKey === 'audit_logs');
       const auditItems = Array.isArray(auditMod?.payload?.items)
         ? (auditMod.payload.items as any[])
@@ -1037,7 +1520,6 @@ class RepositorySyncEngine {
         candidateLogs.push({ id: logId, raw: rawLog });
       }
 
-      // Check Firestore existence via direct getDoc (index-free, catches cleared & older logs too)
       const uncachedLogIds = candidateLogs
         .map(c => c.id)
         .filter(id => !this.knownCloudDocsExist.has(`log:${id}`));
@@ -1045,7 +1527,9 @@ class RepositorySyncEngine {
         const slice = uncachedLogIds.slice(start, start + 10);
         try {
           const snaps = await Promise.all(
-            slice.map(id => getDoc(doc(db, 'repositories', user.uid, 'activityLogs', id)))
+            slice.map(id =>
+              getDoc(doc(db, target.rootCollection, target.rootId, 'activityLogs', id))
+            )
           );
           snaps.forEach((docSnap, idx) => {
             if (docSnap.exists()) {
@@ -1055,7 +1539,7 @@ class RepositorySyncEngine {
             }
           });
         } catch (err) {
-          handleFirestoreError(err, OperationType.GET, `repositories/${user.uid}/activityLogs`);
+          handleFirestoreError(err, OperationType.GET, `${target.metaPath}/activityLogs`);
         }
       }
 
@@ -1063,7 +1547,7 @@ class RepositorySyncEngine {
         const logExists = this.knownCloudDocsExist.has(`log:${logId}`);
         if (logExists && !snap.isCleared) continue;
 
-        const logRef = doc(db, 'repositories', user.uid, 'activityLogs', logId);
+        const logRef = doc(db, target.rootCollection, target.rootId, 'activityLogs', logId);
         const rawTs = String(rawLog?.timestamp || '').trim().slice(0, 48);
         const timestampIso = rawTs.length >= 10 ? rawTs : new Date().toISOString();
         const parsedMs = Date.parse(timestampIso);
@@ -1071,16 +1555,15 @@ class RepositorySyncEngine {
         const action = (String(rawLog?.action || '').trim() || 'AKTIVITAS').slice(0, 80);
         const actor = (
           String(rawLog?.actor || rawLog?.userName || '').trim() ||
-          String(user.displayName || '').trim() ||
-          'Operator'
+          actorName
         ).slice(0, 120);
         const detail = (String(rawLog?.detail || rawLog?.details || '').trim() || '-').slice(0, 500);
 
         pendingLogIds.push(logId);
-        ops.push(batch => {
+        batchOps.push(batch => {
           if (!logExists) {
             batch.set(logRef, {
-              ownerId: user.uid,
+              ownerId: target.rootId,
               logId,
               action,
               actor,
@@ -1109,8 +1592,14 @@ class RepositorySyncEngine {
       if (snap.isCleared) {
         this.knownCloudLogIds.forEach(existingLogId => {
           if (!pendingLogIds.includes(existingLogId)) {
-            const logRef = doc(db, 'repositories', user.uid, 'activityLogs', existingLogId);
-            ops.push(batch => {
+            const logRef = doc(
+              db,
+              target.rootCollection,
+              target.rootId,
+              'activityLogs',
+              existingLogId
+            );
+            batchOps.push(batch => {
               batch.update(logRef, {
                 isCleared: true,
                 updatedAt: serverTimestamp()
@@ -1120,28 +1609,108 @@ class RepositorySyncEngine {
         });
       }
 
-      // Commit all writes atomically in chunks!
-      await this.commitBatchOps(ops, metaPath);
+      if (batchOps.length > 0) {
+        // Ensure parent meta doc is touched in the first batch chunk for ownsParentRepoAfter()
+        if (target.mode === 'personal') {
+          batchOps.unshift(batch => {
+            batch.update(metaRef, {
+              deviceId,
+              lastSyncEpochMs: Date.now(),
+              lastActorName: actorName,
+              lastDeviceId: deviceId,
+              updatedAt: serverTimestamp()
+            });
+          });
+        }
+        await this.commitBatchOps(batchOps, target.metaPath);
+        newlyCreatedKeys.forEach(k => this.knownCloudDocsExist.add(k));
+        Object.assign(this.knownCloudArchiveChecksums, pendingArchiveChecksums);
+        pendingLogIds.forEach(id => this.knownCloudLogIds.add(id));
+      }
 
-      newlyCreatedKeys.forEach(k => this.knownCloudDocsExist.add(k));
-      Object.assign(this.knownCloudModuleChecksums, pendingModuleChecksums);
-      Object.assign(this.knownCloudArchiveChecksums, pendingArchiveChecksums);
-      pendingLogIds.forEach(id => this.knownCloudLogIds.add(id));
+      // If 3-way merge pulled concurrent changes from another operator, hydrate locally!
+      let finalChecksum = snap.checksum;
+      let finalTotalRecords = snap.totalRecords;
+      if (Object.keys(mergedRemotePatches).length > 0) {
+        applyAllRepositoryModulesBundle(mergedRemotePatches);
+        if (
+          mergedRemotePatches.presensi_core?.employees ||
+          mergedRemotePatches.presensi_map?.map
+        ) {
+          await savePresensiActiveStateToIdb(
+            Array.isArray(mergedRemotePatches.presensi_core?.employees)
+              ? (mergedRemotePatches.presensi_core.employees as any[])
+              : [],
+            mergedRemotePatches.presensi_map?.map &&
+              typeof mergedRemotePatches.presensi_map.map === 'object'
+              ? (mergedRemotePatches.presensi_map.map as any)
+              : {}
+          );
+        }
+        const afterMergeSnap = await this.buildCurrentRepositorySnapshot();
+        finalChecksum = afterMergeSnap.checksum;
+        finalTotalRecords = afterMergeSnap.totalRecords;
+        await writeInternalVaultAndSingleBackupOnce({
+          checksum: afterMergeSnap.checksum,
+          totalRecords: afterMergeSnap.totalRecords,
+          moduleCount: afterMergeSnap.modules.length,
+          isCleared: afterMergeSnap.isCleared,
+          modules: afterMergeSnap.modulesMap,
+          forceSingleBackupOverwrite: true
+        });
+        this.broadcastLocalSync(afterMergeSnap.checksum);
+        this.onHydratedCallback?.();
+      }
 
-      this.lastKnownCloudMetaChecksum = snap.checksum;
-      this.lastCloudSyncEpochMs = nowMs;
+      // Update final parent meta checksum & totalRecords so other devices detect changes immediately
+      if (anyModulePushed || batchOps.length > 0 || forceMetaCheck) {
+        try {
+          await updateDoc(metaRef, {
+            checksum: (finalChecksum || 'v1-empty').slice(0, 128),
+            totalRecords: Math.min(1_000_000, Math.max(0, Math.trunc(finalTotalRecords))),
+            moduleCount: Math.min(50, Math.max(0, safeModules.length)),
+            isCleared: Boolean(snap.isCleared),
+            deviceId,
+            lastSyncEpochMs: Date.now(),
+            lastActorName: actorName,
+            lastDeviceId: deviceId,
+            updatedAt: serverTimestamp()
+          });
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, target.metaPath);
+        }
+      }
+
+      this.lastKnownCloudMetaChecksum = finalChecksum;
+      this.lastCloudSyncEpochMs = Date.now();
       const syncedAt = new Date().toISOString();
       const curMeta = getInternalVaultMeta();
       if (curMeta) {
         saveInternalVaultMeta({
           ...curMeta,
           cloudSyncedAt: syncedAt,
-          cloudChecksum: snap.checksum
+          cloudChecksum: finalChecksum
         });
       }
+
+      const nextAutoMerged = this.status.totalAutoMergedRecords + mergedConflictsThisRun;
+      const mergeNotice =
+        totalMergedItemsThisRun > 0
+          ? `${totalMergedItemsThisRun} modul digabung otomatis tanpa menimpa perubahan rekan tim${
+              mergedConflictsThisRun > 0
+                ? ` (${mergedConflictsThisRun} konflik diselesaikan)`
+                : ''
+            }.`
+          : null;
+
       this.emitStatus({
         phase: 'saved',
         cloudSyncedAt: syncedAt,
+        lastChecksum: finalChecksum,
+        totalOperationalRecords: finalTotalRecords,
+        cloudRevision: latestRevision,
+        totalAutoMergedRecords: nextAutoMerged,
+        lastMergeNotice: mergeNotice || this.status.lastMergeNotice,
         cloudError: null
       });
       return true;
@@ -1151,8 +1720,8 @@ class RepositorySyncEngine {
   }
 
   private async syncInitialOnAuth(user: FirebaseUser): Promise<void> {
-    const metaPath = `repositories/${user.uid}`;
-    const metaRef = doc(db, 'repositories', user.uid);
+    const target = this.getActiveTarget(user);
+    const metaRef = doc(db, target.rootCollection, target.rootId);
     let cloudMetaSnap;
     try {
       cloudMetaSnap = await getDoc(metaRef);
@@ -1160,13 +1729,15 @@ class RepositorySyncEngine {
       this.emitStatus({
         cloudError: 'Gagal membaca status repositori cloud.'
       });
-      handleFirestoreError(err, OperationType.GET, metaPath);
+      handleFirestoreError(err, OperationType.GET, target.metaPath);
     }
 
     const localSnap = await this.buildCurrentRepositorySnapshot();
 
     if (!cloudMetaSnap.exists()) {
-      await this.pushModulesToFirestoreBatched(user, localSnap);
+      if (target.mode === 'personal') {
+        await this.pushModulesTransactional(user, localSnap, true);
+      }
       return;
     }
 
@@ -1176,11 +1747,15 @@ class RepositorySyncEngine {
     const cloudChecksum = String(cloudData.checksum || '');
     const cloudCleared = Boolean(cloudData.isCleared);
     this.lastKnownCloudMetaChecksum = cloudChecksum;
+    this.emitStatus({
+      cloudRevision: Number(cloudData.revision || 0)
+    });
 
     if (cloudCleared) {
       if (!localSnap.isCleared || localSnap.totalRecords > 0) {
         clearEntireDatabaseToZero();
         await resetInternalVaultToZero();
+        this.baseModulesMap = {};
         this.emitStatus({
           phase: 'saved',
           totalOperationalRecords: 0,
@@ -1196,6 +1771,12 @@ class RepositorySyncEngine {
     if (cloudChecksum && cloudChecksum !== localSnap.checksum) {
       await this.pullFromCloudInternal(user, cloudChecksum, false);
     } else {
+      // Seed base snapshot so future 3-way merges know the confirmed baseline
+      localSnap.modules.forEach(m => {
+        if (m.moduleKey !== 'presensi_monthly_repo' && m.moduleKey !== 'audit_logs') {
+          this.baseModulesMap[m.moduleKey] = deepClone(m.payload);
+        }
+      });
       this.emitStatus({
         cloudSyncedAt: new Date().toISOString(),
         phase: 'saved'
@@ -1207,6 +1788,7 @@ class RepositorySyncEngine {
     restoredModules: number;
     totalRecords: number;
     isClearedZero: boolean;
+    conflictsMerged?: number;
   }> {
     const user = this.currentFirebaseUser || auth.currentUser;
     if (!user || !user.emailVerified) {
@@ -1214,16 +1796,19 @@ class RepositorySyncEngine {
         'Silakan masuk dengan akun Google terlebih dahulu untuk menyinkronkan dari cloud.'
       );
     }
-    const metaRef = doc(db, 'repositories', user.uid);
+    const target = this.getActiveTarget(user);
+    const metaRef = doc(db, target.rootCollection, target.rootId);
     let metaSnap;
     try {
       metaSnap = await getDoc(metaRef);
     } catch (err) {
-      handleFirestoreError(err, OperationType.GET, `repositories/${user.uid}`);
+      handleFirestoreError(err, OperationType.GET, target.metaPath);
     }
     if (!metaSnap.exists()) {
       const localSnap = await this.buildCurrentRepositorySnapshot();
-      await this.pushModulesToFirestoreBatched(user, localSnap);
+      if (target.mode === 'personal') {
+        await this.pushModulesTransactional(user, localSnap, true);
+      }
       return {
         restoredModules: localSnap.modules.length,
         totalRecords: localSnap.totalRecords,
@@ -1232,9 +1817,11 @@ class RepositorySyncEngine {
     }
     this.knownCloudDocsExist.add('__meta__');
     const data = metaSnap.data();
+    this.emitStatus({ cloudRevision: Number(data.revision || 0) });
     if (data.isCleared) {
       clearEntireDatabaseToZero();
       await resetInternalVaultToZero();
+      this.baseModulesMap = {};
       this.emitStatus({
         totalOperationalRecords: 0,
         isClearedZero: true,
@@ -1248,9 +1835,8 @@ class RepositorySyncEngine {
   }
 
   /**
-   * Tarik data cloud secara terpaginasi + inkremental:
-   * - Hanya membaca modul yang berubah bila `incrementalOnly` dan `lastCloudSyncEpochMs > 0`
-   * - Seluruh kueri dibatasi `limit(...)` + `startAfter(lastDoc)`
+   * Tarik data cloud & lakukan 3-Way Semantic Merge terhadap perubahan lokal yang belum terkirim!
+   * Menjamin editan lokal tidak hilang saat rekan tim lain memperbarui cloud.
    */
   private async pullFromCloudInternal(
     user: FirebaseUser,
@@ -1260,17 +1846,23 @@ class RepositorySyncEngine {
     restoredModules: number;
     totalRecords: number;
     isClearedZero: boolean;
+    conflictsMerged?: number;
   }> {
     this.emitStatus({ phase: 'syncing_cloud', cloudError: null });
-    const modulesPath = `repositories/${user.uid}/modules`;
+    const target = this.getActiveTarget(user);
+    const modulesPath = `${target.metaPath}/modules`;
     const downloadedModulesMap: Record<string, Record<string, unknown>> = {};
     let totalRecords = 0;
 
-    // 1. Bounded paginated module reads (with optional incremental timestamp filter)
+    // 1. Bounded paginated module reads (index-safe across both personal & workspace modes)
     let modCursor: QueryDocumentSnapshot<DocumentData> | null = null;
     while (true) {
-      const constraints: QueryConstraint[] = [where('ownerId', '==', user.uid)];
-      if (incrementalOnly && this.lastCloudSyncEpochMs > 0) {
+      const constraints: QueryConstraint[] = [where('ownerId', '==', target.rootId)];
+      if (
+        target.mode === 'personal' &&
+        incrementalOnly &&
+        this.lastCloudSyncEpochMs > 0
+      ) {
         constraints.push(
           where('updatedAtMs', '>', this.lastCloudSyncEpochMs),
           orderBy('updatedAtMs', 'desc'),
@@ -1285,7 +1877,10 @@ class RepositorySyncEngine {
       let snap;
       try {
         snap = await getDocs(
-          query(collection(db, 'repositories', user.uid, 'modules'), ...constraints)
+          query(
+            collection(db, target.rootCollection, target.rootId, 'modules'),
+            ...constraints
+          )
         );
       } catch (err) {
         this.emitStatus({
@@ -1308,7 +1903,6 @@ class RepositorySyncEngine {
           ) {
             downloadedModulesMap[d.moduleKey] = d.payload as Record<string, unknown>;
           } else if (Array.isArray(d.payload.items)) {
-            // Backward compatibility with legacy inline arrays
             downloadedModulesMap[d.moduleKey] = d.payload as Record<string, unknown>;
           }
           if (OPERATIONAL_MODULE_KEYS.has(d.moduleKey)) {
@@ -1321,37 +1915,40 @@ class RepositorySyncEngine {
       modCursor = snap.docs[snap.docs.length - 1];
     }
 
-    // 2. Paginated load of active presensiArchives subcollection (if not already populated inline)
+    // 2. Paginated load of active presensiArchives subcollection
     const hydratedArchives: any[] = [];
     let archCursor: QueryDocumentSnapshot<DocumentData> | null = null;
     while (true) {
-      const constraints: QueryConstraint[] = [
-        where('ownerId', '==', user.uid),
-        where('isCleared', '==', false),
-        orderBy('year', 'desc'),
-        orderBy('month', 'desc'),
-        orderBy(documentId()),
-        limit(ARCHIVE_PAGE_SIZE)
-      ];
+      const constraints: QueryConstraint[] = [where('ownerId', '==', target.rootId)];
+      if (target.mode === 'personal') {
+        constraints.push(
+          where('isCleared', '==', false),
+          orderBy('year', 'desc'),
+          orderBy('month', 'desc'),
+          orderBy(documentId())
+        );
+      } else {
+        constraints.push(orderBy(documentId()));
+      }
+      constraints.push(limit(ARCHIVE_PAGE_SIZE));
       if (archCursor) constraints.push(startAfter(archCursor));
 
       let archSnap;
       try {
         archSnap = await getDocs(
-          query(collection(db, 'repositories', user.uid, 'presensiArchives'), ...constraints)
+          query(
+            collection(db, target.rootCollection, target.rootId, 'presensiArchives'),
+            ...constraints
+          )
         );
       } catch (err) {
-        handleFirestoreError(
-          err,
-          OperationType.LIST,
-          `repositories/${user.uid}/presensiArchives`
-        );
+        handleFirestoreError(err, OperationType.LIST, `${target.metaPath}/presensiArchives`);
       }
 
       archSnap.forEach(docSnap => {
         const d = docSnap.data();
         this.knownCloudDocsExist.add(`arch:${docSnap.id}`);
-        if (d?.payload && typeof d.payload === 'object') {
+        if (!d?.isCleared && d?.payload && typeof d.payload === 'object') {
           hydratedArchives.push(d.payload);
           const archHash = computeDeterministicHash([
             d.year,
@@ -1370,19 +1967,29 @@ class RepositorySyncEngine {
     }
 
     if (hydratedArchives.length > 0) {
+      hydratedArchives.sort(
+        (a, b) => Number(b.year || 0) - Number(a.year || 0) || Number(b.month || 0) - Number(a.month || 0)
+      );
       downloadedModulesMap.presensi_monthly_repo = { items: hydratedArchives };
     }
 
-    // 3. Load latest bounded page of activityLogs subcollection (newest 30 entries)
+    // 3. Load latest bounded page of activityLogs subcollection
     try {
-      const logSnap = await getDocs(
-        query(
-          collection(db, 'repositories', user.uid, 'activityLogs'),
-          where('ownerId', '==', user.uid),
+      const logConstraints: QueryConstraint[] = [where('ownerId', '==', target.rootId)];
+      if (target.mode === 'personal') {
+        logConstraints.push(
           where('isCleared', '==', false),
           orderBy('timestampMs', 'desc'),
           orderBy(documentId()),
           limit(30)
+        );
+      } else {
+        logConstraints.push(orderBy(documentId()), limit(60));
+      }
+      const logSnap = await getDocs(
+        query(
+          collection(db, target.rootCollection, target.rootId, 'activityLogs'),
+          ...logConstraints
         )
       );
       if (logSnap.docs.length > 0) {
@@ -1391,83 +1998,132 @@ class RepositorySyncEngine {
           const d = docSnap.data();
           this.knownCloudDocsExist.add(`log:${docSnap.id}`);
           this.knownCloudLogIds.add(docSnap.id);
-          logs.push({
-            id: d.logId || docSnap.id,
-            action: d.action,
-            actor: d.actor,
-            detail: d.detail,
-            timestamp: d.timestampIso
-          });
+          if (!d.isCleared) {
+            logs.push({
+              id: d.logId || docSnap.id,
+              action: d.action,
+              actor: d.actor,
+              detail: d.detail,
+              timestamp: d.timestampIso,
+              _ts: Number(d.timestampMs || 0)
+            });
+          }
         });
-        downloadedModulesMap.audit_logs = { items: logs };
+        logs.sort((a, b) => b._ts - a._ts);
+        downloadedModulesMap.audit_logs = {
+          items: logs.slice(0, 50).map(({ _ts, ...rest }) => rest)
+        };
       }
     } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, `repositories/${user.uid}/activityLogs`);
+      handleFirestoreError(err, OperationType.LIST, `${target.metaPath}/activityLogs`);
     }
 
-    // Only mark inventory scanned after a full (non-incremental) pull;
-    // incremental pulls skip unchanged docs so they cannot prove absence of older docs.
     if (!incrementalOnly) {
       this.hasScannedCloudInventory = false;
     }
+
     const restoredModules = Object.keys(downloadedModulesMap).length;
     if (restoredModules > 0) {
-      applyAllRepositoryModulesBundle(downloadedModulesMap);
-      if (downloadedModulesMap.presensi_core?.employees || downloadedModulesMap.presensi_map?.map) {
+      // Perform 3-Way Semantic Merge against current local state so unsaved local edits are preserved!
+      const localSnapBefore = await this.buildCurrentRepositorySnapshot();
+      const mergedToApply: Record<string, Record<string, unknown>> = {};
+      let conflictsMerged = 0;
+      let hasLocalEditsToPushBack = false;
+
+      for (const [modKey, remotePayload] of Object.entries(downloadedModulesMap)) {
+        const localPayload = localSnapBefore.modulesMap[modKey];
+        const basePayload = this.baseModulesMap[modKey] || undefined;
+        if (localPayload && !localSnapBefore.isCleared) {
+          const mergeRes = mergeModulePayload3Way(
+            modKey,
+            basePayload,
+            localPayload,
+            remotePayload
+          );
+          mergedToApply[modKey] = mergeRes.merged;
+          conflictsMerged += mergeRes.conflictCount;
+          if (mergeRes.changedFromRemote && modKey !== 'audit_logs' && modKey !== 'presensi_monthly_repo') {
+            hasLocalEditsToPushBack = true;
+          }
+        } else {
+          mergedToApply[modKey] = remotePayload;
+        }
+        if (modKey !== 'presensi_monthly_repo' && modKey !== 'audit_logs') {
+          this.baseModulesMap[modKey] = deepClone(remotePayload);
+        }
+      }
+
+      applyAllRepositoryModulesBundle(mergedToApply);
+      if (mergedToApply.presensi_core?.employees || mergedToApply.presensi_map?.map) {
         await savePresensiActiveStateToIdb(
-          Array.isArray(downloadedModulesMap.presensi_core?.employees)
-            ? (downloadedModulesMap.presensi_core.employees as any[])
+          Array.isArray(mergedToApply.presensi_core?.employees)
+            ? (mergedToApply.presensi_core.employees as any[])
             : [],
-          downloadedModulesMap.presensi_map?.map &&
-            typeof downloadedModulesMap.presensi_map.map === 'object'
-            ? (downloadedModulesMap.presensi_map.map as any)
+          mergedToApply.presensi_map?.map && typeof mergedToApply.presensi_map.map === 'object'
+            ? (mergedToApply.presensi_map.map as any)
             : {}
         );
       }
       if (
-        downloadedModulesMap.presensi_monthly_repo &&
-        Array.isArray(downloadedModulesMap.presensi_monthly_repo.items)
+        mergedToApply.presensi_monthly_repo &&
+        Array.isArray(mergedToApply.presensi_monthly_repo.items)
       ) {
         await bulkHydratePresensiMonthlyRepoToIdb(
-          downloadedModulesMap.presensi_monthly_repo.items as any[]
+          mergedToApply.presensi_monthly_repo.items as any[]
         );
       }
+
       const localAfter = await this.buildCurrentRepositorySnapshot();
       await writeInternalVaultAndSingleBackupOnce({
-        checksum: cloudChecksum || localAfter.checksum,
+        checksum: hasLocalEditsToPushBack ? localAfter.checksum : cloudChecksum || localAfter.checksum,
         totalRecords: localAfter.totalRecords,
         moduleCount: localAfter.modules.length,
         isCleared: localAfter.isCleared,
         modules: localAfter.modulesMap,
         forceSingleBackupOverwrite: true
       });
+      this.broadcastLocalSync(localAfter.checksum);
+
       this.lastKnownCloudMetaChecksum = cloudChecksum || localAfter.checksum;
       this.lastCloudSyncEpochMs = Date.now();
       const syncedAt = new Date().toISOString();
       this.emitStatus({
         phase: 'saved',
         lastSavedAt: syncedAt,
-        lastChecksum: cloudChecksum || localAfter.checksum,
+        lastChecksum: localAfter.checksum,
         totalOperationalRecords: localAfter.totalRecords,
         isClearedZero: localAfter.isCleared,
         cloudSyncedAt: syncedAt,
+        totalAutoMergedRecords: this.status.totalAutoMergedRecords + conflictsMerged,
+        lastMergeNotice:
+          hasLocalEditsToPushBack || conflictsMerged > 0
+            ? `Sinkronisasi paralel selesai: perubahan lokal & rekan tim digabung aman${
+                conflictsMerged > 0 ? ` (${conflictsMerged} konflik diselesaikan)` : ''
+              }.`
+            : this.status.lastMergeNotice,
         cloudError: null
       });
       this.onHydratedCallback?.();
+
+      if (hasLocalEditsToPushBack) {
+        this.scheduleCoalescedCloudSync(user);
+      }
+
       return {
         restoredModules,
         totalRecords: localAfter.totalRecords,
-        isClearedZero: localAfter.isCleared
+        isClearedZero: localAfter.isCleared,
+        conflictsMerged
       };
     }
 
     this.emitStatus({ phase: 'saved', cloudSyncedAt: new Date().toISOString() });
-    return { restoredModules: 0, totalRecords, isClearedZero: totalRecords === 0 };
+    return { restoredModules: 0, totalRecords, isClearedZero: totalRecords === 0, conflictsMerged: 0 };
   }
 
   private attachCloudMetaListener(user: FirebaseUser): void {
-    const metaPath = `repositories/${user.uid}`;
-    const metaRef = doc(db, 'repositories', user.uid);
+    const target = this.getActiveTarget(user);
+    const metaRef = doc(db, target.rootCollection, target.rootId);
     const localDeviceId = getOrCreateDeviceId();
 
     this.cloudUnsubscribe = onSnapshot(
@@ -1479,6 +2135,16 @@ class RepositorySyncEngine {
         const remoteChecksum = String(data.checksum || '');
         const remoteDeviceId = String(data.deviceId || '');
         const remoteCleared = Boolean(data.isCleared);
+        const remoteRevision = Number(data.revision || 0);
+
+        if (remoteRevision !== this.status.cloudRevision) {
+          this.emitStatus({
+            cloudRevision: remoteRevision,
+            ...(target.mode === 'workspace' && typeof data.schoolName === 'string'
+              ? { activeWorkspaceName: data.schoolName }
+              : {})
+          });
+        }
 
         if (remoteDeviceId === localDeviceId && remoteChecksum === this.lastKnownCloudMetaChecksum) {
           return;
@@ -1487,6 +2153,7 @@ class RepositorySyncEngine {
         if (remoteCleared && !this.status.isClearedZero) {
           clearEntireDatabaseToZero();
           void resetInternalVaultToZero();
+          this.baseModulesMap = {};
           this.lastKnownCloudMetaChecksum = remoteChecksum;
           this.emitStatus({
             phase: 'saved',
@@ -1503,51 +2170,462 @@ class RepositorySyncEngine {
           !remoteCleared &&
           remoteChecksum &&
           remoteChecksum !== this.status.lastChecksum &&
-          remoteDeviceId !== localDeviceId
+          !this.isSyncingCloud
         ) {
           void this.pullFromCloudInternal(user, remoteChecksum, true);
         }
       },
       error => {
-        handleFirestoreError(error, OperationType.GET, metaPath);
+        handleFirestoreError(error, OperationType.GET, target.metaPath);
       }
     );
+  }
+
+  // =========================================================================
+  // KEHADIRAN AKTIF REAL-TIME (PRESENCE) — BOUNDED LIMIT(15)
+  // =========================================================================
+
+  private async upsertPresence(user: FirebaseUser): Promise<void> {
+    if (!user || !user.emailVerified) return;
+    const target = this.getActiveTarget(user);
+    const presRef = doc(db, target.rootCollection, target.rootId, 'presence', this.tabSessionId);
+    const nowMs = Date.now();
+    const displayName = String(user.displayName || user.email || 'Operator TU')
+      .trim()
+      .slice(0, 120);
+    const baseFields = {
+      displayName: displayName || 'Operator TU',
+      appUserName: this.presenceContext.appUserName || 'Operator TU',
+      appRole: this.presenceContext.appRole || 'STAFF',
+      activeTab: this.presenceContext.activeTab || 'dashboard',
+      deviceLabel: this.deviceLabel.slice(0, 120),
+      lastSeenMs: nowMs,
+      updatedAt: serverTimestamp()
+    };
+
+    try {
+      if (!this.presenceDocCreated) {
+        const existing = await getDoc(presRef);
+        if (existing.exists()) {
+          await updateDoc(presRef, baseFields);
+        } else {
+          await setDoc(presRef, {
+            sessionId: this.tabSessionId,
+            uid: user.uid,
+            ...baseFields,
+            createdAt: serverTimestamp()
+          });
+        }
+        this.presenceDocCreated = true;
+      } else {
+        await updateDoc(presRef, baseFields);
+      }
+      this.lastPresenceSentMs = nowMs;
+    } catch {
+      // Non-fatal: presence errors should never interrupt core school data workflows
+    }
+  }
+
+  private attachPresenceListener(user: FirebaseUser): void {
+    const target = this.getActiveTarget(user);
+    const q = query(
+      collection(db, target.rootCollection, target.rootId, 'presence'),
+      limit(15)
+    );
+    this.presenceUnsubscribe = onSnapshot(
+      q,
+      snap => {
+        const nowMs = Date.now();
+        const active: CollaboratorPresence[] = [];
+        snap.forEach(d => {
+          const data = d.data();
+          const lastSeenMs = Number(data.lastSeenMs || 0);
+          if (nowMs - lastSeenMs <= PRESENCE_ACTIVE_WINDOW_MS || d.id === this.tabSessionId) {
+            active.push({
+              sessionId: String(data.sessionId || d.id),
+              uid: String(data.uid || ''),
+              displayName: String(data.displayName || 'Operator'),
+              appUserName: String(data.appUserName || data.displayName || 'Operator'),
+              appRole: String(data.appRole || 'STAFF'),
+              activeTab: String(data.activeTab || 'dashboard'),
+              deviceLabel: String(data.deviceLabel || 'Web'),
+              lastSeenMs,
+              isCurrentSession: d.id === this.tabSessionId
+            });
+          }
+        });
+        active.sort((a, b) => {
+          if (a.isCurrentSession !== b.isCurrentSession) return a.isCurrentSession ? -1 : 1;
+          return b.lastSeenMs - a.lastSeenMs;
+        });
+        this.emitStatus({ activeCollaborators: active });
+      },
+      () => {
+        // Presence listener errors are silent to avoid blocking app
+      }
+    );
+  }
+
+  // =========================================================================
+  // RUANG KERJA KOLEKTIF BERSAMA (10+ AKUN GOOGLE)
+  // =========================================================================
+
+  public async createSharedWorkspace(
+    schoolName?: string,
+    maxMembers = 10
+  ): Promise<{ workspaceId: string; schoolName: string }> {
+    const user = this.currentFirebaseUser || auth.currentUser;
+    if (!user || !user.emailVerified) {
+      throw new Error('Silakan masuk dengan akun Google terlebih dahulu.');
+    }
+
+    const randSuffix =
+      typeof crypto !== 'undefined' && crypto.getRandomValues
+        ? Array.from(crypto.getRandomValues(new Uint8Array(4)))
+            .map(b => b.toString(16).padStart(2, '0'))
+            .join('')
+        : Math.random().toString(36).slice(2, 10);
+    const workspaceId = `sman9-${randSuffix}`;
+    const safeSchoolName = (
+      schoolName ||
+      getStoredSchoolProfile().namaSekolah ||
+      'SMA Negeri 9 Surabaya'
+    )
+      .trim()
+      .slice(0, 200);
+    const safeMaxMembers = Math.min(50, Math.max(2, Math.trunc(maxMembers || 10)));
+    const nowMs = Date.now();
+    const deviceId = getOrCreateDeviceId().trim().slice(0, 128) || `dev-${nowMs.toString(36)}`;
+    const localSnap = await this.buildCurrentRepositorySnapshot();
+
+    const batch = writeBatch(db);
+    const wsRef = doc(db, 'workspaces', workspaceId);
+    const memberRef = doc(db, 'workspaces', workspaceId, 'members', user.uid);
+
+    batch.set(wsRef, {
+      workspaceId,
+      ownerId: user.uid,
+      schoolName: safeSchoolName,
+      maxMembers: safeMaxMembers,
+      checksum: (localSnap.checksum || 'v1-empty').slice(0, 128),
+      totalRecords: Math.min(1_000_000, Math.max(0, localSnap.totalRecords)),
+      moduleCount: Math.min(50, Math.max(0, localSnap.modules.length)),
+      isCleared: Boolean(localSnap.isCleared),
+      deviceId,
+      lastSyncEpochMs: nowMs,
+      revision: 1,
+      lastActorName: this.getActiveActorLabel(user),
+      lastDeviceId: deviceId,
+      mergedConflictCount: 0,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+
+    batch.set(memberRef, {
+      workspaceId,
+      uid: user.uid,
+      displayName: String(user.displayName || user.email || 'Admin Sekolah').slice(0, 120),
+      role: 'owner',
+      joinedAtMs: nowMs,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `workspaces/${workspaceId}`);
+    }
+
+    // Switch active mode to the newly created collective workspace and push current data
+    this.detachCloudListeners();
+    this.resetCloudMemoryCache();
+    this.activeWorkspaceId = workspaceId;
+    this.activeWorkspaceName = safeSchoolName;
+    saveStoredWorkspacePref({ workspaceId, schoolName: safeSchoolName });
+
+    this.emitStatus({
+      collaborationMode: 'workspace',
+      activeWorkspaceId: workspaceId,
+      activeWorkspaceName: safeSchoolName,
+      activeWorkspaceRole: 'owner',
+      activeWorkspaceMaxMembers: safeMaxMembers,
+      cloudRevision: 1,
+      lastMergeNotice: `Ruang kerja bersama "${safeSchoolName}" aktif dengan Kode: ${workspaceId}.`
+    });
+
+    this.knownCloudDocsExist.add('__meta__');
+    await this.pushModulesTransactional(user, localSnap, true);
+    this.attachCloudMetaListener(user);
+    this.attachPresenceListener(user);
+    void this.upsertPresence(user);
+    void this.loadWorkspaceDetails();
+
+    return { workspaceId, schoolName: safeSchoolName };
+  }
+
+  public async inviteWorkspaceMember(email: string): Promise<{ inviteId: string; email: string }> {
+    const user = this.currentFirebaseUser || auth.currentUser;
+    if (!user || !user.emailVerified || !this.activeWorkspaceId) {
+      throw new Error('Aktifkan Ruang Kerja Bersama terlebih dahulu sebelum mengundang rekan tim.');
+    }
+    if (this.status.activeWorkspaceRole !== 'owner') {
+      throw new Error('Hanya pemilik ruang kerja yang dapat mengirim undangan.');
+    }
+    const emailLower = email.trim().toLowerCase();
+    if (!emailLower || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLower)) {
+      throw new Error('Masukkan alamat email Google yang valid.');
+    }
+
+    const currentActiveCount =
+      this.status.workspaceMembers.length +
+      this.status.pendingInvites.filter(i => i.status === 'pending').length;
+    if (currentActiveCount >= this.status.activeWorkspaceMaxMembers) {
+      throw new Error(
+        `Kuota maksimal ruang kerja (${this.status.activeWorkspaceMaxMembers} akun) sudah tercapai.`
+      );
+    }
+
+    const wsId = this.activeWorkspaceId;
+    const inviteId = await sha256HexPrefix(emailLower, 32);
+    const invRef = doc(db, 'workspaces', wsId, 'invites', inviteId);
+    const schoolName = (this.activeWorkspaceName || 'SMA Negeri 9 Surabaya').slice(0, 200);
+
+    try {
+      await setDoc(invRef, {
+        workspaceId: wsId,
+        inviteId,
+        invitedEmail: emailLower.slice(0, 200),
+        role: 'editor',
+        status: 'pending',
+        createdByUid: user.uid,
+        schoolName,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `workspaces/${wsId}/invites/${inviteId}`);
+    }
+
+    await this.loadWorkspaceDetails();
+    return { inviteId, email: emailLower };
+  }
+
+  public async joinWorkspaceByCode(rawWorkspaceId: string): Promise<{ workspaceId: string; schoolName: string }> {
+    const user = this.currentFirebaseUser || auth.currentUser;
+    if (!user || !user.emailVerified || !user.email) {
+      throw new Error('Silakan masuk dengan akun Google terverifikasi terlebih dahulu.');
+    }
+    const workspaceId = rawWorkspaceId.trim();
+    if (!workspaceId || !/^[a-zA-Z0-9_\-]+$/.test(workspaceId)) {
+      throw new Error('Format Kode Ruang Kerja tidak valid.');
+    }
+
+    // Check if already a member
+    let alreadyMember = false;
+    try {
+      const memSnap = await getDoc(doc(db, 'workspaces', workspaceId, 'members', user.uid));
+      if (memSnap.exists()) alreadyMember = true;
+    } catch {
+      // Proceed to check invite
+    }
+
+    let schoolName = 'Ruang Kerja Bersama';
+    if (!alreadyMember) {
+      const emailLower = user.email.trim().toLowerCase();
+      const inviteId = await sha256HexPrefix(emailLower, 32);
+      const invRef = doc(db, 'workspaces', workspaceId, 'invites', inviteId);
+      let invSnap;
+      try {
+        invSnap = await getDoc(invRef);
+      } catch {
+        throw new Error(
+          'Undangan untuk email Google Anda tidak ditemukan pada Kode Ruang Kerja ini. Minta Admin mengundang email Anda terlebih dahulu.'
+        );
+      }
+      if (!invSnap.exists()) {
+        throw new Error('Undangan untuk email Anda belum tersedia pada ruang kerja tersebut.');
+      }
+      const invData = invSnap.data();
+      if (invData.status !== 'pending') {
+        throw new Error(`Status undangan sudah ${invData.status}. Minta Admin mengirim undangan baru.`);
+      }
+      schoolName = String(invData.schoolName || schoolName);
+
+      const batch = writeBatch(db);
+      batch.update(invRef, {
+        status: 'accepted',
+        acceptedByUid: user.uid,
+        acceptedAtMs: Date.now(),
+        updatedAt: serverTimestamp()
+      });
+      batch.set(doc(db, 'workspaces', workspaceId, 'members', user.uid), {
+        workspaceId,
+        uid: user.uid,
+        displayName: String(user.displayName || user.email).slice(0, 120),
+        role: invData.role || 'editor',
+        inviteId,
+        joinedAtMs: Date.now(),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+      try {
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `workspaces/${workspaceId}/members/${user.uid}`);
+      }
+    }
+
+    // Switch active context & hydrate collective data via 3-way merge
+    this.detachCloudListeners();
+    this.resetCloudMemoryCache();
+    this.activeWorkspaceId = workspaceId;
+    this.activeWorkspaceName = schoolName;
+    saveStoredWorkspacePref({ workspaceId, schoolName });
+
+    await this.activateForUser(user);
+    return { workspaceId, schoolName: this.activeWorkspaceName || schoolName };
+  }
+
+  public async loadWorkspaceDetails(): Promise<void> {
+    const user = this.currentFirebaseUser || auth.currentUser;
+    if (!user || !user.emailVerified || !this.activeWorkspaceId) {
+      this.emitStatus({ workspaceMembers: [], pendingInvites: [] });
+      return;
+    }
+    const wsId = this.activeWorkspaceId;
+
+    try {
+      const memSnap = await getDocs(
+        query(collection(db, 'workspaces', wsId, 'members'), limit(50))
+      );
+      const members: WorkspaceMemberItem[] = [];
+      memSnap.forEach(d => {
+        const data = d.data();
+        members.push({
+          workspaceId: wsId,
+          uid: String(data.uid || d.id),
+          displayName: String(data.displayName || 'Operator'),
+          role: data.role === 'owner' ? 'owner' : 'editor',
+          joinedAtMs: Number(data.joinedAtMs || 0)
+        });
+      });
+      members.sort((a, b) => (a.role === 'owner' ? -1 : b.role === 'owner' ? 1 : a.joinedAtMs - b.joinedAtMs));
+
+      let invites: WorkspaceInviteItem[] = [];
+      if (this.status.activeWorkspaceRole === 'owner') {
+        const invSnap = await getDocs(
+          query(collection(db, 'workspaces', wsId, 'invites'), limit(50))
+        );
+        invSnap.forEach(d => {
+          const data = d.data();
+          invites.push({
+            workspaceId: wsId,
+            inviteId: String(data.inviteId || d.id),
+            invitedEmail: String(data.invitedEmail || ''),
+            role: 'editor',
+            status: (data.status || 'pending') as 'pending' | 'accepted' | 'revoked',
+            schoolName: String(data.schoolName || ''),
+            createdByUid: String(data.createdByUid || ''),
+            acceptedByUid: typeof data.acceptedByUid === 'string' ? data.acceptedByUid : undefined
+          });
+        });
+      }
+
+      this.emitStatus({ workspaceMembers: members, pendingInvites: invites });
+    } catch {
+      // Non-fatal UI load error
+    }
+  }
+
+  public async removeWorkspaceMember(memberUid: string): Promise<void> {
+    if (!this.activeWorkspaceId || this.status.activeWorkspaceRole !== 'owner') {
+      throw new Error('Hanya pemilik ruang kerja yang dapat menghapus anggota.');
+    }
+    const wsId = this.activeWorkspaceId;
+    try {
+      await deleteDoc(doc(db, 'workspaces', wsId, 'members', memberUid));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `workspaces/${wsId}/members/${memberUid}`);
+    }
+    await this.loadWorkspaceDetails();
+  }
+
+  public async revokeWorkspaceInvite(inviteId: string): Promise<void> {
+    if (!this.activeWorkspaceId || this.status.activeWorkspaceRole !== 'owner') {
+      throw new Error('Hanya pemilik ruang kerja yang dapat membatalkan undangan.');
+    }
+    const wsId = this.activeWorkspaceId;
+    try {
+      await updateDoc(doc(db, 'workspaces', wsId, 'invites', inviteId), {
+        status: 'revoked',
+        updatedAt: serverTimestamp()
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `workspaces/${wsId}/invites/${inviteId}`);
+    }
+    await this.loadWorkspaceDetails();
+  }
+
+  public async switchToPersonalRepository(): Promise<void> {
+    const user = this.currentFirebaseUser || auth.currentUser;
+    if (user && user.emailVerified && this.activeWorkspaceId && this.presenceDocCreated) {
+      void deleteDoc(
+        doc(db, 'workspaces', this.activeWorkspaceId, 'presence', this.tabSessionId)
+      ).catch(() => {});
+    }
+    this.detachCloudListeners();
+    this.resetCloudMemoryCache();
+    this.activeWorkspaceId = null;
+    this.activeWorkspaceName = null;
+    saveStoredWorkspacePref(null);
+    this.emitStatus({
+      collaborationMode: 'personal',
+      activeWorkspaceId: null,
+      activeWorkspaceName: null,
+      activeWorkspaceRole: null,
+      activeWorkspaceMaxMembers: 10,
+      workspaceMembers: [],
+      pendingInvites: [],
+      activeCollaborators: [],
+      lastMergeNotice: 'Kembali ke mode repositori akun Google pribadi (tetap mendukung 10 perangkat paralel).'
+    });
+    if (user && user.emailVerified) {
+      await this.activateForUser(user);
+    }
   }
 
   // =========================================================================
   // KUERI TERPAGINASI & AGREGASI SERVER UNTUK UI (HINDARI OVER-READ)
   // =========================================================================
 
-  /**
-   * Menghitung jumlah dokumen cloud di server via getCountFromServer()
-   * tanpa mengunduh payload dokumen ke client.
-   */
   public async fetchCloudVaultCounts(): Promise<CloudVaultCounts> {
     const user = this.currentFirebaseUser || auth.currentUser;
     if (!user || !user.emailVerified) {
       return { modulesCount: 0, presensiArchivesCount: 0, activityLogsCount: 0 };
     }
+    const target = this.getActiveTarget(user);
 
     try {
       const [modCountSnap, archCountSnap, logCountSnap] = await Promise.all([
         getCountFromServer(
           query(
-            collection(db, 'repositories', user.uid, 'modules'),
-            where('ownerId', '==', user.uid),
+            collection(db, target.rootCollection, target.rootId, 'modules'),
+            where('ownerId', '==', target.rootId),
             where('isCleared', '==', false)
           )
         ),
         getCountFromServer(
           query(
-            collection(db, 'repositories', user.uid, 'presensiArchives'),
-            where('ownerId', '==', user.uid),
+            collection(db, target.rootCollection, target.rootId, 'presensiArchives'),
+            where('ownerId', '==', target.rootId),
             where('isCleared', '==', false)
           )
         ),
         getCountFromServer(
           query(
-            collection(db, 'repositories', user.uid, 'activityLogs'),
-            where('ownerId', '==', user.uid),
+            collection(db, target.rootCollection, target.rootId, 'activityLogs'),
+            where('ownerId', '==', target.rootId),
             where('isCleared', '==', false)
           )
         )
@@ -1558,13 +2636,10 @@ class RepositorySyncEngine {
         activityLogsCount: logCountSnap.data().count
       };
     } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, `repositories/${user.uid}`);
+      handleFirestoreError(err, OperationType.LIST, target.metaPath);
     }
   }
 
-  /**
-   * Membaca halaman arsip presensi bulanan terpaginasi berbasis kursor & filter tahun opsional.
-   */
   public async fetchCloudPresensiArchivesPage(options: {
     year?: number | 'ALL';
     pageSize?: number;
@@ -1574,16 +2649,19 @@ class RepositorySyncEngine {
     if (!user || !user.emailVerified) {
       return { items: [], cursor: null, hasMore: false };
     }
+    const target = this.getActiveTarget(user);
     const size = Math.min(25, Math.max(1, options.pageSize || 6));
-    const path = `repositories/${user.uid}/presensiArchives`;
+    const path = `${target.metaPath}/presensiArchives`;
     const constraints: QueryConstraint[] = [
-      where('ownerId', '==', user.uid),
+      where('ownerId', '==', target.rootId),
       where('isCleared', '==', false)
     ];
-    if (typeof options.year === 'number') {
-      constraints.push(where('year', '==', options.year), orderBy('month', 'desc'));
-    } else {
-      constraints.push(orderBy('year', 'desc'), orderBy('month', 'desc'));
+    if (target.mode === 'personal') {
+      if (typeof options.year === 'number') {
+        constraints.push(where('year', '==', options.year), orderBy('month', 'desc'));
+      } else {
+        constraints.push(orderBy('year', 'desc'), orderBy('month', 'desc'));
+      }
     }
     constraints.push(orderBy(documentId()), limit(size + 1));
     if (options.cursor) constraints.push(startAfter(options.cursor));
@@ -1591,7 +2669,7 @@ class RepositorySyncEngine {
     let snap;
     try {
       snap = await getDocs(
-        query(collection(db, 'repositories', user.uid, 'presensiArchives'), ...constraints)
+        query(collection(db, target.rootCollection, target.rootId, 'presensiArchives'), ...constraints)
       );
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, path);
@@ -1626,9 +2704,6 @@ class RepositorySyncEngine {
     };
   }
 
-  /**
-   * Membaca halaman log aktivitas audit terpaginasi berbasis kursor dan filter aksi opsional.
-   */
   public async fetchCloudActivityLogsPage(options: {
     actionFilter?: string;
     pageSize?: number;
@@ -1638,22 +2713,26 @@ class RepositorySyncEngine {
     if (!user || !user.emailVerified) {
       return { items: [], cursor: null, hasMore: false };
     }
+    const target = this.getActiveTarget(user);
     const size = Math.min(30, Math.max(1, options.pageSize || 10));
-    const path = `repositories/${user.uid}/activityLogs`;
+    const path = `${target.metaPath}/activityLogs`;
     const constraints: QueryConstraint[] = [
-      where('ownerId', '==', user.uid),
+      where('ownerId', '==', target.rootId),
       where('isCleared', '==', false)
     ];
     if (options.actionFilter && options.actionFilter !== 'ALL') {
       constraints.push(where('action', '==', options.actionFilter));
     }
-    constraints.push(orderBy('timestampMs', 'desc'), orderBy(documentId()), limit(size + 1));
+    if (target.mode === 'personal') {
+      constraints.push(orderBy('timestampMs', 'desc'));
+    }
+    constraints.push(orderBy(documentId()), limit(size + 1));
     if (options.cursor) constraints.push(startAfter(options.cursor));
 
     let snap;
     try {
       snap = await getDocs(
-        query(collection(db, 'repositories', user.uid, 'activityLogs'), ...constraints)
+        query(collection(db, target.rootCollection, target.rootId, 'activityLogs'), ...constraints)
       );
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, path);
@@ -1674,6 +2753,10 @@ class RepositorySyncEngine {
       };
     });
 
+    if (target.mode === 'workspace') {
+      items.sort((a, b) => b.timestampMs - a.timestampMs);
+    }
+
     return {
       items,
       cursor: pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] : null,
@@ -1681,10 +2764,6 @@ class RepositorySyncEngine {
     };
   }
 
-  /**
-   * Membaca seluruh log audit cloud untuk satu jenis aksi tertentu (terpaginasi aman, maks 500 entri)
-   * memanfaatkan indeks komposit (ownerId, isCleared, action, timestampMs desc, __name__).
-   */
   public async fetchAllCloudActivityLogsByAction(
     action: string,
     maxEntries = 500
@@ -1693,6 +2772,7 @@ class RepositorySyncEngine {
     if (!user || !user.emailVerified) {
       return [];
     }
+    const target = this.getActiveTarget(user);
     const results: CloudActivityLogItem[] = [];
     let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
     const cap = Math.min(500, Math.max(10, maxEntries));
@@ -1700,22 +2780,23 @@ class RepositorySyncEngine {
 
     while (results.length < cap) {
       const constraints: QueryConstraint[] = [
-        where('ownerId', '==', user.uid),
+        where('ownerId', '==', target.rootId),
         where('isCleared', '==', false),
-        where('action', '==', action),
-        orderBy('timestampMs', 'desc'),
-        orderBy(documentId()),
-        limit(pageSize)
+        where('action', '==', action)
       ];
+      if (target.mode === 'personal') {
+        constraints.push(orderBy('timestampMs', 'desc'));
+      }
+      constraints.push(orderBy(documentId()), limit(pageSize));
       if (cursor) constraints.push(startAfter(cursor));
 
       let snap;
       try {
         snap = await getDocs(
-          query(collection(db, 'repositories', user.uid, 'activityLogs'), ...constraints)
+          query(collection(db, target.rootCollection, target.rootId, 'activityLogs'), ...constraints)
         );
       } catch (err) {
-        handleFirestoreError(err, OperationType.LIST, `repositories/${user.uid}/activityLogs`);
+        handleFirestoreError(err, OperationType.LIST, `${target.metaPath}/activityLogs`);
       }
 
       snap.forEach(d => {
@@ -1735,12 +2816,10 @@ class RepositorySyncEngine {
       cursor = snap.docs[snap.docs.length - 1];
     }
 
+    results.sort((a, b) => b.timestampMs - a.timestampMs);
     return results.slice(0, cap);
   }
 
-  /**
-   * Membaca halaman daftar modul cloud terpaginasi dengan filter moduleGroup opsional.
-   */
   public async fetchCloudModulesPage(options: {
     moduleGroup?: ModuleGroupType | 'ALL';
     pageSize?: number;
@@ -1750,21 +2829,25 @@ class RepositorySyncEngine {
     if (!user || !user.emailVerified) {
       return { items: [], cursor: null, hasMore: false };
     }
+    const target = this.getActiveTarget(user);
     const size = Math.min(25, Math.max(1, options.pageSize || 8));
-    const path = `repositories/${user.uid}/modules`;
-    const constraints: QueryConstraint[] = [where('ownerId', '==', user.uid)];
+    const path = `${target.metaPath}/modules`;
+    const constraints: QueryConstraint[] = [where('ownerId', '==', target.rootId)];
     if (options.moduleGroup && options.moduleGroup !== 'ALL') {
       constraints.push(where('moduleGroup', '==', options.moduleGroup));
     } else {
       constraints.push(where('isCleared', '==', false));
     }
-    constraints.push(orderBy('updatedAtMs', 'desc'), orderBy(documentId()), limit(size + 1));
+    if (target.mode === 'personal') {
+      constraints.push(orderBy('updatedAtMs', 'desc'));
+    }
+    constraints.push(orderBy(documentId()), limit(size + 1));
     if (options.cursor) constraints.push(startAfter(options.cursor));
 
     let snap;
     try {
       snap = await getDocs(
-        query(collection(db, 'repositories', user.uid, 'modules'), ...constraints)
+        query(collection(db, target.rootCollection, target.rootId, 'modules'), ...constraints)
       );
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, path);
@@ -1784,6 +2867,10 @@ class RepositorySyncEngine {
       };
     });
 
+    if (target.mode === 'workspace') {
+      items.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+    }
+
     return {
       items,
       cursor: pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] : null,
@@ -1791,10 +2878,6 @@ class RepositorySyncEngine {
     };
   }
 
-  /**
-   * Mengosongkan seluruh data ke angka 0 (nol) secara lokal, internal IndexedDB, DAN cloud Firestore
-   * secara atomik (writeBatch) sehingga saat pindah komputer/HP data tetap 0 sampai diisi/diimpor ulang.
-   */
   public async clearAllDataToZeroEverywhere(): Promise<{
     clearedCount: number;
     cloudCleared: boolean;
@@ -1813,6 +2896,7 @@ class RepositorySyncEngine {
     const res = clearEntireDatabaseToZero();
     const zeroMeta = await resetInternalVaultToZero();
     this.knownCloudModuleChecksums = {};
+    this.baseModulesMap = {};
 
     this.emitStatus({
       phase: 'saved',
@@ -1822,16 +2906,21 @@ class RepositorySyncEngine {
       isClearedZero: true,
       cloudError: null
     });
+    this.broadcastLocalSync(zeroMeta.checksum);
 
     let cloudCleared = false;
     const user = this.currentFirebaseUser || auth.currentUser;
     if (user && user.emailVerified) {
       const snap = await this.buildCurrentRepositorySnapshot();
-      cloudCleared = await this.pushModulesToFirestoreBatched(user, {
-        ...snap,
-        totalRecords: 0,
-        isCleared: true
-      });
+      cloudCleared = await this.pushModulesTransactional(
+        user,
+        {
+          ...snap,
+          totalRecords: 0,
+          isCleared: true
+        },
+        true
+      );
     }
 
     return {
@@ -1845,13 +2934,22 @@ class RepositorySyncEngine {
   }
 
   public async signOutGoogle(): Promise<void> {
+    const user = this.currentFirebaseUser || auth.currentUser;
+    if (user && user.emailVerified && this.presenceDocCreated) {
+      const target = this.getActiveTarget(user);
+      void deleteDoc(
+        doc(db, target.rootCollection, target.rootId, 'presence', this.tabSessionId)
+      ).catch(() => {});
+    }
+    this.detachCloudListeners();
     await signOutGoogleAccount();
     this.resetCloudMemoryCache();
     this.emitStatus({
       cloudConnected: false,
       cloudUserEmail: null,
       cloudUserName: null,
-      cloudUserId: null
+      cloudUserId: null,
+      activeCollaborators: []
     });
   }
 }

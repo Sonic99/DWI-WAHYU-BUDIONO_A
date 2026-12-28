@@ -1,4 +1,5 @@
 import express from 'express';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -1105,6 +1106,336 @@ app.delete('/api/presensi/realtime/logs', (req, res) => {
   saveRealtimeGeoStoreDisk();
   broadcastRealtimeEvent('reset', { tanggal, logs: realtimeGeoStore.logs });
   return res.status(200).json({ success: true, logs: realtimeGeoStore.logs });
+});
+
+// ================= SERVER-SIDE RBAC & ADMIN ACCESS VERIFICATION =================
+interface ClaimedAdminStore {
+  adminUsername: string;
+  salt: string;
+  hash: string;
+  claimedAt: string;
+}
+
+const ADMIN_CRED_STORE_PATH = path.resolve(__dirname, '.admin_role_auth.json');
+const ROLE_SESSION_SECRET =
+  process.env.ROLE_SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const ROLE_TOKEN_TTL_MS = 8 * 60 * 60 * 1000; // 8 hours
+
+const authFailTracker = new Map<string, { count: number; resetAt: number }>();
+
+function checkAuthRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const entry = authFailTracker.get(ip);
+  if (!entry || now > entry.resetAt) {
+    authFailTracker.delete(ip);
+    return true;
+  }
+  return entry.count < 8;
+}
+
+function recordAuthFailure(ip: string): void {
+  const now = Date.now();
+  const entry = authFailTracker.get(ip);
+  if (!entry || now > entry.resetAt) {
+    authFailTracker.set(ip, { count: 1, resetAt: now + 5 * 60 * 1000 });
+  } else {
+    entry.count += 1;
+  }
+}
+
+function loadClaimedAdmin(): ClaimedAdminStore | null {
+  try {
+    if (!fs.existsSync(ADMIN_CRED_STORE_PATH)) return null;
+    const raw = fs.readFileSync(ADMIN_CRED_STORE_PATH, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (
+      parsed &&
+      typeof parsed.adminUsername === 'string' &&
+      typeof parsed.salt === 'string' &&
+      typeof parsed.hash === 'string'
+    ) {
+      return {
+        adminUsername: parsed.adminUsername,
+        salt: parsed.salt,
+        hash: parsed.hash,
+        claimedAt: typeof parsed.claimedAt === 'string' ? parsed.claimedAt : new Date().toISOString()
+      };
+    }
+  } catch {
+    // ignore corrupt store
+  }
+  return null;
+}
+
+let claimedAdminStore: ClaimedAdminStore | null = loadClaimedAdmin();
+
+function saveClaimedAdmin(next: ClaimedAdminStore): void {
+  claimedAdminStore = next;
+  fs.writeFileSync(ADMIN_CRED_STORE_PATH, JSON.stringify(next, null, 2), {
+    encoding: 'utf8',
+    mode: 0o600
+  });
+}
+
+function hashPasscodeScrypt(passcode: string, saltHex: string): string {
+  return crypto.scryptSync(passcode, saltHex, 64).toString('hex');
+}
+
+function safeCompareTextDigest(a: string, b: string): boolean {
+  const digestA = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const digestB = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(digestA, digestB);
+}
+
+function getAdminAuthSource(): { source: 'env' | 'claimed' | 'unset'; adminUsername: string } {
+  const envPasscode = (process.env.ADMIN_ACCESS_PASSCODE || '').trim();
+  if (envPasscode) {
+    return {
+      source: 'env',
+      adminUsername: (process.env.ADMIN_USERNAME || 'admin').trim() || 'admin'
+    };
+  }
+  if (claimedAdminStore) {
+    return {
+      source: 'claimed',
+      adminUsername: claimedAdminStore.adminUsername || 'admin'
+    };
+  }
+  return {
+    source: 'unset',
+    adminUsername: 'admin'
+  };
+}
+
+function verifyAdminPasscode(passcode: string): boolean {
+  const envPasscode = (process.env.ADMIN_ACCESS_PASSCODE || '').trim();
+  if (envPasscode) {
+    return safeCompareTextDigest(passcode, envPasscode);
+  }
+  if (!claimedAdminStore) return false;
+  const candidateHex = hashPasscodeScrypt(passcode, claimedAdminStore.salt);
+  const a = Buffer.from(candidateHex, 'hex');
+  const b = Buffer.from(claimedAdminStore.hash, 'hex');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+interface RoleTokenPayload {
+  sub: string;
+  username: string;
+  role: string;
+  iat: number;
+  exp: number;
+}
+
+function signRoleToken(payload: RoleTokenPayload): string {
+  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', ROLE_SESSION_SECRET)
+    .update(body)
+    .digest('base64url');
+  return `${body}.${sig}`;
+}
+
+function verifyRoleToken(token: string): RoleTokenPayload | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 2) return null;
+    const [body, sig] = parts;
+    const expectedSig = crypto
+      .createHmac('sha256', ROLE_SESSION_SECRET)
+      .update(body)
+      .digest('base64url');
+    const a = Buffer.from(sig, 'utf8');
+    const b = Buffer.from(expectedSig, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as RoleTokenPayload;
+    if (!payload || typeof payload.exp !== 'number' || Date.now() > payload.exp) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function extractBearerToken(req: express.Request): string | null {
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.slice(7).trim();
+  return token || null;
+}
+
+app.get('/api/auth/role-status', (_req, res) => {
+  const { source, adminUsername } = getAdminAuthSource();
+  return res.status(200).json({
+    roleAccessEnabled: true,
+    configured: source !== 'unset',
+    source,
+    adminUsername
+  });
+});
+
+app.post('/api/auth/admin-setup', (req, res) => {
+  const ip = req.ip || 'local';
+  if (!checkAuthRateLimit(ip)) {
+    return res.status(429).json({ ok: false, message: 'Terlalu banyak percobaan. Coba lagi beberapa menit.' });
+  }
+  const { source } = getAdminAuthSource();
+  if (source !== 'unset') {
+    return res.status(409).json({
+      ok: false,
+      message: 'Akses Admin sudah dikonfigurasi. Gunakan verifikasi kata sandi Admin.'
+    });
+  }
+
+  const rawUsername = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+  const rawPasscode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
+  const adminUsername = rawUsername || 'admin';
+
+  if (rawPasscode.length < 6 || rawPasscode.length > 128) {
+    return res.status(400).json({
+      ok: false,
+      message: 'Kata sandi Admin minimal 6 karakter.'
+    });
+  }
+  if (!/^[a-zA-Z0-9._-]{3,40}$/.test(adminUsername)) {
+    return res.status(400).json({
+      ok: false,
+      message: 'Username Admin hanya boleh huruf, angka, titik, garis bawah, atau strip (3–40 karakter).'
+    });
+  }
+
+  try {
+    const salt = crypto.randomBytes(16).toString('hex');
+    const hash = hashPasscodeScrypt(rawPasscode, salt);
+    saveClaimedAdmin({
+      adminUsername,
+      salt,
+      hash,
+      claimedAt: new Date().toISOString()
+    });
+    const now = Date.now();
+    const token = signRoleToken({
+      sub: 'usr-1',
+      username: adminUsername,
+      role: 'admin_tu',
+      iat: now,
+      exp: now + ROLE_TOKEN_TTL_MS
+    });
+    authFailTracker.delete(ip);
+    return res.status(200).json({
+      ok: true,
+      token,
+      adminUsername,
+      source: 'claimed',
+      exp: now + ROLE_TOKEN_TTL_MS
+    });
+  } catch {
+    return res.status(500).json({ ok: false, message: 'Gagal menyimpan konfigurasi Admin.' });
+  }
+});
+
+app.post('/api/auth/verify-role', (req, res) => {
+  const ip = req.ip || 'local';
+  if (!checkAuthRateLimit(ip)) {
+    return res.status(429).json({ ok: false, message: 'Terlalu banyak percobaan gagal. Coba lagi 5 menit lagi.' });
+  }
+  const role = typeof req.body?.role === 'string' ? req.body.role.trim() : '';
+  const userId = typeof req.body?.userId === 'string' ? req.body.userId.trim() : 'usr-1';
+  const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+  const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
+
+  if (role === 'admin_tu') {
+    const { source, adminUsername } = getAdminAuthSource();
+    if (source === 'unset') {
+      return res.status(428).json({
+        ok: false,
+        setupRequired: true,
+        message: 'Kata sandi Admin belum ditetapkan. Silakan selesaikan pengaturan awal Admin.'
+      });
+    }
+    if (!passcode || !verifyAdminPasscode(passcode)) {
+      recordAuthFailure(ip);
+      return res.status(401).json({
+        ok: false,
+        message: 'Kata sandi Admin tidak sesuai.'
+      });
+    }
+    authFailTracker.delete(ip);
+    const now = Date.now();
+    const token = signRoleToken({
+      sub: userId || 'usr-1',
+      username: username || adminUsername,
+      role: 'admin_tu',
+      iat: now,
+      exp: now + ROLE_TOKEN_TTL_MS
+    });
+    return res.status(200).json({
+      ok: true,
+      token,
+      role: 'admin_tu',
+      adminUsername,
+      source,
+      exp: now + ROLE_TOKEN_TTL_MS
+    });
+  }
+
+  return res.status(400).json({ ok: false, message: 'Peran tidak valid untuk verifikasi Admin.' });
+});
+
+app.post('/api/auth/admin-rotate', (req, res) => {
+  const token = extractBearerToken(req);
+  const session = token ? verifyRoleToken(token) : null;
+  if (!session || session.role !== 'admin_tu') {
+    return res.status(401).json({ ok: false, message: 'Sesi Admin terverifikasi diperlukan.' });
+  }
+  const { source } = getAdminAuthSource();
+  if (source === 'env') {
+    return res.status(409).json({
+      ok: false,
+      message: 'Kata sandi Admin dikelola oleh environment secret ADMIN_ACCESS_PASSCODE. Ubah melalui Settings -> Secrets.'
+    });
+  }
+  const rawUsername = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+  const newPasscode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
+  const adminUsername = rawUsername || claimedAdminStore?.adminUsername || 'admin';
+  if (newPasscode.length < 6 || newPasscode.length > 128) {
+    return res.status(400).json({ ok: false, message: 'Kata sandi baru minimal 6 karakter.' });
+  }
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = hashPasscodeScrypt(newPasscode, salt);
+  saveClaimedAdmin({
+    adminUsername,
+    salt,
+    hash,
+    claimedAt: new Date().toISOString()
+  });
+  const now = Date.now();
+  const nextToken = signRoleToken({
+    sub: session.sub,
+    username: adminUsername,
+    role: 'admin_tu',
+    iat: now,
+    exp: now + ROLE_TOKEN_TTL_MS
+  });
+  return res.status(200).json({
+    ok: true,
+    token: nextToken,
+    adminUsername,
+    source: 'claimed',
+    exp: now + ROLE_TOKEN_TTL_MS
+  });
+});
+
+app.get('/api/auth/role-session', (req, res) => {
+  const token = extractBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ valid: false });
+  }
+  const payload = verifyRoleToken(token);
+  if (!payload) {
+    return res.status(401).json({ valid: false });
+  }
+  return res.status(200).json({ valid: true, session: payload });
 });
 
 // In development, hook Vite middleware; in production, serve built dist files

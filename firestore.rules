@@ -31,13 +31,55 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == ownerId;
     }
 
-    // Master Gate supporting atomic writeBatch (create/update parent + children in the same batch)
+    // Master Gate supporting atomic writeBatch/transaction (create/update parent + children in the same commit)
     function ownsParentRepoAfter(repoOwnerId) {
       return getAfter(/databases/$(database)/documents/repositories/$(repoOwnerId)).data.ownerId == request.auth.uid;
     }
 
     function ownsPairingParentAfter(pairId) {
       return getAfter(/databases/$(database)/documents/pairingSessions/$(pairId)).data.ownerId == request.auth.uid;
+    }
+
+    // Workspace membership helpers (separate read vs write-after helpers)
+    function isWorkspaceOwnerRead(workspaceId) {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+        get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid;
+    }
+
+    function isWorkspaceMemberRead(workspaceId) {
+      return isVerifiedUser() && (
+        isWorkspaceOwnerRead(workspaceId) ||
+        exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid))
+      );
+    }
+
+    function isWorkspaceOwnerAfter(workspaceId) {
+      return isVerifiedUser() &&
+        getAfter(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid;
+    }
+
+    function isWorkspaceMemberAfter(workspaceId) {
+      return isVerifiedUser() && (
+        isWorkspaceOwnerAfter(workspaceId) ||
+        existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid))
+      );
+    }
+
+    function hasMatchingEmail(expectedLowerEmail) {
+      return isVerifiedUser() &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower() == expectedLowerEmail;
+    }
+
+    function hasMatchingPendingInvite(workspaceId, inviteId, expectedRole) {
+      return isVerifiedUser() &&
+        isValidId(inviteId) &&
+        exists(/databases/$(database)/documents/workspaces/$(workspaceId)/invites/$(inviteId)) &&
+        get(/databases/$(database)/documents/workspaces/$(workspaceId)/invites/$(inviteId)).data.status == 'pending' &&
+        hasMatchingEmail(get(/databases/$(database)/documents/workspaces/$(workspaceId)/invites/$(inviteId)).data.invitedEmail) &&
+        get(/databases/$(database)/documents/workspaces/$(workspaceId)/invites/$(inviteId)).data.role == expectedRole;
     }
 
     function isValidModuleGroup(grp) {
@@ -65,6 +107,10 @@ service cloud.firestore {
         'lastSyncEpochMs',
         'schoolName',
         'ownerEmail',
+        'revision',
+        'lastActorName',
+        'lastDeviceId',
+        'mergedConflictCount',
         'createdAt',
         'updatedAt'
       ]) &&
@@ -78,11 +124,15 @@ service cloud.firestore {
       (!('lastSyncEpochMs' in data) || (data.lastSyncEpochMs is int && data.lastSyncEpochMs >= 0)) &&
       (!('schoolName' in data) || (data.schoolName is string && data.schoolName.size() <= 200)) &&
       (!('ownerEmail' in data) || (data.ownerEmail is string && data.ownerEmail.size() <= 200)) &&
+      (!('revision' in data) || (data.revision is int && data.revision >= 0 && data.revision <= 1000000000)) &&
+      (!('lastActorName' in data) || (data.lastActorName is string && data.lastActorName.size() <= 120)) &&
+      (!('lastDeviceId' in data) || (data.lastDeviceId is string && data.lastDeviceId.size() <= 128)) &&
+      (!('mergedConflictCount' in data) || (data.mergedConflictCount is int && data.mergedConflictCount >= 0 && data.mergedConflictCount <= 10000000)) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
 
-    function isValidRepositoryModule(data, expectedModuleKey) {
+    function isValidRepositoryModuleBase(data, expectedOwnerId, expectedModuleKey) {
       return data.keys().hasAll([
         'ownerId',
         'moduleKey',
@@ -101,12 +151,16 @@ service cloud.firestore {
         'recordCount',
         'isCleared',
         'updatedAtMs',
+        'revision',
+        'lastEditorUid',
+        'lastActorName',
+        'lastDeviceId',
         'payload',
         'createdAt',
         'updatedAt'
       ]) &&
       isValidId(data.ownerId) &&
-      data.ownerId == request.auth.uid &&
+      data.ownerId == expectedOwnerId &&
       isValidId(data.moduleKey) &&
       data.moduleKey.size() <= 64 &&
       data.moduleKey == expectedModuleKey &&
@@ -115,13 +169,21 @@ service cloud.firestore {
       data.recordCount is int && data.recordCount >= 0 && data.recordCount <= 500000 &&
       data.isCleared is bool &&
       (!('updatedAtMs' in data) || (data.updatedAtMs is int && data.updatedAtMs >= 0)) &&
+      (!('revision' in data) || (data.revision is int && data.revision >= 0 && data.revision <= 1000000000)) &&
+      (!('lastEditorUid' in data) || (isValidId(data.lastEditorUid))) &&
+      (!('lastActorName' in data) || (data.lastActorName is string && data.lastActorName.size() <= 120)) &&
+      (!('lastDeviceId' in data) || (data.lastDeviceId is string && data.lastDeviceId.size() <= 128)) &&
       data.payload is map &&
       data.payload.keys().size() <= 40 &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
 
-    function isValidPresensiArchive(data, expectedArchiveId) {
+    function isValidRepositoryModule(data, expectedModuleKey) {
+      return isValidRepositoryModuleBase(data, request.auth.uid, expectedModuleKey);
+    }
+
+    function isValidPresensiArchiveBase(data, expectedOwnerId, expectedArchiveId) {
       return data.keys().hasAll([
         'ownerId',
         'archiveId',
@@ -152,7 +214,7 @@ service cloud.firestore {
         'updatedAt'
       ]) &&
       isValidId(data.ownerId) &&
-      data.ownerId == request.auth.uid &&
+      data.ownerId == expectedOwnerId &&
       isValidId(data.archiveId) &&
       data.archiveId == expectedArchiveId &&
       data.year is int && data.year >= 2000 && data.year <= 2100 &&
@@ -170,7 +232,11 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
-    function isValidActivityLog(data, expectedLogId) {
+    function isValidPresensiArchive(data, expectedArchiveId) {
+      return isValidPresensiArchiveBase(data, request.auth.uid, expectedArchiveId);
+    }
+
+    function isValidActivityLogBase(data, expectedOwnerId, expectedLogId) {
       return data.keys().hasAll([
         'ownerId',
         'logId',
@@ -196,7 +262,7 @@ service cloud.firestore {
         'updatedAt'
       ]) &&
       isValidId(data.ownerId) &&
-      data.ownerId == request.auth.uid &&
+      data.ownerId == expectedOwnerId &&
       isValidId(data.logId) &&
       data.logId == expectedLogId &&
       data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
@@ -207,6 +273,10 @@ service cloud.firestore {
       data.isCleared is bool &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
+    }
+
+    function isValidActivityLog(data, expectedLogId) {
+      return isValidActivityLogBase(data, request.auth.uid, expectedLogId);
     }
 
     function isValidRealtimePresensiLog(data, expectedLogId) {
@@ -283,6 +353,169 @@ service cloud.firestore {
       (!('deviceLabel' in data) || (data.deviceLabel is string && data.deviceLabel.size() <= 120)) &&
       data.timestampMs is int && data.timestampMs >= 0 &&
       data.isCleared is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidPresenceSession(data, expectedSessionId) {
+      return data.keys().hasAll([
+        'sessionId',
+        'uid',
+        'displayName',
+        'appUserName',
+        'appRole',
+        'activeTab',
+        'deviceLabel',
+        'lastSeenMs',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'sessionId',
+        'uid',
+        'displayName',
+        'appUserName',
+        'appRole',
+        'activeTab',
+        'deviceLabel',
+        'lastSeenMs',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.sessionId) &&
+      data.sessionId == expectedSessionId &&
+      isValidId(data.uid) &&
+      data.uid == request.auth.uid &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+      data.appUserName is string && data.appUserName.size() >= 1 && data.appUserName.size() <= 120 &&
+      data.appRole is string && data.appRole.size() >= 1 && data.appRole.size() <= 64 &&
+      data.activeTab is string && data.activeTab.size() >= 1 && data.activeTab.size() <= 80 &&
+      data.deviceLabel is string && data.deviceLabel.size() >= 1 && data.deviceLabel.size() <= 120 &&
+      data.lastSeenMs is int && data.lastSeenMs >= 0 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceMeta(data, expectedWorkspaceId) {
+      return data.keys().hasAll([
+        'workspaceId',
+        'ownerId',
+        'schoolName',
+        'maxMembers',
+        'checksum',
+        'totalRecords',
+        'moduleCount',
+        'isCleared',
+        'deviceId',
+        'revision',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'workspaceId',
+        'ownerId',
+        'schoolName',
+        'maxMembers',
+        'checksum',
+        'totalRecords',
+        'moduleCount',
+        'isCleared',
+        'deviceId',
+        'lastSyncEpochMs',
+        'revision',
+        'lastActorName',
+        'lastDeviceId',
+        'mergedConflictCount',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.workspaceId) &&
+      data.workspaceId == expectedWorkspaceId &&
+      isValidId(data.ownerId) &&
+      data.schoolName is string && data.schoolName.size() >= 1 && data.schoolName.size() <= 200 &&
+      data.maxMembers is int && data.maxMembers >= 2 && data.maxMembers <= 50 &&
+      data.checksum is string && data.checksum.size() >= 1 && data.checksum.size() <= 128 &&
+      data.totalRecords is int && data.totalRecords >= 0 && data.totalRecords <= 1000000 &&
+      data.moduleCount is int && data.moduleCount >= 0 && data.moduleCount <= 50 &&
+      data.isCleared is bool &&
+      data.deviceId is string && data.deviceId.size() >= 1 && data.deviceId.size() <= 128 &&
+      (!('lastSyncEpochMs' in data) || (data.lastSyncEpochMs is int && data.lastSyncEpochMs >= 0)) &&
+      data.revision is int && data.revision >= 0 && data.revision <= 1000000000 &&
+      (!('lastActorName' in data) || (data.lastActorName is string && data.lastActorName.size() <= 120)) &&
+      (!('lastDeviceId' in data) || (data.lastDeviceId is string && data.lastDeviceId.size() <= 128)) &&
+      (!('mergedConflictCount' in data) || (data.mergedConflictCount is int && data.mergedConflictCount >= 0 && data.mergedConflictCount <= 10000000)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceMember(data, expectedWorkspaceId, expectedMemberUid) {
+      return data.keys().hasAll([
+        'workspaceId',
+        'uid',
+        'displayName',
+        'role',
+        'joinedAtMs',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'workspaceId',
+        'uid',
+        'displayName',
+        'role',
+        'inviteId',
+        'joinedAtMs',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.workspaceId) &&
+      data.workspaceId == expectedWorkspaceId &&
+      isValidId(data.uid) &&
+      data.uid == expectedMemberUid &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+      data.role is string && data.role in ['owner', 'editor'] &&
+      (!('inviteId' in data) || isValidId(data.inviteId)) &&
+      data.joinedAtMs is int && data.joinedAtMs >= 0 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceInvite(data, expectedWorkspaceId, expectedInviteId) {
+      return data.keys().hasAll([
+        'workspaceId',
+        'inviteId',
+        'invitedEmail',
+        'role',
+        'status',
+        'createdByUid',
+        'schoolName',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'workspaceId',
+        'inviteId',
+        'invitedEmail',
+        'role',
+        'status',
+        'createdByUid',
+        'acceptedByUid',
+        'acceptedAtMs',
+        'schoolName',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.workspaceId) &&
+      data.workspaceId == expectedWorkspaceId &&
+      isValidId(data.inviteId) &&
+      data.inviteId == expectedInviteId &&
+      data.invitedEmail is string && data.invitedEmail.size() >= 5 && data.invitedEmail.size() <= 200 &&
+      data.role is string && data.role == 'editor' &&
+      data.status is string && data.status in ['pending', 'accepted', 'revoked'] &&
+      isValidId(data.createdByUid) &&
+      (!('acceptedByUid' in data) || isValidId(data.acceptedByUid)) &&
+      (!('acceptedAtMs' in data) || (data.acceptedAtMs is int && data.acceptedAtMs >= 0)) &&
+      data.schoolName is string && data.schoolName.size() >= 1 && data.schoolName.size() <= 200 &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -411,6 +644,10 @@ service cloud.firestore {
           'lastSyncEpochMs',
           'schoolName',
           'ownerEmail',
+          'revision',
+          'lastActorName',
+          'lastDeviceId',
+          'mergedConflictCount',
           'updatedAt'
         ]);
 
@@ -453,6 +690,10 @@ service cloud.firestore {
             'recordCount',
             'isCleared',
             'updatedAtMs',
+            'revision',
+            'lastEditorUid',
+            'lastActorName',
+            'lastDeviceId',
             'payload',
             'updatedAt'
           ]);
@@ -619,6 +860,396 @@ service cloud.firestore {
           isValidId(logId) &&
           isOwner(repoOwnerId) &&
           existing().ownerId == request.auth.uid;
+      }
+
+      match /presence/{sessionId} {
+        allow get: if isVerifiedUser() &&
+          isValidId(repoOwnerId) &&
+          isValidId(sessionId) &&
+          isOwner(repoOwnerId);
+
+        allow list: if isVerifiedUser() &&
+          isOwner(repoOwnerId);
+
+        allow create: if isVerifiedUser() &&
+          isValidId(repoOwnerId) &&
+          isValidId(sessionId) &&
+          isOwner(repoOwnerId) &&
+          isValidPresenceSession(incoming(), sessionId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedUser() &&
+          isValidId(repoOwnerId) &&
+          isValidId(sessionId) &&
+          isOwner(repoOwnerId) &&
+          isValidPresenceSession(incoming(), sessionId) &&
+          incoming().sessionId == existing().sessionId &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'appUserName',
+            'appRole',
+            'activeTab',
+            'deviceLabel',
+            'lastSeenMs',
+            'updatedAt'
+          ]);
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(repoOwnerId) &&
+          isValidId(sessionId) &&
+          isOwner(repoOwnerId);
+      }
+    }
+
+    match /workspaces/{workspaceId} {
+      allow get: if isVerifiedUser() &&
+        isValidId(workspaceId) &&
+        isWorkspaceMemberRead(workspaceId);
+
+      allow list: if isVerifiedUser() &&
+        existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(workspaceId) &&
+        isValidWorkspaceMeta(incoming(), workspaceId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(workspaceId) &&
+        isWorkspaceMemberRead(workspaceId) &&
+        isValidWorkspaceMeta(incoming(), workspaceId) &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            isWorkspaceOwnerRead(workspaceId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'schoolName',
+              'maxMembers',
+              'checksum',
+              'totalRecords',
+              'moduleCount',
+              'isCleared',
+              'deviceId',
+              'lastSyncEpochMs',
+              'revision',
+              'lastActorName',
+              'lastDeviceId',
+              'mergedConflictCount',
+              'updatedAt'
+            ])
+          ) || (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'checksum',
+              'totalRecords',
+              'moduleCount',
+              'isCleared',
+              'deviceId',
+              'lastSyncEpochMs',
+              'revision',
+              'lastActorName',
+              'lastDeviceId',
+              'mergedConflictCount',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(workspaceId) &&
+        isWorkspaceOwnerRead(workspaceId);
+
+      match /members/{memberUid} {
+        allow get: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(memberUid) &&
+          (memberUid == request.auth.uid || isWorkspaceMemberRead(workspaceId));
+
+        allow list: if isVerifiedUser() &&
+          isWorkspaceMemberRead(workspaceId);
+
+        allow create: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(memberUid) &&
+          memberUid == request.auth.uid &&
+          isValidWorkspaceMember(incoming(), workspaceId, memberUid) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            (isWorkspaceOwnerAfter(workspaceId) && incoming().role == 'owner') ||
+            ('inviteId' in incoming() && hasMatchingPendingInvite(workspaceId, incoming().inviteId, incoming().role))
+          );
+
+        allow update: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(memberUid) &&
+          memberUid == request.auth.uid &&
+          isWorkspaceMemberRead(workspaceId) &&
+          isValidWorkspaceMember(incoming(), workspaceId, memberUid) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().uid == existing().uid &&
+          incoming().role == existing().role &&
+          incoming().joinedAtMs == existing().joinedAtMs &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'updatedAt'
+          ]);
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(memberUid) &&
+          existing().role != 'owner' &&
+          (memberUid == request.auth.uid || isWorkspaceOwnerRead(workspaceId));
+      }
+
+      match /invites/{inviteId} {
+        allow get: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(inviteId) &&
+          (isWorkspaceOwnerRead(workspaceId) || hasMatchingEmail(existing().invitedEmail));
+
+        allow list: if isVerifiedUser() &&
+          isWorkspaceOwnerRead(workspaceId);
+
+        allow create: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(inviteId) &&
+          isWorkspaceOwnerAfter(workspaceId) &&
+          isValidWorkspaceInvite(incoming(), workspaceId, inviteId) &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().status == 'pending' &&
+          incoming().invitedEmail == incoming().invitedEmail.lower() &&
+          !('acceptedByUid' in incoming()) &&
+          !('acceptedAtMs' in incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(inviteId) &&
+          isValidWorkspaceInvite(incoming(), workspaceId, inviteId) &&
+          existing().status == 'pending' &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().inviteId == existing().inviteId &&
+          incoming().invitedEmail == existing().invitedEmail &&
+          incoming().role == existing().role &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            (
+              hasMatchingEmail(existing().invitedEmail) &&
+              incoming().status == 'accepted' &&
+              incoming().acceptedByUid == request.auth.uid &&
+              incoming().acceptedAtMs is int &&
+              incoming().acceptedAtMs >= 0 &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'acceptedByUid',
+                'acceptedAtMs',
+                'updatedAt'
+              ])
+            ) || (
+              isWorkspaceOwnerRead(workspaceId) &&
+              incoming().status == 'revoked' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(inviteId) &&
+          isWorkspaceOwnerRead(workspaceId);
+      }
+
+      match /modules/{moduleKey} {
+        allow get: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(moduleKey) &&
+          isWorkspaceMemberRead(workspaceId);
+
+        allow list: if isVerifiedUser() &&
+          isWorkspaceMemberRead(workspaceId) &&
+          existing().ownerId == workspaceId;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(moduleKey) &&
+          isWorkspaceMemberAfter(workspaceId) &&
+          isValidRepositoryModuleBase(incoming(), workspaceId, moduleKey) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(moduleKey) &&
+          isWorkspaceMemberAfter(workspaceId) &&
+          isValidRepositoryModuleBase(incoming(), workspaceId, moduleKey) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().moduleKey == existing().moduleKey &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'moduleGroup',
+            'checksum',
+            'recordCount',
+            'isCleared',
+            'updatedAtMs',
+            'revision',
+            'lastEditorUid',
+            'lastActorName',
+            'lastDeviceId',
+            'payload',
+            'updatedAt'
+          ]);
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(moduleKey) &&
+          isWorkspaceOwnerRead(workspaceId);
+      }
+
+      match /presensiArchives/{archiveId} {
+        allow get: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(archiveId) &&
+          isWorkspaceMemberRead(workspaceId);
+
+        allow list: if isVerifiedUser() &&
+          isWorkspaceMemberRead(workspaceId) &&
+          existing().ownerId == workspaceId;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(archiveId) &&
+          isWorkspaceMemberAfter(workspaceId) &&
+          isValidPresensiArchiveBase(incoming(), workspaceId, archiveId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(archiveId) &&
+          isWorkspaceMemberAfter(workspaceId) &&
+          isValidPresensiArchiveBase(incoming(), workspaceId, archiveId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().archiveId == existing().archiveId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'year',
+            'month',
+            'label',
+            'note',
+            'fileName',
+            'importedBy',
+            'employeeCount',
+            'recordedDayCount',
+            'isCleared',
+            'payload',
+            'updatedAt'
+          ]);
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(archiveId) &&
+          isWorkspaceOwnerRead(workspaceId);
+      }
+
+      match /activityLogs/{logId} {
+        allow get: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(logId) &&
+          isWorkspaceMemberRead(workspaceId);
+
+        allow list: if isVerifiedUser() &&
+          isWorkspaceMemberRead(workspaceId) &&
+          existing().ownerId == workspaceId;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(logId) &&
+          isWorkspaceMemberAfter(workspaceId) &&
+          isValidActivityLogBase(incoming(), workspaceId, logId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(logId) &&
+          isWorkspaceMemberAfter(workspaceId) &&
+          isValidActivityLogBase(incoming(), workspaceId, logId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().logId == existing().logId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'action',
+            'actor',
+            'detail',
+            'timestampIso',
+            'timestampMs',
+            'isCleared',
+            'updatedAt'
+          ]);
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(logId) &&
+          isWorkspaceOwnerRead(workspaceId);
+      }
+
+      match /presence/{sessionId} {
+        allow get: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(sessionId) &&
+          isWorkspaceMemberRead(workspaceId);
+
+        allow list: if isVerifiedUser() &&
+          isWorkspaceMemberRead(workspaceId);
+
+        allow create: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(sessionId) &&
+          isWorkspaceMemberRead(workspaceId) &&
+          isValidPresenceSession(incoming(), sessionId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(sessionId) &&
+          isWorkspaceMemberRead(workspaceId) &&
+          existing().uid == request.auth.uid &&
+          isValidPresenceSession(incoming(), sessionId) &&
+          incoming().sessionId == existing().sessionId &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'appUserName',
+            'appRole',
+            'activeTab',
+            'deviceLabel',
+            'lastSeenMs',
+            'updatedAt'
+          ]);
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(sessionId) &&
+          (existing().uid == request.auth.uid || isWorkspaceOwnerRead(workspaceId));
       }
     }
 
