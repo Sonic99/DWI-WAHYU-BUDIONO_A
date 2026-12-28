@@ -974,6 +974,9 @@ export default function App() {
       return v === 'struktur-organisasi' || v === 'struktur';
     })();
 
+  const defaultTtdKsUrl = schoolProfile.ttdKsUrl || kartuUjianSettings.ttdKsUrl;
+  const defaultStempelUrl = schoolProfile.stempelUrl || kartuUjianSettings.stempelUrl;
+
   if (isStandaloneStrukturOrg) {
     return (
       <div className="min-h-screen bg-slate-100 p-3 sm:p-6 print:bg-white print:p-0">
@@ -984,8 +987,8 @@ export default function App() {
             guruList={guruList}
             tendikList={tendikList}
             bundle={strukturBundle}
-            fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
-            fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+            fallbackTtdKsUrl={defaultTtdKsUrl}
+            fallbackStempelUrl={defaultStempelUrl}
             isStandalone
             onUpdateBundle={handleUpdateStrukturBundle}
           />
@@ -1344,8 +1347,8 @@ export default function App() {
                 currentUser={currentUser}
                 guruList={guruList}
                 tendikList={tendikList}
-                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
-                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                fallbackTtdKsUrl={defaultTtdKsUrl}
+                fallbackStempelUrl={defaultStempelUrl}
                 initialSelectedGtkId={selectedKartuGtkId}
                 onUpdateGuru={handleUpdateGuru}
                 onUpdateTendik={handleUpdateTendik}
@@ -1361,8 +1364,8 @@ export default function App() {
                 guruList={guruList}
                 tendikList={tendikList}
                 bundle={strukturBundle}
-                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
-                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                fallbackTtdKsUrl={defaultTtdKsUrl}
+                fallbackStempelUrl={defaultStempelUrl}
                 onUpdateBundle={handleUpdateStrukturBundle}
               />
             )}
@@ -1373,8 +1376,8 @@ export default function App() {
                 profile={schoolProfile}
                 currentUser={currentUser}
                 siswaList={siswaList}
-                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
-                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                fallbackTtdKsUrl={defaultTtdKsUrl}
+                fallbackStempelUrl={defaultStempelUrl}
                 onUpdateSiswa={handleUpdateSiswa}
               />
             )}
@@ -1386,8 +1389,8 @@ export default function App() {
                 currentUser={currentUser}
                 siswaList={siswaList}
                 guruList={guruList}
-                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
-                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                fallbackTtdKsUrl={defaultTtdKsUrl}
+                fallbackStempelUrl={defaultStempelUrl}
               />
             )}
 
@@ -1409,8 +1412,8 @@ export default function App() {
                 profile={schoolProfile}
                 currentUser={currentUser}
                 siswaList={siswaList}
-                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
-                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                fallbackTtdKsUrl={defaultTtdKsUrl}
+                fallbackStempelUrl={defaultStempelUrl}
                 onUpdateSiswa={handleUpdateSiswa}
               />
             )}
@@ -1422,8 +1425,8 @@ export default function App() {
                 profile={schoolProfile}
                 currentUser={currentUser}
                 siswaList={siswaList}
-                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
-                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                fallbackTtdKsUrl={defaultTtdKsUrl}
+                fallbackStempelUrl={defaultStempelUrl}
                 onNavigateTab={setCurrentTab}
               />
             )}
@@ -1451,8 +1454,8 @@ export default function App() {
                 profile={schoolProfile}
                 settings={kartuPanitiaSettings}
                 currentUser={currentUser}
-                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
-                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                fallbackTtdKsUrl={defaultTtdKsUrl}
+                fallbackStempelUrl={defaultStempelUrl}
                 onUpdateItems={handleUpdatePanitiaPengawas}
                 onUpdateSettings={handleUpdateKartuPanitiaSettings}
                 onSyncTypographyToAllCards={handleSyncCardTypographyToAll}
@@ -1520,8 +1523,8 @@ export default function App() {
                 ujianSettings={kartuUjianSettings}
                 panitiaList={panitiaPengawasList}
                 panitiaSettings={kartuPanitiaSettings}
-                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
-                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                fallbackTtdKsUrl={defaultTtdKsUrl}
+                fallbackStempelUrl={defaultStempelUrl}
               />
             )}
 
@@ -1546,8 +1549,8 @@ export default function App() {
                 currentUser={currentUser}
                 guruList={guruList}
                 tendikList={tendikList}
-                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
-                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                fallbackTtdKsUrl={defaultTtdKsUrl}
+                fallbackStempelUrl={defaultStempelUrl}
               />
             )}
 
@@ -1559,8 +1562,8 @@ export default function App() {
                 currentUser={currentUser}
                 guruList={guruList}
                 tendikList={tendikList}
-                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
-                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                fallbackTtdKsUrl={defaultTtdKsUrl}
+                fallbackStempelUrl={defaultStempelUrl}
               />
             )}
 
@@ -1572,8 +1575,8 @@ export default function App() {
                 currentUser={currentUser}
                 guruList={guruList}
                 tendikList={tendikList}
-                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
-                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                fallbackTtdKsUrl={defaultTtdKsUrl}
+                fallbackStempelUrl={defaultStempelUrl}
                 onSaveToSuratKeluar={handleSaveSuratKeluar}
                 initialSkToOpen={pendingSkIndividu}
                 onInitialSkConsumed={() => setPendingSkIndividu(null)}
@@ -1588,8 +1591,8 @@ export default function App() {
                 currentUser={currentUser}
                 guruList={guruList}
                 tendikList={tendikList}
-                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
-                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                fallbackTtdKsUrl={defaultTtdKsUrl}
+                fallbackStempelUrl={defaultStempelUrl}
                 onSaveToSuratKeluar={handleSaveSuratKeluar}
                 onIssueSkIndividu={(kontrak: KontrakKerjaRecord) => {
                   const seq = getStoredSkRecords().length + 1;
@@ -1621,8 +1624,8 @@ export default function App() {
                 currentUser={currentUser}
                 guruList={guruList}
                 tendikList={tendikList}
-                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
-                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                fallbackTtdKsUrl={defaultTtdKsUrl}
+                fallbackStempelUrl={defaultStempelUrl}
                 onOpenPensiunFolder={() => {
                   setPendingDirektoriFolderId('fld-kepeg-pensiun');
                   setCurrentTab('direktori-berkas');
@@ -1638,8 +1641,8 @@ export default function App() {
                 currentUser={currentUser}
                 guruList={guruList}
                 tendikList={tendikList}
-                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
-                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                fallbackTtdKsUrl={defaultTtdKsUrl}
+                fallbackStempelUrl={defaultStempelUrl}
               />
             )}
 
@@ -1652,8 +1655,8 @@ export default function App() {
                 guruList={guruList}
                 tendikList={tendikList}
                 siswaList={siswaList}
-                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
-                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                fallbackTtdKsUrl={defaultTtdKsUrl}
+                fallbackStempelUrl={defaultStempelUrl}
               />
             )}
 
@@ -1664,8 +1667,8 @@ export default function App() {
                 profile={schoolProfile}
                 currentUser={currentUser}
                 siswaList={siswaList}
-                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
-                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                fallbackTtdKsUrl={defaultTtdKsUrl}
+                fallbackStempelUrl={defaultStempelUrl}
                 onSaveToSuratKeluar={handleSaveSuratKeluar}
                 onOpenPiagamPipFolder={() => {
                   setPendingDirektoriFolderId('fld-penting-piagam-pip');
@@ -1681,8 +1684,8 @@ export default function App() {
                 profile={schoolProfile}
                 currentUser={currentUser}
                 siswaList={siswaList}
-                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
-                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                fallbackTtdKsUrl={defaultTtdKsUrl}
+                fallbackStempelUrl={defaultStempelUrl}
                 onSaveToSuratKeluar={handleSaveSuratKeluar}
               />
             )}
@@ -1710,8 +1713,8 @@ export default function App() {
                 currentUser={currentUser}
                 guruList={guruList}
                 tendikList={tendikList}
-                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
-                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                fallbackTtdKsUrl={defaultTtdKsUrl}
+                fallbackStempelUrl={defaultStempelUrl}
                 onSaveToSuratKeluar={handleSaveSuratKeluar}
                 requestedSubMenu={prokerTuRequestedSubMenu}
               />

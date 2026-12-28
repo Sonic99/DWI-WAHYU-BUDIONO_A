@@ -126,6 +126,21 @@ export interface BackupRecord {
   note?: string;
 }
 
+export interface TtdStampAlignmentConfig {
+  stampOffsetX: number; // Geser horizontal stempel relatif terhadap tengah TTD KS (px)
+  stampOffsetY: number; // Geser vertikal stempel relatif terhadap tengah TTD KS (px)
+  stampScale: number; // Skala stempel (0.5 - 1.8)
+  stampOpacity: number; // Kepekatan tinta stempel (0.3 - 1.0)
+  stampRotation: number; // Sudut rotasi stempel (-25 - 25 derajat)
+  ttdKsScale: number; // Skala TTD Kepala Sekolah (0.6 - 1.6)
+  ttdKsOffsetY: number; // Geser vertikal TTD KS (px)
+  ttdKsOffsetX: number; // Geser horizontal TTD KS (px)
+  ttdTuScale: number; // Skala TTD Koordinator TU (0.6 - 1.6)
+  ttdTuOffsetY: number; // Geser vertikal TTD Koordinator TU (px)
+  multiplyInk: boolean; // mix-blend-mode: multiply agar tinta menyatu natural di kertas
+  showStampOnTu: boolean; // Ikut tampilkan stempel di kolom Koordinator TU jika dibutuhkan
+}
+
 export interface SchoolProfile {
   namaSekolah: string;
   npsn: string;
@@ -151,6 +166,10 @@ export interface SchoolProfile {
   logoType?: 'default_vector' | 'custom_upload' | 'preset_jatim' | 'preset_adiwiyata' | 'custom' | 'default' | 'pemprov' | 'tutwuri' | 'adiwiyata';
   pemprovLogoUrl?: string;
   sekolahLogoUrl?: string;
+  ttdKsUrl?: string;
+  ttdTuUrl?: string;
+  stempelUrl?: string;
+  ttdStampConfig?: TtdStampAlignmentConfig;
 }
 
 export interface Siswa {

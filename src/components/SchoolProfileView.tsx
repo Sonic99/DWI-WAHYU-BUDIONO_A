@@ -1,9 +1,33 @@
 import React, { useState, useEffect } from 'react';
-import { SchoolProfile, User } from '../types';
+import { SchoolProfile, TtdStampAlignmentConfig, User } from '../types';
 import { OfficialKopSurat } from './OfficialKopSurat';
-import { PemprovJatimLogo, Sman9SurabayaLogoSvg } from './OfficialStamps';
+import {
+  KepalaSekolahSignatureSvg,
+  PemprovJatimLogo,
+  SchoolStampSvg,
+  Sman9SurabayaLogoSvg
+} from './OfficialStamps';
 import { resolveDirectImageUrl } from './ExamCardBarcode';
-import { Save, CheckCircle2, Upload, Link2, RotateCcw, Image as ImageIcon, AlertCircle } from 'lucide-react';
+import { AlignedKsSignatureStamp, AlignedTuSignature } from './OfficialSignatureStamp';
+import {
+  DEFAULT_TTD_STAMP_CONFIG,
+  getEffectiveTtdStampConfig,
+  processSignatureOrStampFile
+} from '../utils/ttdStampHelpers';
+import {
+  Save,
+  CheckCircle2,
+  Upload,
+  Link2,
+  RotateCcw,
+  Image as ImageIcon,
+  AlertCircle,
+  Sliders,
+  Trash2,
+  PenTool,
+  Stamp,
+  Sparkles
+} from 'lucide-react';
 
 interface SchoolProfileViewProps {
   profile: SchoolProfile;
@@ -31,6 +55,20 @@ export const SchoolProfileView: React.FC<SchoolProfileViewProps> = ({
     profile.logoUrl && !profile.logoUrl.startsWith('data:') ? profile.logoUrl : ''
   );
 
+  // State TTD KS, TTD Koordinator TU & Stempel Sekolah
+  const [ttdKsLinkInput, setTtdKsLinkInput] = useState(
+    profile.ttdKsUrl && !profile.ttdKsUrl.startsWith('data:') ? profile.ttdKsUrl : ''
+  );
+  const [ttdTuLinkInput, setTtdTuLinkInput] = useState(
+    profile.ttdTuUrl && !profile.ttdTuUrl.startsWith('data:') ? profile.ttdTuUrl : ''
+  );
+  const [stempelLinkInput, setStempelLinkInput] = useState(
+    profile.stempelUrl && !profile.stempelUrl.startsWith('data:') ? profile.stempelUrl : ''
+  );
+  const [removeBgAuto, setRemoveBgAuto] = useState(true);
+  const [ttdBusy, setTtdBusy] = useState<'ks' | 'tu' | 'stempel' | null>(null);
+  const [ttdError, setTtdError] = useState('');
+
   useEffect(() => {
     setFormData({ ...profile });
     if (profile.pemprovLogoUrl && !profile.pemprovLogoUrl.startsWith('data:')) {
@@ -41,6 +79,15 @@ export const SchoolProfileView: React.FC<SchoolProfileViewProps> = ({
     }
     if (profile.logoUrl && !profile.logoUrl.startsWith('data:')) {
       setKopLinkInput(profile.logoUrl);
+    }
+    if (profile.ttdKsUrl && !profile.ttdKsUrl.startsWith('data:')) {
+      setTtdKsLinkInput(profile.ttdKsUrl);
+    }
+    if (profile.ttdTuUrl && !profile.ttdTuUrl.startsWith('data:')) {
+      setTtdTuLinkInput(profile.ttdTuUrl);
+    }
+    if (profile.stempelUrl && !profile.stempelUrl.startsWith('data:')) {
+      setStempelLinkInput(profile.stempelUrl);
     }
   }, [profile]);
 
@@ -121,10 +168,95 @@ export const SchoolProfileView: React.FC<SchoolProfileViewProps> = ({
     }
   };
 
+  const handleUploadSignatureOrStamp = async (
+    file: File | undefined,
+    target: 'ks' | 'tu' | 'stempel'
+  ) => {
+    if (!file) return;
+    setTtdError('');
+    setTtdBusy(target);
+    try {
+      const processedDataUrl = await processSignatureOrStampFile(file, {
+        removeWhiteBg: removeBgAuto,
+        whiteThreshold: 228,
+        maxDimension: 760
+      });
+      if (target === 'ks') {
+        setTtdKsLinkInput('');
+        applyAndSaveLogoUpdate(
+          { ...formData, ttdKsUrl: processedDataUrl },
+          'Scan TTD Kepala Sekolah berhasil diunggah & dijadikan default'
+        );
+      } else if (target === 'tu') {
+        setTtdTuLinkInput('');
+        applyAndSaveLogoUpdate(
+          { ...formData, ttdTuUrl: processedDataUrl },
+          'Scan TTD Koordinator TU berhasil diunggah & dijadikan default'
+        );
+      } else {
+        setStempelLinkInput('');
+        applyAndSaveLogoUpdate(
+          { ...formData, stempelUrl: processedDataUrl },
+          'Scan Stempel Sekolah berhasil diunggah & dijadikan default'
+        );
+      }
+    } catch (err) {
+      setTtdError(err instanceof Error ? err.message : 'Gagal memproses berkas gambar.');
+    } finally {
+      setTtdBusy(null);
+    }
+  };
+
+  const handleApplyTtdWebLink = (target: 'ks' | 'tu' | 'stempel') => {
+    const raw =
+      target === 'ks'
+        ? ttdKsLinkInput.trim()
+        : target === 'tu'
+          ? ttdTuLinkInput.trim()
+          : stempelLinkInput.trim();
+    if (!raw) {
+      setTtdError('Masukkan tautan/URL gambar dari web atau Google Drive terlebih dahulu.');
+      return;
+    }
+    setTtdError('');
+    const normalized = resolveDirectImageUrl(raw);
+    if (target === 'ks') {
+      applyAndSaveLogoUpdate(
+        { ...formData, ttdKsUrl: normalized },
+        'Tautan TTD Kepala Sekolah berhasil diterapkan sebagai default'
+      );
+    } else if (target === 'tu') {
+      applyAndSaveLogoUpdate(
+        { ...formData, ttdTuUrl: normalized },
+        'Tautan TTD Koordinator TU berhasil diterapkan sebagai default'
+      );
+    } else {
+      applyAndSaveLogoUpdate(
+        { ...formData, stempelUrl: normalized },
+        'Tautan Stempel Sekolah berhasil diterapkan sebagai default'
+      );
+    }
+  };
+
+  const activeTtdCfg = getEffectiveTtdStampConfig(formData);
+
+  const updateTtdCfg = <K extends keyof TtdStampAlignmentConfig>(
+    key: K,
+    value: TtdStampAlignmentConfig[K]
+  ) => {
+    setFormData(prev => ({
+      ...prev,
+      ttdStampConfig: {
+        ...getEffectiveTtdStampConfig(prev),
+        [key]: value
+      }
+    }));
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onSaveProfile(formData);
-    setSavedNote('Perubahan Profil Berhasil Disimpan');
+    setSavedNote('Perubahan Profil & Default TTD/Stempel Berhasil Disimpan');
     setSavedSuccess(true);
     setTimeout(() => setSavedSuccess(false), 3000);
   };
@@ -677,7 +809,7 @@ export const SchoolProfileView: React.FC<SchoolProfileViewProps> = ({
           </div>
 
           <div className="space-y-3 p-3 bg-slate-50 border border-slate-200 rounded">
-            <h4 className="font-bold text-slate-900">Kepala Tata Usaha (Pengelola Administrasi)</h4>
+            <h4 className="font-bold text-slate-900">Koordinator Tata Usaha (Pengelola Administrasi)</h4>
             <div>
               <label className="block text-slate-600 mb-1">Nama Lengkap & Gelar:</label>
               <input
@@ -688,13 +820,578 @@ export const SchoolProfileView: React.FC<SchoolProfileViewProps> = ({
               />
             </div>
             <div>
-              <label className="block text-slate-600 mb-1">NIP Kepala TU:</label>
+              <label className="block text-slate-600 mb-1">NIP Koordinator TU:</label>
               <input
                 type="text"
                 value={formData.nipKepalaTU}
                 onChange={e => setFormData({ ...formData, nipKepalaTU: e.target.value })}
                 className="w-full px-3 py-1.5 border border-slate-300 rounded bg-white font-mono"
               />
+            </div>
+          </div>
+        </div>
+
+        {/* Studio Upload & Padu Padan Presisi TTD KS, TTD Koordinator TU & Stempel Sekolah */}
+        <div className="pt-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-200">
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+                <Stamp className="w-4 h-4 text-sky-700" />
+                <span>Tanda Tangan Digital, Stempel Sekolah &amp; Padu Padan Presisi</span>
+              </h3>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Unggah hasil scan TTD Kepala Sekolah, Stempel Resmi Sekolah, dan TTD Koordinator TU. Pengaturan posisi &amp; skala di bawah otomatis menjadi <strong>default di seluruh dokumen cetak</strong> yang memuat pengesahan Kepala Sekolah dan Koordinator TU.
+              </p>
+            </div>
+            <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-700 bg-sky-50 border border-sky-200 rounded-md px-2.5 py-1.5 cursor-pointer shrink-0">
+              <input
+                type="checkbox"
+                checked={removeBgAuto}
+                onChange={e => setRemoveBgAuto(e.target.checked)}
+                className="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+              />
+              <Sparkles className="w-3.5 h-3.5 text-sky-600" />
+              <span>Hapus latar kertas putih otomatis</span>
+            </label>
+          </div>
+
+          {ttdError && (
+            <div className="flex items-center gap-2 px-3 py-2 rounded-md bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{ttdError}</span>
+            </div>
+          )}
+
+          {/* 3 Kartu Upload Scan: TTD KS, Stempel, TTD Koordinator TU */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            {/* Slot 1: TTD Kepala Sekolah */}
+            <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <PenTool className="w-3.5 h-3.5 text-blue-700" />
+                    <span>Scan TTD Kepala Sekolah</span>
+                  </h4>
+                  <p className="text-[10.5px] text-slate-500 truncate max-w-[200px]">
+                    {formData.kepalaSekolah || 'TRI KURNIAWATI, M.Pd.'}
+                  </p>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
+                    formData.ttdKsUrl
+                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                      : 'bg-slate-200 text-slate-600'
+                  }`}
+                >
+                  {formData.ttdKsUrl ? 'Scan Aktif' : 'Bawaan'}
+                </span>
+              </div>
+
+              <div className="h-20 rounded border border-dashed border-slate-300 bg-white flex items-center justify-center p-2 overflow-hidden">
+                {formData.ttdKsUrl ? (
+                  <img
+                    src={resolveDirectImageUrl(formData.ttdKsUrl)}
+                    alt="Scan TTD Kepala Sekolah"
+                    className="max-h-full max-w-full object-contain"
+                  />
+                ) : (
+                  <KepalaSekolahSignatureSvg className="w-28 h-12 opacity-60" />
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="cursor-pointer px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded font-semibold text-[11px] inline-flex items-center gap-1.5 transition-colors">
+                  <Upload className="w-3 h-3" />
+                  <span>{ttdBusy === 'ks' ? 'Memproses...' : 'Upload Scan'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    disabled={ttdBusy !== null}
+                    onChange={e => {
+                      void handleUploadSignatureOrStamp(e.target.files?.[0], 'ks');
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                {formData.ttdKsUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTtdKsLinkInput('');
+                      applyAndSaveLogoUpdate(
+                        { ...formData, ttdKsUrl: '' },
+                        'Scan TTD Kepala Sekolah dihapus'
+                      );
+                    }}
+                    className="px-2 py-1.5 text-rose-700 hover:bg-rose-50 bg-white border border-rose-200 rounded font-medium text-[11px] inline-flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Hapus</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={ttdKsLinkInput}
+                  onChange={e => setTtdKsLinkInput(e.target.value)}
+                  placeholder="Atau tautan gambar / Drive..."
+                  className="flex-1 min-w-0 px-2 py-1 border border-slate-300 rounded text-[11px] font-mono bg-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleApplyTtdWebLink('ks')}
+                  className="px-2 py-1 bg-slate-800 hover:bg-slate-900 text-white rounded font-semibold text-[11px] shrink-0"
+                >
+                  Pakai
+                </button>
+              </div>
+            </div>
+
+            {/* Slot 2: Stempel Resmi Sekolah */}
+            <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <Stamp className="w-3.5 h-3.5 text-indigo-700" />
+                    <span>Scan Stempel Resmi Sekolah</span>
+                  </h4>
+                  <p className="text-[10.5px] text-slate-500 truncate max-w-[200px]">
+                    {formData.namaSekolah || 'SMAN 9 SURABAYA'}
+                  </p>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
+                    formData.stempelUrl
+                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                      : 'bg-slate-200 text-slate-600'
+                  }`}
+                >
+                  {formData.stempelUrl ? 'Scan Aktif' : 'Bawaan'}
+                </span>
+              </div>
+
+              <div className="h-20 rounded border border-dashed border-slate-300 bg-white flex items-center justify-center p-2 overflow-hidden">
+                {formData.stempelUrl ? (
+                  <img
+                    src={resolveDirectImageUrl(formData.stempelUrl)}
+                    alt="Scan Stempel Sekolah"
+                    className="max-h-full max-w-full object-contain"
+                  />
+                ) : (
+                  <SchoolStampSvg schoolName={formData.namaSekolah} className="w-16 h-16 opacity-60" />
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="cursor-pointer px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded font-semibold text-[11px] inline-flex items-center gap-1.5 transition-colors">
+                  <Upload className="w-3 h-3" />
+                  <span>{ttdBusy === 'stempel' ? 'Memproses...' : 'Upload Stempel'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    disabled={ttdBusy !== null}
+                    onChange={e => {
+                      void handleUploadSignatureOrStamp(e.target.files?.[0], 'stempel');
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                {formData.stempelUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStempelLinkInput('');
+                      applyAndSaveLogoUpdate(
+                        { ...formData, stempelUrl: '' },
+                        'Scan Stempel Sekolah dihapus'
+                      );
+                    }}
+                    className="px-2 py-1.5 text-rose-700 hover:bg-rose-50 bg-white border border-rose-200 rounded font-medium text-[11px] inline-flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Hapus</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={stempelLinkInput}
+                  onChange={e => setStempelLinkInput(e.target.value)}
+                  placeholder="Atau tautan gambar / Drive..."
+                  className="flex-1 min-w-0 px-2 py-1 border border-slate-300 rounded text-[11px] font-mono bg-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleApplyTtdWebLink('stempel')}
+                  className="px-2 py-1 bg-slate-800 hover:bg-slate-900 text-white rounded font-semibold text-[11px] shrink-0"
+                >
+                  Pakai
+                </button>
+              </div>
+            </div>
+
+            {/* Slot 3: TTD Koordinator Tata Usaha */}
+            <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <PenTool className="w-3.5 h-3.5 text-emerald-700" />
+                    <span>Scan TTD Koordinator TU</span>
+                  </h4>
+                  <p className="text-[10.5px] text-slate-500 truncate max-w-[200px]">
+                    {formData.kepalaTU || 'DWI WAHYU BUDIONO, S.Sos.'}
+                  </p>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
+                    formData.ttdTuUrl
+                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                      : 'bg-amber-100 text-amber-800 border border-amber-200'
+                  }`}
+                >
+                  {formData.ttdTuUrl ? 'Scan Aktif' : 'Belum Diunggah'}
+                </span>
+              </div>
+
+              <div className="h-20 rounded border border-dashed border-slate-300 bg-white flex items-center justify-center p-2 overflow-hidden">
+                {formData.ttdTuUrl ? (
+                  <img
+                    src={resolveDirectImageUrl(formData.ttdTuUrl)}
+                    alt="Scan TTD Koordinator TU"
+                    className="max-h-full max-w-full object-contain"
+                  />
+                ) : (
+                  <span className="text-[10.5px] text-slate-400 text-center px-2">
+                    Belum ada scan TTD Koordinator TU. Unggah PNG/JPG untuk dijadikan default.
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="cursor-pointer px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded font-semibold text-[11px] inline-flex items-center gap-1.5 transition-colors">
+                  <Upload className="w-3 h-3" />
+                  <span>{ttdBusy === 'tu' ? 'Memproses...' : 'Upload Scan'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    disabled={ttdBusy !== null}
+                    onChange={e => {
+                      void handleUploadSignatureOrStamp(e.target.files?.[0], 'tu');
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                {formData.ttdTuUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTtdTuLinkInput('');
+                      applyAndSaveLogoUpdate(
+                        { ...formData, ttdTuUrl: '' },
+                        'Scan TTD Koordinator TU dihapus'
+                      );
+                    }}
+                    className="px-2 py-1.5 text-rose-700 hover:bg-rose-50 bg-white border border-rose-200 rounded font-medium text-[11px] inline-flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Hapus</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={ttdTuLinkInput}
+                  onChange={e => setTtdTuLinkInput(e.target.value)}
+                  placeholder="Atau tautan gambar / Drive..."
+                  className="flex-1 min-w-0 px-2 py-1 border border-slate-300 rounded text-[11px] font-mono bg-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleApplyTtdWebLink('tu')}
+                  className="px-2 py-1 bg-slate-800 hover:bg-slate-900 text-white rounded font-semibold text-[11px] shrink-0"
+                >
+                  Pakai
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Studio Padu Padan Presisi Stempel & TTD */}
+          <div className="p-4 rounded-xl border border-sky-200 bg-gradient-to-br from-sky-50/60 via-white to-amber-50/40 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sliders className="w-4 h-4 text-sky-700" />
+                <h4 className="font-bold text-slate-900 text-xs">
+                  Studio Padu Padan Presisi Stempel Sekolah &amp; Tanda Tangan
+                </h4>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    applyAndSaveLogoUpdate(
+                      { ...formData, ttdStampConfig: { ...DEFAULT_TTD_STAMP_CONFIG } },
+                      'Posisi stempel & TTD dikembalikan ke standar dinas'
+                    )
+                  }
+                  className="px-2.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded font-semibold text-[11px] inline-flex items-center gap-1"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Reset Standar Dinas</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    applyAndSaveLogoUpdate(
+                      formData,
+                      'Padu padan TTD & Stempel disimpan sebagai default seluruh aplikasi'
+                    )
+                  }
+                  className="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded font-bold text-[11px] inline-flex items-center gap-1.5 shadow-xs"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Simpan &amp; Jadikan Default</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Pratinjau Kertas Putih Nyata Berdampingan */}
+            <div className="bg-white border border-slate-300 rounded-lg shadow-inner p-5 grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+              <div className="text-center font-serif text-slate-900">
+                <div className="text-[11px]">Mengetahui / Verifikasi,</div>
+                <div className="text-[11px] font-bold">Koordinator Tata Usaha,</div>
+                <div className="my-1">
+                  <AlignedTuSignature
+                    profile={formData}
+                    size="md"
+                    configOverride={activeTtdCfg}
+                  />
+                </div>
+                <div className="text-[11.5px] font-bold underline underline-offset-2">
+                  {formData.kepalaTU || 'DWI WAHYU BUDIONO, S.Sos.'}
+                </div>
+                <div className="text-[10px] font-mono text-slate-700">
+                  NIP. {formData.nipKepalaTU || '198009092014121003'}
+                </div>
+              </div>
+
+              <div className="text-center font-serif text-slate-900">
+                <div className="text-[11px]">
+                  {formData.kota || 'Surabaya'}, {new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}
+                </div>
+                <div className="text-[11px] font-bold">Kepala {formData.namaSekolah},</div>
+                <div className="my-1">
+                  <AlignedKsSignatureStamp
+                    profile={formData}
+                    size="md"
+                    configOverride={activeTtdCfg}
+                  />
+                </div>
+                <div className="text-[11.5px] font-bold underline underline-offset-2">
+                  {formData.kepalaSekolah || 'TRI KURNIAWATI, M.Pd.'}
+                </div>
+                <div className="text-[10px] font-mono text-slate-700">
+                  NIP. {formData.nipKepalaSekolah || '197203251997032003'}
+                </div>
+              </div>
+            </div>
+
+            {/* Kontrol Geser & Skala Presisi */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-[11px]">
+              {/* Kolom 1: Posisi Stempel */}
+              <div className="bg-white/90 border border-slate-200 rounded-lg p-3 space-y-2.5">
+                <div className="font-bold text-indigo-900 uppercase tracking-wide text-[10.5px]">
+                  Posisi &amp; Ukuran Stempel
+                </div>
+                <label className="block space-y-0.5">
+                  <div className="flex justify-between">
+                    <span>Geser Kiri / Kanan</span>
+                    <span className="font-mono font-semibold">{activeTtdCfg.stampOffsetX} px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-80}
+                    max={80}
+                    value={activeTtdCfg.stampOffsetX}
+                    onChange={e => updateTtdCfg('stampOffsetX', Number(e.target.value))}
+                    className="w-full accent-indigo-600"
+                  />
+                </label>
+                <label className="block space-y-0.5">
+                  <div className="flex justify-between">
+                    <span>Geser Atas / Bawah</span>
+                    <span className="font-mono font-semibold">{activeTtdCfg.stampOffsetY} px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-40}
+                    max={40}
+                    value={activeTtdCfg.stampOffsetY}
+                    onChange={e => updateTtdCfg('stampOffsetY', Number(e.target.value))}
+                    className="w-full accent-indigo-600"
+                  />
+                </label>
+                <label className="block space-y-0.5">
+                  <div className="flex justify-between">
+                    <span>Ukuran Stempel</span>
+                    <span className="font-mono font-semibold">{Math.round(activeTtdCfg.stampScale * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={50}
+                    max={180}
+                    value={Math.round(activeTtdCfg.stampScale * 100)}
+                    onChange={e => updateTtdCfg('stampScale', Number(e.target.value) / 100)}
+                    className="w-full accent-indigo-600"
+                  />
+                </label>
+                <label className="block space-y-0.5">
+                  <div className="flex justify-between">
+                    <span>Kemiringan / Rotasi</span>
+                    <span className="font-mono font-semibold">{activeTtdCfg.stampRotation}°</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-25}
+                    max={25}
+                    value={activeTtdCfg.stampRotation}
+                    onChange={e => updateTtdCfg('stampRotation', Number(e.target.value))}
+                    className="w-full accent-indigo-600"
+                  />
+                </label>
+                <label className="block space-y-0.5">
+                  <div className="flex justify-between">
+                    <span>Kepekatan Tinta</span>
+                    <span className="font-mono font-semibold">{Math.round(activeTtdCfg.stampOpacity * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={30}
+                    max={100}
+                    value={Math.round(activeTtdCfg.stampOpacity * 100)}
+                    onChange={e => updateTtdCfg('stampOpacity', Number(e.target.value) / 100)}
+                    className="w-full accent-indigo-600"
+                  />
+                </label>
+              </div>
+
+              {/* Kolom 2: Posisi TTD KS */}
+              <div className="bg-white/90 border border-slate-200 rounded-lg p-3 space-y-2.5">
+                <div className="font-bold text-blue-900 uppercase tracking-wide text-[10.5px]">
+                  Posisi &amp; Ukuran TTD KS
+                </div>
+                <label className="block space-y-0.5">
+                  <div className="flex justify-between">
+                    <span>Geser Kiri / Kanan</span>
+                    <span className="font-mono font-semibold">{activeTtdCfg.ttdKsOffsetX} px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-50}
+                    max={50}
+                    value={activeTtdCfg.ttdKsOffsetX}
+                    onChange={e => updateTtdCfg('ttdKsOffsetX', Number(e.target.value))}
+                    className="w-full accent-blue-600"
+                  />
+                </label>
+                <label className="block space-y-0.5">
+                  <div className="flex justify-between">
+                    <span>Geser Atas / Bawah</span>
+                    <span className="font-mono font-semibold">{activeTtdCfg.ttdKsOffsetY} px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-25}
+                    max={25}
+                    value={activeTtdCfg.ttdKsOffsetY}
+                    onChange={e => updateTtdCfg('ttdKsOffsetY', Number(e.target.value))}
+                    className="w-full accent-blue-600"
+                  />
+                </label>
+                <label className="block space-y-0.5">
+                  <div className="flex justify-between">
+                    <span>Ukuran TTD KS</span>
+                    <span className="font-mono font-semibold">{Math.round(activeTtdCfg.ttdKsScale * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={60}
+                    max={160}
+                    value={Math.round(activeTtdCfg.ttdKsScale * 100)}
+                    onChange={e => updateTtdCfg('ttdKsScale', Number(e.target.value) / 100)}
+                    className="w-full accent-blue-600"
+                  />
+                </label>
+              </div>
+
+              {/* Kolom 3: Posisi TTD Koordinator TU & Mode Tinta */}
+              <div className="bg-white/90 border border-slate-200 rounded-lg p-3 space-y-2.5">
+                <div className="font-bold text-emerald-900 uppercase tracking-wide text-[10.5px]">
+                  TTD Koordinator TU &amp; Efek Tinta
+                </div>
+                <label className="block space-y-0.5">
+                  <div className="flex justify-between">
+                    <span>Geser Atas / Bawah</span>
+                    <span className="font-mono font-semibold">{activeTtdCfg.ttdTuOffsetY} px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-25}
+                    max={25}
+                    value={activeTtdCfg.ttdTuOffsetY}
+                    onChange={e => updateTtdCfg('ttdTuOffsetY', Number(e.target.value))}
+                    className="w-full accent-emerald-600"
+                  />
+                </label>
+                <label className="block space-y-0.5">
+                  <div className="flex justify-between">
+                    <span>Ukuran TTD TU</span>
+                    <span className="font-mono font-semibold">{Math.round(activeTtdCfg.ttdTuScale * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={60}
+                    max={160}
+                    value={Math.round(activeTtdCfg.ttdTuScale * 100)}
+                    onChange={e => updateTtdCfg('ttdTuScale', Number(e.target.value) / 100)}
+                    className="w-full accent-emerald-600"
+                  />
+                </label>
+
+                <div className="pt-2 border-t border-slate-100 space-y-2">
+                  <label className="flex items-start gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={activeTtdCfg.multiplyInk}
+                      onChange={e => updateTtdCfg('multiplyInk', e.target.checked)}
+                      className="mt-0.5 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                    />
+                    <span className="text-[11px] text-slate-700 leading-snug">
+                      Mode tinta basah transparan (<em>multiply</em>) agar stempel &amp; TTD menyatu alami di atas kertas
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={activeTtdCfg.showStampOnTu}
+                      onChange={e => updateTtdCfg('showStampOnTu', e.target.checked)}
+                      className="mt-0.5 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                    />
+                    <span className="text-[11px] text-slate-700 leading-snug">
+                      Tampilkan stempel sekolah juga pada kolom Koordinator TU
+                    </span>
+                  </label>
+                </div>
+              </div>
             </div>
           </div>
         </div>

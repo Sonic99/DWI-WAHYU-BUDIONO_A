@@ -34,7 +34,7 @@ import {
 } from '../utils/printTypography';
 import { PrintTypographyBar } from './PrintTypographyBar';
 import { OfficialKopSurat } from './OfficialKopSurat';
-import { KepalaSekolahSignatureSvg, SchoolStampSvg } from './OfficialStamps';
+import { AlignedKsSignatureStamp } from './OfficialSignatureStamp';
 import { resolveDirectImageUrl } from './ExamCardBarcode';
 import {
   ArrowDown,
@@ -2723,40 +2723,14 @@ export const StrukturOrganisasiView: React.FC<StrukturOrganisasiViewProps> = ({
               >
                 <div>{settings.kotaTanggal || 'Surabaya, 15 Juli 2026'}</div>
                 <div className="font-bold">Kepala {profile.namaSekolah},</div>
-                <div
-                  className={`relative flex items-center my-0.5 ${
-                    isLandscape ? 'h-10' : 'h-13'
-                  }`}
-                >
-                  {settings.tampilkanStempel && (
-                    <div className="absolute -left-4 top-0 pointer-events-none select-none opacity-85">
-                      {resolvedStempelUrl ? (
-                        <img
-                          src={resolveDirectImageUrl(resolvedStempelUrl)}
-                          alt="Stempel Sekolah"
-                          className={`${isLandscape ? 'w-11 h-11' : 'w-14 h-14'} object-contain`}
-                          referrerPolicy="no-referrer"
-                        />
-                      ) : (
-                        <SchoolStampSvg
-                          schoolName={profile.namaSekolah}
-                          className={isLandscape ? 'w-11 h-11' : 'w-14 h-14'}
-                        />
-                      )}
-                    </div>
-                  )}
-                  {resolvedTtdUrl ? (
-                    <img
-                      src={resolveDirectImageUrl(resolvedTtdUrl)}
-                      alt="Tanda Tangan Kepala Sekolah"
-                      className={`${isLandscape ? 'h-9' : 'h-11'} object-contain relative z-10 ml-3`}
-                      referrerPolicy="no-referrer"
-                    />
-                  ) : (
-                    <div className="relative z-10 ml-3">
-                      <KepalaSekolahSignatureSvg className={isLandscape ? 'w-20 h-9' : 'w-24 h-11'} />
-                    </div>
-                  )}
+                <div className="my-0.5">
+                  <AlignedKsSignatureStamp
+                    profile={profile}
+                    fallbackTtdKsUrl={resolvedTtdUrl}
+                    fallbackStempelUrl={resolvedStempelUrl}
+                    showStamp={settings.tampilkanStempel}
+                    size={isLandscape ? 'sm' : 'md'}
+                  />
                 </div>
                 <div className="font-bold underline">
                   {profile.kepalaSekolah || 'TRI KURNIAWATI, M.Pd.'}
@@ -3000,36 +2974,14 @@ export const StrukturOrganisasiView: React.FC<StrukturOrganisasiViewProps> = ({
               <div className="text-left text-[11px] leading-snug min-w-[235px]">
                 <div>{settings.kotaTanggal || 'Surabaya, 15 Juli 2026'}</div>
                 <div className="font-bold">Kepala {profile.namaSekolah},</div>
-                <div className="relative h-14 flex items-center my-0.5">
-                  {settings.tampilkanStempel && (
-                    <div className="absolute -left-5 top-0 pointer-events-none select-none opacity-85">
-                      {resolvedStempelUrl ? (
-                        <img
-                          src={resolveDirectImageUrl(resolvedStempelUrl)}
-                          alt="Stempel Sekolah"
-                          className="w-14 h-14 object-contain"
-                          referrerPolicy="no-referrer"
-                        />
-                      ) : (
-                        <SchoolStampSvg
-                          schoolName={profile.namaSekolah}
-                          className="w-14 h-14"
-                        />
-                      )}
-                    </div>
-                  )}
-                  {resolvedTtdUrl ? (
-                    <img
-                      src={resolveDirectImageUrl(resolvedTtdUrl)}
-                      alt="Tanda Tangan Kepala Sekolah"
-                      className="h-11 object-contain relative z-10 ml-3"
-                      referrerPolicy="no-referrer"
-                    />
-                  ) : (
-                    <div className="relative z-10 ml-3">
-                      <KepalaSekolahSignatureSvg className="w-24 h-11" />
-                    </div>
-                  )}
+                <div className="my-0.5">
+                  <AlignedKsSignatureStamp
+                    profile={profile}
+                    fallbackTtdKsUrl={resolvedTtdUrl}
+                    fallbackStempelUrl={resolvedStempelUrl}
+                    showStamp={settings.tampilkanStempel}
+                    size="md"
+                  />
                 </div>
                 <div className="font-bold underline">
                   {profile.kepalaSekolah || 'TRI KURNIAWATI, M.Pd.'}

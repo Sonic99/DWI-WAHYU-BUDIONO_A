@@ -15,6 +15,7 @@ import { OfficialKopSurat } from './OfficialKopSurat';
 import { OfficialQrStamp } from './OfficialQrStamp';
 import { PemprovJatimLogo, Sman9SurabayaLogoSvg } from './OfficialStamps';
 import { OfficialMergedSignatureBlock } from './PresensiIndividualReportModal';
+import { AlignedTuSignature } from './OfficialSignatureStamp';
 import { resolveDirectImageUrl } from './ExamCardBarcode';
 import { RandomParafSignatureSvg } from './RandomParafSignatureSvg';
 
@@ -322,10 +323,17 @@ export const ProgramKerjaTuOfficialPrint: React.FC<ProgramKerjaTuOfficialPrintPr
                 <div className="font-bold">{bundle.koordinatorJabatan},</div>
                 <div className="h-[62px] flex items-center justify-center">
                   {bundle.tampilkanTtdStempel && (
-                    <RandomParafSignatureSvg
-                      seedKey={`koord-${koordinatorFull}`}
-                      rowIndex={11}
-                      className="w-[114px] h-[42px]"
+                    <AlignedTuSignature
+                      profile={profile}
+                      fallbackStempelUrl={resolvedStempel}
+                      size="md"
+                      fallbackNode={
+                        <RandomParafSignatureSvg
+                          seedKey={`koord-${koordinatorFull}`}
+                          rowIndex={11}
+                          className="w-[114px] h-[42px]"
+                        />
+                      }
                     />
                   )}
                 </div>
@@ -381,12 +389,20 @@ export const ProgramKerjaTuOfficialPrint: React.FC<ProgramKerjaTuOfficialPrintPr
                 {bundle.tempatPenetapan}, {formattedTanggalPenetapan}
               </p>
               <p className="font-bold">Koordinator Tata Usaha,</p>
-              <div className="h-[40px] flex items-center justify-end pr-3">
+              <div className="h-[46px] flex items-center justify-end pr-1">
                 {bundle.tampilkanTtdStempel && (
-                  <RandomParafSignatureSvg
-                    seedKey={`koord-${koordinatorFull}`}
-                    rowIndex={11}
-                    className="w-[100px] h-[36px]"
+                  <AlignedTuSignature
+                    profile={profile}
+                    fallbackStempelUrl={resolvedStempel}
+                    size="sm"
+                    align="end"
+                    fallbackNode={
+                      <RandomParafSignatureSvg
+                        seedKey={`koord-${koordinatorFull}`}
+                        rowIndex={11}
+                        className="w-[100px] h-[36px]"
+                      />
+                    }
                   />
                 )}
               </div>
@@ -1029,10 +1045,17 @@ export const ProgramKerjaTuOfficialPrint: React.FC<ProgramKerjaTuOfficialPrintPr
                     <div className="font-bold">{bundle.koordinatorJabatan},</div>
                     <div className="h-[60px] flex items-center justify-center">
                       {bundle.tampilkanTtdStempel && (
-                        <RandomParafSignatureSvg
-                          seedKey={`koord-${koordinatorFull}`}
-                          rowIndex={11}
-                          className="w-[114px] h-[42px]"
+                        <AlignedTuSignature
+                          profile={profile}
+                          fallbackStempelUrl={resolvedStempel}
+                          size="md"
+                          fallbackNode={
+                            <RandomParafSignatureSvg
+                              seedKey={`koord-${koordinatorFull}`}
+                              rowIndex={11}
+                              className="w-[114px] h-[42px]"
+                            />
+                          }
                         />
                       )}
                     </div>
@@ -1232,11 +1255,18 @@ export const ProgramKerjaTuOfficialPrint: React.FC<ProgramKerjaTuOfficialPrintPr
               </div>
               <div className="text-center">
                 <div>Pimpinan Rapat / Koordinator Tata Usaha,</div>
-                <div className="h-[42px] flex items-center justify-center">
-                  <RandomParafSignatureSvg
-                    seedKey={`koord-${koordinatorFull}`}
-                    rowIndex={11}
-                    className="w-[104px] h-[36px]"
+                <div className="h-[48px] flex items-center justify-center">
+                  <AlignedTuSignature
+                    profile={profile}
+                    fallbackStempelUrl={resolvedStempel}
+                    size="sm"
+                    fallbackNode={
+                      <RandomParafSignatureSvg
+                        seedKey={`koord-${koordinatorFull}`}
+                        rowIndex={11}
+                        className="w-[104px] h-[36px]"
+                      />
+                    }
                   />
                 </div>
                 <div className="font-bold underline">{koordinatorFull}</div>
@@ -1452,10 +1482,17 @@ export const ProgramKerjaTuOfficialPrint: React.FC<ProgramKerjaTuOfficialPrintPr
                   <div className="font-bold">{bundle.koordinatorJabatan},</div>
                   <div className="h-[62px] flex items-center justify-center">
                     {bundle.tampilkanTtdStempel && (
-                      <RandomParafSignatureSvg
-                        seedKey={`koord-${koordinatorFull}`}
-                        rowIndex={11}
-                        className="w-[114px] h-[42px]"
+                      <AlignedTuSignature
+                        profile={profile}
+                        fallbackStempelUrl={resolvedStempel}
+                        size="md"
+                        fallbackNode={
+                          <RandomParafSignatureSvg
+                            seedKey={`koord-${koordinatorFull}`}
+                            rowIndex={11}
+                            className="w-[114px] h-[42px]"
+                          />
+                        }
                       />
                     )}
                   </div>

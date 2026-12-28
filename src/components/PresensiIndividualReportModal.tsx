@@ -22,7 +22,8 @@ import {
   STATUS_PRESENSI_META
 } from '../utils/presensiBkd';
 import { OfficialKopSurat } from './OfficialKopSurat';
-import { KepalaSekolahSignatureSvg, SchoolStampSvg } from './OfficialStamps';
+import { AlignedKsSignatureStamp } from './OfficialSignatureStamp';
+import { getStoredSchoolProfile } from '../services/storageService';
 import { Time24WibInput } from './Time24WibInput';
 import {
   Award,
@@ -228,59 +229,28 @@ export const OfficialMergedSignatureBlock: React.FC<{
         {jabatan}
       </div>
 
-      {/* Kanvas Penggabungan TTD + Stempel Basah */}
+      {/* Kanvas Penggabungan TTD + Stempel Basah (sinkron dengan Profil Sekolah) */}
       <div
         className={`relative mx-auto flex items-center justify-center overflow-visible isolate ${
           compact ? 'h-[52px] w-[180px]' : 'h-[64px] w-[216px] my-0.5'
         }`}
       >
-        {includeStampAndTtd && (
-          <>
-            {/* Stempel Sekolah: bertumpuk presisi pada sisi kiri-tengah TTD & tepi jabatan */}
-            <div
-              className={`absolute pointer-events-none select-none z-20 -rotate-6 ${
-                compact
-                  ? 'left-[20px] -top-[9px] w-[66px] h-[66px]'
-                  : 'left-[22px] -top-[10px] w-[78px] h-[78px]'
-              } ${monoMode ? 'grayscale contrast-125' : ''}`}
-              style={{ mixBlendMode: 'multiply', opacity: 0.88 }}
-            >
-              {resolvedStempelUrl ? (
-                <img
-                  src={resolvedStempelUrl}
-                  alt="Stempel Resmi Sekolah"
-                  className="w-full h-full object-contain"
-                />
-              ) : (
-                <SchoolStampSvg schoolName={schoolName} className="w-full h-full" />
-              )}
-            </div>
-
-            {/* Tanda Tangan Kepala Sekolah: menyapu ke kanan menembus lingkaran stempel */}
-            <div
-              className={`relative z-10 pointer-events-none select-none ${
-                compact ? 'pl-5' : 'pl-6'
-              } ${monoMode ? 'grayscale contrast-150' : ''}`}
-              style={{ mixBlendMode: 'multiply' }}
-            >
-              {resolvedTtdUrl ? (
-                <img
-                  src={resolvedTtdUrl}
-                  alt="Tanda Tangan Kepala Sekolah"
-                  className={
-                    compact
-                      ? 'h-[44px] max-w-[126px] object-contain'
-                      : 'h-[54px] max-w-[146px] object-contain'
-                  }
-                />
-              ) : (
-                <KepalaSekolahSignatureSvg
-                  className={compact ? 'w-[104px] h-[44px]' : 'w-[124px] h-[52px]'}
-                />
-              )}
-            </div>
-          </>
-        )}
+        {includeStampAndTtd && (() => {
+          const storedProfile = getStoredSchoolProfile();
+          return (
+            <AlignedKsSignatureStamp
+              profile={
+                schoolName
+                  ? { ...storedProfile, namaSekolah: schoolName }
+                  : storedProfile
+              }
+              fallbackTtdKsUrl={resolvedTtdUrl}
+              fallbackStempelUrl={resolvedStempelUrl}
+              size={compact ? 'sm' : 'md'}
+              monoMode={monoMode}
+            />
+          );
+        })()}
       </div>
 
       <div

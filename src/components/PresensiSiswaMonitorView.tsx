@@ -37,6 +37,7 @@ import {
   StudentMonthlySummary
 } from '../utils/presensiSiswa';
 import { OfficialKopSurat } from './OfficialKopSurat';
+import { AlignedKsSignatureStamp } from './OfficialSignatureStamp';
 import {
   AlertTriangle,
   BarChart3,
@@ -79,6 +80,8 @@ export const PresensiSiswaMonitorView: React.FC<PresensiSiswaMonitorViewProps> =
   profile,
   currentUser,
   siswaList,
+  fallbackTtdKsUrl,
+  fallbackStempelUrl,
   onNavigateTab
 }) => {
   const canEdit = ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf'].includes(
@@ -1582,7 +1585,14 @@ export const PresensiSiswaMonitorView: React.FC<PresensiSiswaMonitorViewProps> =
               <div className="w-1/3 text-center">
                 <div>{profile.kota || 'Surabaya'}, {new Date().getDate()} {NAMA_BULAN_ID[selectedMonth - 1]} {selectedYear}</div>
                 <div>Kepala {profile.namaSekolah},</div>
-                <div className="h-10" />
+                <div className="my-0.5">
+                  <AlignedKsSignatureStamp
+                    profile={profile}
+                    fallbackTtdKsUrl={fallbackTtdKsUrl}
+                    fallbackStempelUrl={fallbackStempelUrl}
+                    size="xs"
+                  />
+                </div>
                 <div className="font-bold underline">{profile.kepalaSekolah || 'TRI KURNIAWATI, M.Pd.'}</div>
                 <div>NIP. {profile.nipKepalaSekolah || '197203251997032003'}</div>
               </div>
@@ -1663,7 +1673,14 @@ export const PresensiSiswaMonitorView: React.FC<PresensiSiswaMonitorViewProps> =
               <div className="w-1/3 text-center">
                 <div>{profile.kota || 'Surabaya'}, {new Date().getDate()} {NAMA_BULAN_ID[selectedMonth - 1]} {selectedYear}</div>
                 <div>Kepala {profile.namaSekolah},</div>
-                <div className="h-12" />
+                <div className="my-0.5">
+                  <AlignedKsSignatureStamp
+                    profile={profile}
+                    fallbackTtdKsUrl={fallbackTtdKsUrl}
+                    fallbackStempelUrl={fallbackStempelUrl}
+                    size="sm"
+                  />
+                </div>
                 <div className="font-bold underline">{profile.kepalaSekolah || 'TRI KURNIAWATI, M.Pd.'}</div>
                 <div>NIP. {profile.nipKepalaSekolah || '197203251997032003'}</div>
               </div>
