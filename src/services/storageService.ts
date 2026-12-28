@@ -269,23 +269,41 @@ export const getStoredSchoolProfile = (): SchoolProfile => {
       return initialSchoolProfile;
     }
     const obj = parsed as Partial<SchoolProfile>;
+    const isLegacyKs =
+      !obj.kepalaSekolah ||
+      /kasminah/i.test(obj.kepalaSekolah) ||
+      obj.nipKepalaSekolah === '196803151992032004' ||
+      !obj.nipKepalaSekolah;
+    const isLegacyTu =
+      !obj.kepalaTU ||
+      /sri\s+rahayu/i.test(obj.kepalaTU) ||
+      obj.nipKepalaTU === '197405121999032001' ||
+      !obj.nipKepalaTU;
     const hasLegacyKop =
       !obj.faksimili ||
       obj.telepon === '(031) 5342112' ||
       obj.alamat === 'Jl. Wijaya Kusuma No. 48, Kel. Ketabang, Kec. Genteng';
-    if (hasLegacyKop) {
+    if (hasLegacyKop || isLegacyKs || isLegacyTu) {
       const upgraded: SchoolProfile = {
         ...initialSchoolProfile,
         ...obj,
-        alamat: initialSchoolProfile.alamat,
-        kota: initialSchoolProfile.kota,
-        provinsi: initialSchoolProfile.provinsi,
-        kodePos: initialSchoolProfile.kodePos,
-        telepon: initialSchoolProfile.telepon,
-        faksimili: initialSchoolProfile.faksimili,
-        website: initialSchoolProfile.website,
-        email: initialSchoolProfile.email,
-        logoType: obj.logoType === 'custom' && obj.logoUrl ? 'custom' : 'pemprov',
+        ...(hasLegacyKop
+          ? {
+              alamat: initialSchoolProfile.alamat,
+              kota: initialSchoolProfile.kota,
+              provinsi: initialSchoolProfile.provinsi,
+              kodePos: initialSchoolProfile.kodePos,
+              telepon: initialSchoolProfile.telepon,
+              faksimili: initialSchoolProfile.faksimili,
+              website: initialSchoolProfile.website,
+              email: initialSchoolProfile.email,
+              logoType: obj.logoType === 'custom' && obj.logoUrl ? 'custom' : 'pemprov'
+            }
+          : { logoType: obj.logoType || 'pemprov' }),
+        kepalaSekolah: isLegacyKs ? initialSchoolProfile.kepalaSekolah : obj.kepalaSekolah!,
+        nipKepalaSekolah: isLegacyKs ? initialSchoolProfile.nipKepalaSekolah : obj.nipKepalaSekolah!,
+        kepalaTU: isLegacyTu ? initialSchoolProfile.kepalaTU : obj.kepalaTU!,
+        nipKepalaTU: isLegacyTu ? initialSchoolProfile.nipKepalaTU : obj.nipKepalaTU!
       };
       localStorage.setItem(STORAGE_KEYS.SCHOOL_PROFILE, JSON.stringify(upgraded));
       return upgraded;
@@ -1317,17 +1335,42 @@ export const getStoredPresensiConfig = (): PresensiConfig => {
         : base.tarifMakanHarian,
       kotaTandaTangan: typeof parsed.kotaTandaTangan === 'string' && parsed.kotaTandaTangan ? parsed.kotaTandaTangan : base.kotaTandaTangan,
       tanggalPengesahanIso: isValidIsoDateKey(rawPengesahan) ? rawPengesahan : '',
-      ttdAtasanNama: typeof parsed.ttdAtasanNama === 'string' && parsed.ttdAtasanNama ? parsed.ttdAtasanNama : base.ttdAtasanNama,
-      ttdAtasanNip: typeof parsed.ttdAtasanNip === 'string' && parsed.ttdAtasanNip ? parsed.ttdAtasanNip : base.ttdAtasanNip,
-      ttdOperatorNama: typeof parsed.ttdOperatorNama === 'string' && parsed.ttdOperatorNama ? parsed.ttdOperatorNama : base.ttdOperatorNama,
-      ttdOperatorNip: typeof parsed.ttdOperatorNip === 'string' && parsed.ttdOperatorNip ? parsed.ttdOperatorNip : base.ttdOperatorNip,
+      ttdAtasanNama:
+        typeof parsed.ttdAtasanNama === 'string' &&
+        parsed.ttdAtasanNama &&
+        !/kasminah/i.test(parsed.ttdAtasanNama)
+          ? parsed.ttdAtasanNama
+          : base.ttdAtasanNama,
+      ttdAtasanNip:
+        typeof parsed.ttdAtasanNip === 'string' &&
+        parsed.ttdAtasanNip &&
+        parsed.ttdAtasanNip !== '196803151992032004'
+          ? parsed.ttdAtasanNip
+          : base.ttdAtasanNip,
+      ttdOperatorNama:
+        typeof parsed.ttdOperatorNama === 'string' &&
+        parsed.ttdOperatorNama &&
+        !/sri\s+rahayu/i.test(parsed.ttdOperatorNama)
+          ? parsed.ttdOperatorNama
+          : base.ttdOperatorNama,
+      ttdOperatorNip:
+        typeof parsed.ttdOperatorNip === 'string' &&
+        parsed.ttdOperatorNip &&
+        parsed.ttdOperatorNip !== '197405121999032001'
+          ? parsed.ttdOperatorNip
+          : base.ttdOperatorNip,
       ttdAtasanJabatan: normalizePresensiAtasanJabatan(
         typeof parsed.ttdAtasanJabatan === 'string' ? parsed.ttdAtasanJabatan : undefined,
         profile.namaSekolah
       ),
       holidays: resolvedHolidays
     };
-    if (shouldPersistMerged) {
+    const migratedSigner =
+      result.ttdAtasanNama !== parsed.ttdAtasanNama ||
+      result.ttdAtasanNip !== parsed.ttdAtasanNip ||
+      result.ttdOperatorNama !== parsed.ttdOperatorNama ||
+      result.ttdOperatorNip !== parsed.ttdOperatorNip;
+    if (shouldPersistMerged || migratedSigner) {
       safeLocalStorageSet(STORAGE_KEYS.PRESENSI_CONFIG, JSON.stringify(result));
     }
     return result;

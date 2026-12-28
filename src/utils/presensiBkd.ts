@@ -395,11 +395,11 @@ export const buildDefaultPresensiConfig = (profile: SchoolProfile): PresensiConf
   tarifMakanHarian: 37000,
   kotaTandaTangan: profile.kota || 'Surabaya',
   tanggalPengesahanIso: '',
-  ttdAtasanNama: profile.kepalaSekolah || 'Dr. Kasminah, M.Pd.',
-  ttdAtasanNip: profile.nipKepalaSekolah || '196803151992032004',
+  ttdAtasanNama: profile.kepalaSekolah || 'TRI KURNIAWATI, M.Pd.',
+  ttdAtasanNip: profile.nipKepalaSekolah || '197203251997032003',
   ttdAtasanJabatan: normalizePresensiAtasanJabatan(undefined, profile.namaSekolah),
-  ttdOperatorNama: profile.kepalaTU || 'Dra. Hj. Sri Rahayu',
-  ttdOperatorNip: profile.nipKepalaTU || '197405121999032001',
+  ttdOperatorNama: profile.kepalaTU || 'DWI WAHYU BUDIONO, S.Sos.',
+  ttdOperatorNip: profile.nipKepalaTU || '198009092014121003',
   holidays: DEFAULT_HOLIDAYS_2026.map(h => ({ ...h }))
 });
 
@@ -2196,11 +2196,11 @@ export const downloadPresensiExcelTemplate = (
     potonganAlpaPersen: 2,
     tarifMakanHarian: 37000,
     kotaTandaTangan: 'Surabaya',
-    ttdAtasanNama: 'Dr. Kasminah, M.Pd.',
-    ttdAtasanNip: '196803151992032004',
+    ttdAtasanNama: 'TRI KURNIAWATI, M.Pd.',
+    ttdAtasanNip: '197203251997032003',
     ttdAtasanJabatan: 'Kepala Sekolah SMA Negeri 9 Surabaya',
-    ttdOperatorNama: 'Dra. Hj. Sri Rahayu',
-    ttdOperatorNip: '197405121999032001',
+    ttdOperatorNama: 'DWI WAHYU BUDIONO, S.Sos.',
+    ttdOperatorNip: '198009092014121003',
     holidays: DEFAULT_HOLIDAYS_2026
   };
 

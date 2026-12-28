@@ -172,8 +172,8 @@ const createInitialRecord = (
       ujianSettings.kotaTanggalCetak ||
       `${profile.kota || 'Surabaya'}, ${new Date().getDate()} ${BULAN_ID[new Date().getMonth()]} ${new Date().getFullYear()}`,
     pengetahuiJabatan: `Kepala ${profile.namaSekolah || 'SMA Negeri 9 Surabaya'}`,
-    pengetahuiNama: profile.kepalaSekolah || 'Dr. Kasminah, M.Pd.',
-    pengetahuiNip: profile.nipKepalaSekolah || '196803151992032004',
+    pengetahuiNama: profile.kepalaSekolah || 'TRI KURNIAWATI, M.Pd.',
+    pengetahuiNip: profile.nipKepalaSekolah || '197203251997032003',
     updatedAt: new Date().toISOString()
   };
 };

@@ -116,6 +116,7 @@ import { SuratRekomendasiView } from './components/SuratRekomendasiView';
 import { SuratPerjanjianView } from './components/SuratPerjanjianView';
 import { SiswaKeluarMasukView } from './components/SiswaKeluarMasukView';
 import { KartuPelajarView } from './components/KartuPelajarView';
+import { PresensiSiswaMonitorView } from './components/PresensiSiswaMonitorView';
 import { PresensiSiswaScanPortal } from './components/PresensiSiswaScanPortal';
 import { PresensiGtkScanPortal } from './components/PresensiGtkScanPortal';
 import { PresensiRealtimeGeoView } from './components/PresensiRealtimeGeoView';
@@ -1411,6 +1412,19 @@ export default function App() {
                 fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
                 fallbackStempelUrl={kartuUjianSettings.stempelUrl}
                 onUpdateSiswa={handleUpdateSiswa}
+              />
+            )}
+
+            {/* View: Presensi Siswa & Monitoring BK / Kesiswaan */}
+            {currentTab === 'kehadiran-siswa' && (
+              <PresensiSiswaMonitorView
+                key={`kehadiran-siswa-${dbRevision}`}
+                profile={schoolProfile}
+                currentUser={currentUser}
+                siswaList={siswaList}
+                fallbackTtdKsUrl={kartuUjianSettings.ttdKsUrl}
+                fallbackStempelUrl={kartuUjianSettings.stempelUrl}
+                onNavigateTab={setCurrentTab}
               />
             )}
 

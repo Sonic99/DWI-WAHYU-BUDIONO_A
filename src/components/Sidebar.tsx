@@ -372,6 +372,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
             shortLabel: 'Kartu Pelajar',
             icon: IdCard,
             roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
+          },
+          {
+            id: 'kehadiran-siswa',
+            label: 'Presensi Siswa & Monitor BK',
+            shortLabel: 'Presensi Siswa',
+            icon: UserCheck,
+            roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
           }
         ]
       },

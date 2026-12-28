@@ -40,6 +40,7 @@ const TAB_LABELS: Record<string, string> = {
   guru: 'Data Guru',
   tendik: 'Data Tendik',
   'kehadiran-pegawai': 'Presensi GTK',
+  'kehadiran-siswa': 'Presensi & BK Siswa',
   'presensi-realtime-geo': 'E-Presensi Realtime',
   'program-kerja-tu': 'Program Kerja TU',
   'kalender-terpadu': 'Kalender Terpadu',

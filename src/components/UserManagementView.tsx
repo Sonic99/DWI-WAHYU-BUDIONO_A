@@ -542,7 +542,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
                 <input
                   type="text"
                   required
-                  placeholder="Contoh: Dra. Hj. Sri Rahayu"
+                  placeholder="Contoh: DWI WAHYU BUDIONO, S.Sos."
                   value={name}
                   onChange={e => setName(e.target.value)}
                   className="w-full px-3 py-1.5 border border-slate-300 rounded focus:ring-1 focus:ring-blue-500 font-medium"
@@ -557,7 +557,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
                   <input
                     type="text"
                     required
-                    placeholder="Contoh: srirahayu"
+                    placeholder="Contoh: dwiwahyu"
                     value={username}
                     onChange={e => setUsername(e.target.value)}
                     className="w-full px-3 py-1.5 border border-slate-300 rounded focus:ring-1 focus:ring-blue-500 font-mono"
@@ -570,7 +570,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
                   </label>
                   <input
                     type="text"
-                    placeholder="197405121999032001"
+                    placeholder="198009092014121003"
                     value={nip}
                     onChange={e => setNip(e.target.value)}
                     className="w-full px-3 py-1.5 border border-slate-300 rounded focus:ring-1 focus:ring-blue-500 font-mono"

@@ -10,7 +10,7 @@ interface OfficialQrStampProps {
 export const OfficialQrStamp: React.FC<OfficialQrStampProps> = ({
   code,
   label = 'TTE Terverifikasi',
-  verifier = 'Dr. Kasminah, M.Pd.',
+  verifier = 'TRI KURNIAWATI, M.Pd.',
   size = 72
 }) => {
   // Deterministic pattern generator based on code

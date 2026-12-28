@@ -2759,7 +2759,7 @@ export const StrukturOrganisasiView: React.FC<StrukturOrganisasiViewProps> = ({
                   )}
                 </div>
                 <div className="font-bold underline">
-                  {profile.kepalaSekolah || 'Dr. Kasminah, M.Pd.'}
+                  {profile.kepalaSekolah || 'TRI KURNIAWATI, M.Pd.'}
                 </div>
                 <div className="font-mono text-[9.5px] tabular-nums">
                   NIP. {profile.nipKepalaSekolah || '-'}
@@ -3032,7 +3032,7 @@ export const StrukturOrganisasiView: React.FC<StrukturOrganisasiViewProps> = ({
                   )}
                 </div>
                 <div className="font-bold underline">
-                  {profile.kepalaSekolah || 'Dr. Kasminah, M.Pd.'}
+                  {profile.kepalaSekolah || 'TRI KURNIAWATI, M.Pd.'}
                 </div>
                 <div className="font-mono text-[10px] tabular-nums">
                   NIP. {profile.nipKepalaSekolah || '-'}
