@@ -922,7 +922,7 @@ const REALTIME_STORE_PATH = path.resolve(__dirname, '.presensi-realtime-store.js
 const DEFAULT_GEO_CONFIG: RealtimeGeoStore['config'] = {
   centerLat: -7.2575,
   centerLng: 112.7502,
-  radiusMeters: 150,
+  radiusMeters: 300,
   enforceGeofence: true,
   jamMasukBatas: '07:00',
   jamPulangBatas: '15:30',

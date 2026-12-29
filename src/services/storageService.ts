@@ -1823,13 +1823,44 @@ export const saveStoredPresensiMonthlyRepo = (list: PresensiMonthlyRepoItem[]): 
   emitRepositoryMutation('presensi_monthly_repo');
 };
 
+const normalizeDefaultLeadershipUser = (u: User): User => {
+  const lowerName = (u.name || '').toLowerCase();
+  const lowerEmail = (u.email || '').toLowerCase();
+  if (
+    (u.id === 'usr-1' || u.role === 'admin_tu') &&
+    (!u.name?.trim() || lowerName.includes('sri rahayu') || lowerEmail.includes('sri.rahayu'))
+  ) {
+    return {
+      ...u,
+      name: 'DWI WAHYU BUDIONO, S.Sos.',
+      nip: '198009092014121003',
+      jabatan: 'Koordinator Tata Usaha',
+      email: lowerEmail.includes('sri.rahayu') ? 'dwi.wahyu@sman9surabaya.sch.id' : u.email
+    };
+  }
+  if (
+    (u.id === 'usr-3' || u.role === 'kepala_sekolah') &&
+    (!u.name?.trim() || lowerName.includes('kasminah'))
+  ) {
+    return {
+      ...u,
+      name: 'TRI KURNIAWATI, M.Pd.',
+      nip: '197203251997032003',
+      jabatan: 'Kepala SMA Negeri 9 Surabaya'
+    };
+  }
+  return u;
+};
+
 export const getStoredUsers = (): User[] => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.USERS);
     if (!raw) return initialUsers;
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return initialUsers;
-    const valid = parsed.filter((u): u is User => Boolean(u && typeof u === 'object' && u.id && u.role));
+    const valid = parsed
+      .filter((u): u is User => Boolean(u && typeof u === 'object' && u.id && u.role))
+      .map(normalizeDefaultLeadershipUser);
     return valid.length > 0 ? valid : initialUsers;
   } catch {
     return initialUsers;
@@ -1847,11 +1878,16 @@ export const getStoredCurrentUser = (): User => {
     if (raw) {
       const parsed: unknown = JSON.parse(raw);
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (parsed as User).id && (parsed as User).role) {
-        return parsed as User;
+        return normalizeDefaultLeadershipUser(parsed as User);
       }
     }
     const users = getStoredUsers();
-    return users[0] || initialUsers[0];
+    return (
+      users.find(u => u.id === 'usr-1' || u.name.toUpperCase().includes('DWI WAHYU BUDIONO')) ||
+      users.find(u => u.role === 'admin_tu') ||
+      users[0] ||
+      initialUsers[0]
+    );
   } catch {
     return initialUsers[0];
   }

@@ -90,7 +90,7 @@ export interface MatchedDigitalCardPerson {
 export const SMAN9_SURABAYA_COORDS = {
   latitude: -7.2575,
   longitude: 112.7502,
-  defaultRadiusMeters: 150,
+  defaultRadiusMeters: 300,
   addressLabel: 'SMA Negeri 9 Surabaya (Jl. Wijaya Kusuma No. 48, Genteng)'
 } as const;
 
@@ -112,10 +112,14 @@ export function loadStoredGeofenceConfig(): PresensiGeofenceConfig {
     const raw = window.localStorage.getItem(STORAGE_GEO_CONFIG_KEY);
     if (!raw) return DEFAULT_PRESENSI_GEOFENCE_CONFIG;
     const parsed = JSON.parse(raw);
-    return {
+    const merged: PresensiGeofenceConfig = {
       ...DEFAULT_PRESENSI_GEOFENCE_CONFIG,
       ...(parsed && typeof parsed === 'object' ? parsed : {})
     };
+    if (merged.radiusMeters === 150 && !merged.updatedAt) {
+      merged.radiusMeters = SMAN9_SURABAYA_COORDS.defaultRadiusMeters;
+    }
+    return merged;
   } catch {
     return DEFAULT_PRESENSI_GEOFENCE_CONFIG;
   }
@@ -179,7 +183,7 @@ export function evaluateGeoPosition(
   config: PresensiGeofenceConfig
 ): GeoFixResult {
   const dist = calculateHaversineDistanceMeters(lat, lng, config.centerLat, config.centerLng);
-  const effectiveRadius = Math.max(25, Number(config.radiusMeters) || 150);
+  const effectiveRadius = Math.max(25, Number(config.radiusMeters) || 300);
   const inZone = dist <= effectiveRadius;
   const compass = computeCompassBearingLabel(config.centerLat, config.centerLng, lat, lng);
   return {

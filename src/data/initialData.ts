@@ -254,7 +254,7 @@ export const initialUsers: User[] = [
     nip: '198009092014121003',
     role: 'admin_tu',
     jabatan: 'Koordinator Tata Usaha',
-    email: 'sri.rahayu@sman9surabaya.sch.id',
+    email: 'dwi.wahyu@sman9surabaya.sch.id',
     isActive: true,
     pin: '123456'
   },
@@ -366,7 +366,7 @@ export const initialSuratMasuk: SuratMasuk[] = [
         id: 'disp-001',
         suratId: 'sm-2026-001',
         tanggalDisposisi: '2026-10-12',
-        diberikanOleh: 'Dr. Kasminah, M.Pd. (Kepala Sekolah)',
+        diberikanOleh: 'TRI KURNIAWATI, M.Pd. (Kepala Sekolah)',
         diteruskanKepada: ['Waka Bidang Kurikulum', 'Kepala Laboratorium IPA & Komputer'],
         instruksi: ['Tindak lanjuti segera', 'Koordinasikan dengan tim terkait', 'Siapkan bahan / balasan surat'],
         catatanKhusus: 'Segera rapatkan dengan proktor & teknisi lab komputer untuk kesiapan server dan pembagian sesi siswa.',
@@ -400,7 +400,7 @@ export const initialSuratMasuk: SuratMasuk[] = [
         id: 'disp-002',
         suratId: 'sm-2026-002',
         tanggalDisposisi: '2026-10-13',
-        diberikanOleh: 'Dr. Kasminah, M.Pd. (Kepala Sekolah)',
+        diberikanOleh: 'TRI KURNIAWATI, M.Pd. (Kepala Sekolah)',
         diteruskanKepada: ['Kepala Urusan Tata Usaha', 'Bendahara Sekolah / BOS'],
         instruksi: ['Hadiri / wakilkan', 'Siapkan bahan / balasan surat'],
         catatanKhusus: 'Kepsek akan hadir didampingi KTU dan Bendahara. Siapkan draf RKAS terbaru per Oktober 2026.',
@@ -456,7 +456,7 @@ export const initialSuratMasuk: SuratMasuk[] = [
         id: 'disp-003',
         suratId: 'sm-2026-004',
         tanggalDisposisi: '2026-10-16',
-        diberikanOleh: 'Dr. Kasminah, M.Pd. (Kepala Sekolah)',
+        diberikanOleh: 'TRI KURNIAWATI, M.Pd. (Kepala Sekolah)',
         diteruskanKepada: ['Waka Bidang Kesiswaan', 'Pembina OSIS & Ekstrakurikuler'],
         instruksi: ['Tindak lanjuti segera', 'Sosialisasikan kepada bapak/ibu guru', 'Umumkan kepada seluruh peserta didik'],
         catatanKhusus: 'Selamat untuk ananda Amanda. Mohon difasilitasi pembimbing intensif dan transportasi ke Jakarta.',
@@ -482,8 +482,8 @@ export const initialSuratKeluar: SuratKeluar[] = [
     sifat: 'Penting',
     kodeKlasifikasi: '421.3',
     namaKlasifikasi: 'Kurikulum & Pembelajaran SMA',
-    penandatangan: 'Dr. Kasminah, M.Pd.',
-    nipPenandatangan: '196803151992032004',
+    penandatangan: 'TRI KURNIAWATI, M.Pd.',
+    nipPenandatangan: '197203251997032003',
     status: 'Sudah Dikirim',
     lampiran: [
       { id: 'att-sk-1', name: 'Jadwal_ASTS_Ganjil_SMANIX.pdf', size: '640 KB', type: 'application/pdf', uploadedAt: '2026-10-08' }
@@ -508,8 +508,8 @@ export const initialSuratKeluar: SuratKeluar[] = [
     sifat: 'Biasa',
     kodeKlasifikasi: '800',
     namaKlasifikasi: 'Urusan Kepegawaian & GTK',
-    penandatangan: 'Dr. Kasminah, M.Pd.',
-    nipPenandatangan: '196803151992032004',
+    penandatangan: 'TRI KURNIAWATI, M.Pd.',
+    nipPenandatangan: '197203251997032003',
     status: 'Sudah Dikirim',
     lampiran: [
       { id: 'att-sk-2', name: 'Surat_Tugas_Workshop_AI.pdf', size: '512 KB', type: 'application/pdf', uploadedAt: '2026-10-14' }
@@ -533,8 +533,8 @@ export const initialSuratKeluar: SuratKeluar[] = [
     sifat: 'Penting',
     kodeKlasifikasi: '920',
     namaKlasifikasi: 'Bantuan Operasional Sekolah (BOS)',
-    penandatangan: 'Dr. Kasminah, M.Pd.',
-    nipPenandatangan: '196803151992032004',
+    penandatangan: 'TRI KURNIAWATI, M.Pd.',
+    nipPenandatangan: '197203251997032003',
     status: 'Disetujui Kepsek',
     lampiran: [
       { id: 'att-sk-3', name: 'Laporan_SPJ_BOS_TW3_SMANIX.pdf', size: '4.8 MB', type: 'application/pdf', uploadedAt: '2026-10-16' },
@@ -547,7 +547,7 @@ export const initialSuratKeluar: SuratKeluar[] = [
     ],
     lokasiFisikArsip: 'Bantex SPJ BOS 2026 - Rak Keuangan',
     createdAt: '2026-10-16 13:00:00',
-    createdBy: 'Dra. Hj. Sri Rahayu'
+    createdBy: 'DWI WAHYU BUDIONO, S.Sos.'
   }
 ];
 
@@ -556,7 +556,7 @@ export const initialAuditLogs: AuditLog[] = [
     id: 'log-1',
     timestamp: '2026-10-15 14:30:00',
     userId: 'usr-1',
-    userName: 'Dra. Hj. Sri Rahayu',
+    userName: 'DWI WAHYU BUDIONO, S.Sos.',
     role: 'admin_tu',
     action: 'BACKUP_DATABASE_LOKAL',
     details: 'Melakukan pencadangan database persuratan lokal (JSON) versi 2.4.'
@@ -583,7 +583,7 @@ export const initialAuditLogs: AuditLog[] = [
     id: 'log-4',
     timestamp: '2026-10-16 11:35:00',
     userId: 'usr-3',
-    userName: 'Dr. Kasminah, M.Pd.',
+    userName: 'TRI KURNIAWATI, M.Pd.',
     role: 'kepala_sekolah',
     action: 'INPUT_DISPOSISI',
     details: 'Memberikan lembar disposisi untuk surat SM/2026/10/004 diteruskan ke Waka Kesiswaan & Pembina OSIS.'
@@ -592,7 +592,7 @@ export const initialAuditLogs: AuditLog[] = [
     id: 'log-5',
     timestamp: '2026-10-16 13:10:00',
     userId: 'usr-1',
-    userName: 'Dra. Hj. Sri Rahayu',
+    userName: 'DWI WAHYU BUDIONO, S.Sos.',
     role: 'admin_tu',
     action: 'ACC_SURAT_KELUAR',
     details: 'Verifikasi dan cetak pengantar berkas Laporan BOS SK/2026/10/003.'
@@ -607,7 +607,7 @@ export const initialBackupHistory: BackupRecord[] = [
     fileName: 'SIP_TU_SMAN9_BACKUP_2026-10-15.json',
     size: '142 KB',
     status: 'Berhasil',
-    operator: 'Dra. Hj. Sri Rahayu',
+    operator: 'DWI WAHYU BUDIONO, S.Sos.',
     note: 'Backup rutin mingguan database tata usaha.'
   },
   {

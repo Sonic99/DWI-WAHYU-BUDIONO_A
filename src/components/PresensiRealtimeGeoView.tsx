@@ -315,6 +315,49 @@ export const PresensiRealtimeGeoView: React.FC<PresensiRealtimeGeoViewProps> = (
     void refreshLocation();
   };
 
+  const handleUseMyLocationAsCenter = async (applyImmediately = true) => {
+    setIsLocating(true);
+    const fix = await acquireCurrentGeoFix(geoConfig);
+    setIsLocating(false);
+    if (!fix.ok || fix.latitude == null || fix.longitude == null) {
+      setGeoFix(fix);
+      setFeedback({
+        type: 'error',
+        text: fix.errorMessage || 'Gagal membaca lokasi GPS perangkat. Pastikan izin lokasi aktif.'
+      });
+      return;
+    }
+
+    const nextCfg: PresensiGeofenceConfig = {
+      ...(applyImmediately ? geoConfig : draftConfig),
+      centerLat: fix.latitude,
+      centerLng: fix.longitude,
+      radiusMeters: 300,
+      schoolLabel: `SMA Negeri 9 Surabaya (Titik Lokasi Anda · Radius 300 m)`
+    };
+    setDraftConfig(nextCfg);
+
+    if (applyImmediately) {
+      await pushGeofenceConfigToServer(nextCfg);
+      setGeoConfig(nextCfg);
+      setGeoFix({
+        ...fix,
+        distanceMeters: 0,
+        inGeofence: true,
+        compassLabel: 'Pusat Kampus SMAN 9 (Lokasi Anda)'
+      });
+      setFeedback({
+        type: 'success',
+        text: `Titik pusat SMAN 9 Surabaya berhasil dipindahkan ke lokasi Anda (${fix.latitude}, ${fix.longitude}) dengan radius 300 m.`
+      });
+    } else {
+      setFeedback({
+        type: 'info',
+        text: `Koordinat lokasi Anda (${fix.latitude}, ${fix.longitude}) & radius 300 m dimuat ke formulir. Klik "Simpan Titik & Aturan" untuk menerapkan.`
+      });
+    }
+  };
+
   const quickFilteredPeople = useMemo(() => {
     const q = (quickSearch || '').trim().toLowerCase();
     return allDigitalPeople
@@ -387,12 +430,12 @@ export const PresensiRealtimeGeoView: React.FC<PresensiRealtimeGeoViewProps> = (
   }, [holidays, activeHolidayRefDate]);
   const activeBulanLabel = NAMA_BULAN_ID[monthHolidayStats.month - 1] || String(monthHolidayStats.month);
 
-  // SVG radar dot calculation (clamped inside radar circle radius = 64px)
+  // SVG radar dot calculation (inner cyan ring r=44px equals exact radiusMeters, outer ring r=66px equals 1.5x radiusMeters)
   const radarDot = useMemo(() => {
     if (!geoFix?.ok || geoFix.latitude == null || geoFix.longitude == null) {
       return { x: 80, y: 80, visible: false };
     }
-    const maxRangeMeters = Math.max(geoConfig.radiusMeters * 1.4, 200);
+    const maxRangeMeters = Math.max(geoConfig.radiusMeters * 1.5, 300);
     const dLatM = (geoFix.latitude - geoConfig.centerLat) * 111320;
     const dLngM =
       (geoFix.longitude - geoConfig.centerLng) *
@@ -401,7 +444,7 @@ export const PresensiRealtimeGeoView: React.FC<PresensiRealtimeGeoViewProps> = (
     const dist = Math.hypot(dLatM, dLngM);
     const scale = Math.min(1, dist / maxRangeMeters);
     const angle = Math.atan2(-dLatM, dLngM);
-    const rPx = scale * 62;
+    const rPx = scale * 66;
     return {
       x: 80 + Math.cos(angle) * rPx,
       y: 80 + Math.sin(angle) * rPx,
@@ -773,6 +816,20 @@ export const PresensiRealtimeGeoView: React.FC<PresensiRealtimeGeoViewProps> = (
                 </a>
               </div>
 
+              <button
+                type="button"
+                onClick={() => void handleUseMyLocationAsCenter(true)}
+                disabled={isLocating}
+                className="w-full py-2 px-3 rounded-xl bg-cyan-700 hover:bg-cyan-800 disabled:bg-slate-400 text-white text-[11.5px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+              >
+                <MapPin className={`w-3.5 h-3.5 ${isLocating ? 'animate-pulse' : ''}`} />
+                <span>
+                  {isLocating
+                    ? 'Membaca Lokasi GPS Anda...'
+                    : 'Posisikan Titik SMAN 9 di Tempat Saya (Radius 300 m)'}
+                </span>
+              </button>
+
               {/* Collapsible Geo Settings */}
               {showGeoSettings && (
                 <div className="pt-3 border-t border-slate-200 space-y-2.5 text-xs">
@@ -836,7 +893,7 @@ export const PresensiRealtimeGeoView: React.FC<PresensiRealtimeGeoViewProps> = (
                         onChange={e =>
                           setDraftConfig(p => ({
                             ...p,
-                            radiusMeters: Math.max(25, Number(e.target.value) || 150)
+                            radiusMeters: Math.max(25, Number(e.target.value) || 300)
                           }))
                         }
                         className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono text-xs"

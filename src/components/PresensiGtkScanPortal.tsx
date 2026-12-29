@@ -16,8 +16,7 @@ import {
   loadStoredGeofenceConfig,
   MatchedDigitalCardPerson,
   PresensiGeofenceConfig,
-  RealtimePresensiLogEntry,
-  SMAN9_SURABAYA_COORDS
+  RealtimePresensiLogEntry
 } from '../utils/presensiGeolocation';
 import {
   clearRealtimeLogsByDate,
@@ -518,7 +517,7 @@ export const PresensiGtkScanPortal: React.FC<PresensiGtkScanPortalProps> = ({
                 )}
               </div>
               <div className="text-[11px] opacity-75 font-mono truncate">
-                Pusat: {SMAN9_SURABAYA_COORDS.latitude}, {SMAN9_SURABAYA_COORDS.longitude}
+                Pusat: {geoConfig.centerLat}, {geoConfig.centerLng}
                 {geoFix?.ok && geoFix.latitude != null
                   ? ` · Posisi Anda: ${geoFix.latitude}, ${geoFix.longitude} (${geoFix.compassLabel})`
                   : geoFix?.errorMessage

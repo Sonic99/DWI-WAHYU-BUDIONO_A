@@ -371,7 +371,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
 
         <div className="grid grid-cols-1 md:grid-cols-5 gap-3 text-xs">
           <div className="p-3 bg-blue-50/70 border border-blue-200 rounded">
-            <span className="font-bold text-blue-950 block">Kepala TU (Admin)</span>
+            <span className="font-bold text-blue-950 block">Koordinator TU (Admin)</span>
             <p className="text-[11px] text-slate-600 mt-1">
               Akses Penuh: CRUD semua surat, hapus arsip, backup & restore database, manajemen akun, audit log.
             </p>
@@ -464,7 +464,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
                         user.role === 'staf_agenda' ? 'text-amber-700' :
                         user.role === 'wakasek' ? 'text-emerald-700' : 'text-slate-600'
                       }`}>
-                        {user.role === 'admin_tu' ? 'Kepala TU (Admin)' :
+                        {user.role === 'admin_tu' ? 'Koordinator TU (Admin)' :
                          user.role === 'kepala_sekolah' ? 'Kepala Sekolah' :
                          user.role === 'staf_agenda' ? 'Staf Agenda TU' :
                          user.role === 'wakasek' ? 'Wakasek' : 'Guru / Staf'}
@@ -588,7 +588,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
                     onChange={e => setRole(e.target.value as UserRole)}
                     className="w-full px-3 py-1.5 border border-slate-300 rounded focus:ring-1 focus:ring-blue-500 bg-white"
                   >
-                    <option value="admin_tu">Kepala TU (Admin)</option>
+                    <option value="admin_tu">Koordinator TU (Admin)</option>
                     <option value="staf_agenda">Staf Agenda TU</option>
                     <option value="kepala_sekolah">Kepala Sekolah</option>
                     <option value="wakasek">Wakil Kepala Sekolah</option>
