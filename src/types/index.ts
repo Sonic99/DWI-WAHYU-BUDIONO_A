@@ -1138,6 +1138,8 @@ export interface EmployeeMonthlyPresensiSummary {
   alpa: number;
   dinasLuar: number;
   lupaAbsen: number;
+  lupaAbsenSetengahHari?: number;
+  lupaAbsenPelanggaranHari?: number;
   libur: number;
   persentaseHadir: number;
   potonganPersen: number;

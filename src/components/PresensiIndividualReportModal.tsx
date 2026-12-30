@@ -412,10 +412,18 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
         ? `, ${summary.pulangAwalHari} hari pulang awal (${summary.totalMenitPulangAwal} menit)`
         : ''
     }${dinasLuarCount > 0 ? `, ${dinasLuarCount} hari dinas luar` : ''}${
+      summary.cuti > 0 ? `, ${summary.cuti} hari cuti (dihitung setara masuk)` : ''
+    }${
       summary.lupaAbsen > 0
-        ? `, ${summary.lupaAbsen} hari lupa absen (jam datang/pulang diset 00:00 sesuai keterangan sumber Excel)`
+        ? `, ${summary.lupaAbsen} kali lupa absen (pelanggaran ${
+            summary.lupaAbsenPelanggaranHari ?? summary.lupaAbsen
+          } hari${
+            (summary.lupaAbsenSetengahHari || 0) > 0
+              ? `, ${summary.lupaAbsenSetengahHari} setengah hari karena ada absen masuk/pulang`
+              : ''
+          })`
         : ''
-    }${sicCount > 0 ? `, ${sicCount} hari sakit/izin/cuti` : ''}${
+    }${sicCount - summary.cuti > 0 ? `, ${sicCount - summary.cuti} hari sakit/izin` : ''}${
       summary.alpa > 0 ? `, serta ${summary.alpa} hari tanpa keterangan (alpa)` : ''
     }).${
       summary.potonganPersen > 0
