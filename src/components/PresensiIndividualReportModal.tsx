@@ -12,6 +12,7 @@ import {
   evaluateAttendancePredicate,
   getDefaultJamDinasForDate,
   getHolidayTypeShortLabel,
+  getLupaAbsenSubType,
   getMonthHolidayStats,
   isZeroTimeValue,
   NAMA_HARI_SINGKAT,
@@ -411,7 +412,7 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
       summary.pulangAwalHari > 0
         ? `, ${summary.pulangAwalHari} hari pulang awal (${summary.totalMenitPulangAwal} menit)`
         : ''
-    }${dinasLuarCount > 0 ? `, ${dinasLuarCount} hari dinas luar` : ''}${
+    }${dinasLuarCount > 0 ? `, ${dinasLuarCount} hari dinas luar (dihitung setara masuk)` : ''}${
       summary.cuti > 0 ? `, ${summary.cuti} hari cuti (dihitung setara masuk)` : ''
     }${
       summary.lupaAbsen > 0
@@ -523,8 +524,8 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
             : excelKet && st !== 'HADIR' && st !== 'TERLAMBAT' && st !== 'LIBUR'
             ? excelKet
             : meta.label;
-          const datangText = isLupaAbsen ? '00:00' : rec?.jamDatang || '—';
-          const pulangText = isLupaAbsen ? '00:00' : rec?.jamPulang || '—';
+          const datangText = isLupaAbsen ? rec?.jamDatang || '00:00' : rec?.jamDatang || '—';
+          const pulangText = isLupaAbsen ? rec?.jamPulang || '00:00' : rec?.jamPulang || '—';
           return (
             <tr
               key={col.dateStr}
@@ -713,16 +714,9 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                   effectiveStatus === 'CUTI' ||
                   effectiveStatus === 'ALPA';
                 const duty = getDefaultJamDinasForDate(col.dateStr, config);
-                const currentDatang = isLupaAbsen
-                  ? '00:00'
-                  : isNoTimeStatus
-                  ? ''
-                  : rec?.jamDatang || '';
-                const currentPulang = isLupaAbsen
-                  ? '00:00'
-                  : isNoTimeStatus
-                  ? ''
-                  : rec?.jamPulang || '';
+                const currentDatang = isNoTimeStatus ? '' : rec?.jamDatang || '';
+                const currentPulang = isNoTimeStatus ? '' : rec?.jamPulang || '';
+                const laSub = isLupaAbsen ? getLupaAbsenSubType(rec) : null;
                 const currentKet = rec?.keterangan || '';
                 const badgeStyle = isUnrecordedWeekday
                   ? { color: '#64748b', backgroundColor: '#f8fafc', borderColor: '#cbd5e1' }
@@ -766,7 +760,7 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                             status: nextSt,
                             jamDatang:
                               nextSt === 'LUPA_ABSEN'
-                                ? '00:00'
+                                ? currentDatang || '00:00'
                                 : nextNoTimes
                                 ? undefined
                                 : currentDatang && !isZeroTimeValue(currentDatang)
@@ -774,7 +768,7 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                                 : duty.jamDatang,
                             jamPulang:
                               nextSt === 'LUPA_ABSEN'
-                                ? '00:00'
+                                ? currentPulang || '00:00'
                                 : nextNoTimes
                                 ? undefined
                                 : currentPulang && !isZeroTimeValue(currentPulang)
@@ -796,7 +790,7 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                       <Time24WibInput
                         compact
                         allowEmpty
-                        disabled={isLupaAbsen || isNoTimeStatus}
+                        disabled={isNoTimeStatus}
                         zonaWaktu={config.zonaWaktu}
                         value={currentDatang}
                         ariaLabel={`Jam Datang ${col.dateStr}`}
@@ -805,12 +799,14 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                             nextVal && (isNoTimeStatus || isUnrecordedWeekday)
                               ? 'HADIR'
                               : effectiveStatus;
+                          const keepMissingBlank = resolvedStatus === 'LUPA_ABSEN';
                           onInlineUpdateDate(col.dateStr, {
                             status: resolvedStatus,
-                            jamDatang: nextVal || undefined,
-                            jamPulang:
-                              currentPulang ||
-                              (nextVal && !isZeroTimeValue(nextVal) ? duty.jamPulang : undefined),
+                            jamDatang: nextVal || (keepMissingBlank ? '00:00' : undefined),
+                            jamPulang: keepMissingBlank
+                              ? currentPulang || '00:00'
+                              : currentPulang ||
+                                (nextVal && !isZeroTimeValue(nextVal) ? duty.jamPulang : undefined),
                             keterangan: currentKet
                           });
                         }}
@@ -820,7 +816,7 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                       <Time24WibInput
                         compact
                         allowEmpty
-                        disabled={isLupaAbsen || isNoTimeStatus}
+                        disabled={isNoTimeStatus}
                         zonaWaktu={config.zonaWaktu}
                         value={currentPulang}
                         ariaLabel={`Jam Pulang ${col.dateStr}`}
@@ -829,12 +825,14 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                             nextVal && (isNoTimeStatus || isUnrecordedWeekday)
                               ? 'HADIR'
                               : effectiveStatus;
+                          const keepMissingBlank = resolvedStatus === 'LUPA_ABSEN';
                           onInlineUpdateDate(col.dateStr, {
                             status: resolvedStatus,
-                            jamDatang:
-                              currentDatang ||
-                              (nextVal && !isZeroTimeValue(nextVal) ? duty.jamDatang : undefined),
-                            jamPulang: nextVal || undefined,
+                            jamDatang: keepMissingBlank
+                              ? currentDatang || '00:00'
+                              : currentDatang ||
+                                (nextVal && !isZeroTimeValue(nextVal) ? duty.jamDatang : undefined),
+                            jamPulang: nextVal || (keepMissingBlank ? '00:00' : undefined),
                             keterangan: currentKet
                           });
                         }}
@@ -848,7 +846,11 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                         {isUnrecordedWeekday
                           ? 'Belum Diisi'
                           : isLupaAbsen
-                          ? 'LA (00:00)'
+                          ? laSub === 'TAD'
+                            ? 'TAD · 0,5 hr'
+                            : laSub === 'TAP'
+                            ? 'TAP · 0,5 hr'
+                            : 'LA · 1 hr'
                           : `${meta.code}${
                               rec?.menitTerlambat ? ` +${rec.menitTerlambat}m` : ''
                             }${rec?.menitPulangAwal ? ` · Awal -${rec.menitPulangAwal}m` : ''}`}
@@ -879,6 +881,54 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                     </td>
                     <td className="py-1 px-1.5 text-center whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
+                        {isLupaAbsen && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onInlineUpdateDate(col.dateStr, {
+                                  status: 'LUPA_ABSEN',
+                                  jamDatang: '00:00',
+                                  jamPulang:
+                                    currentPulang && !isZeroTimeValue(currentPulang)
+                                      ? currentPulang
+                                      : duty.jamPulang,
+                                  keterangan: 'TAD Tidak Absen Datang (Lupa Absen Masuk)'
+                                })
+                              }
+                              title="Set Lupa Absen Masuk (TAD · pelanggaran 0,5 hari)"
+                              className={`px-1 py-0.5 rounded border font-bold text-[8.5px] cursor-pointer ${
+                                laSub === 'TAD'
+                                  ? 'bg-orange-600 text-white border-orange-700'
+                                  : 'bg-orange-50 text-orange-800 border-orange-200 hover:bg-orange-100'
+                              }`}
+                            >
+                              TAD
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onInlineUpdateDate(col.dateStr, {
+                                  status: 'LUPA_ABSEN',
+                                  jamDatang:
+                                    currentDatang && !isZeroTimeValue(currentDatang)
+                                      ? currentDatang
+                                      : duty.jamDatang,
+                                  jamPulang: '00:00',
+                                  keterangan: 'TAP Tidak Absen Pulang (Lupa Absen Pulang)'
+                                })
+                              }
+                              title="Set Lupa Absen Pulang (TAP · pelanggaran 0,5 hari)"
+                              className={`px-1 py-0.5 rounded border font-bold text-[8.5px] cursor-pointer ${
+                                laSub === 'TAP'
+                                  ? 'bg-orange-600 text-white border-orange-700'
+                                  : 'bg-orange-50 text-orange-800 border-orange-200 hover:bg-orange-100'
+                              }`}
+                            >
+                              TAP
+                            </button>
+                          </>
+                        )}
                         <button
                           type="button"
                           onClick={() =>
@@ -1741,13 +1791,13 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
                             className="border border-slate-900 py-[2px] px-1.5 text-center tabular-nums"
                             style={{ fontFamily: activeFonts.monoFont }}
                           >
-                            {isLupaAbsen ? '00:00' : rec?.jamDatang || '-'}
+                            {isLupaAbsen ? rec?.jamDatang || '00:00' : rec?.jamDatang || '-'}
                           </td>
                           <td
                             className="border border-slate-900 py-[2px] px-1.5 text-center tabular-nums"
                             style={{ fontFamily: activeFonts.monoFont }}
                           >
-                            {isLupaAbsen ? '00:00' : rec?.jamPulang || '-'}
+                            {isLupaAbsen ? rec?.jamPulang || '00:00' : rec?.jamPulang || '-'}
                           </td>
                           <td
                             className="border border-slate-900 py-[2px] px-1.5 text-center tabular-nums"

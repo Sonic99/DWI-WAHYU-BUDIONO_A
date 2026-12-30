@@ -45,7 +45,9 @@ import {
   getDefaultJamDinasForDate,
   getHolidayTypeLabel,
   getHolidayTypeShortLabel,
+  getLupaAbsenSubType,
   getMonthHolidayStats,
+  isZeroTimeValue,
   mergeOfficialHolidays2026,
   NAMA_BULAN_ID,
   NAMA_HARI_SINGKAT,
@@ -214,7 +216,23 @@ const PresensiMatrixRow = React.memo<PresensiMatrixRowProps>(
             rec?.status || (col.isWeekend || col.holiday ? 'LIBUR' : 'HADIR');
           const meta = resolvePresensiStatusMeta(status);
           const isLupaAbsen = status === 'LUPA_ABSEN';
-          const displayDatang = isLupaAbsen ? '00:00' : rec?.jamDatang;
+          const laSub = isLupaAbsen ? getLupaAbsenSubType(rec) : null;
+          const displayDatang = isLupaAbsen
+            ? laSub === 'TAD'
+              ? rec?.jamPulang && !isZeroTimeValue(rec.jamPulang)
+                ? rec.jamPulang
+                : '00:00'
+              : rec?.jamDatang && !isZeroTimeValue(rec.jamDatang)
+              ? rec.jamDatang
+              : '00:00'
+            : rec?.jamDatang;
+          const displayCode = isUnrecordedWeekday
+            ? '—'
+            : isLupaAbsen && laSub === 'TAD'
+            ? 'TAD'
+            : isLupaAbsen && laSub === 'TAP'
+            ? 'TAP'
+            : meta.code;
           return (
             <td
               key={`${emp.id}-${col.dateStr}`}
@@ -223,7 +241,15 @@ const PresensiMatrixRow = React.memo<PresensiMatrixRowProps>(
                 isUnrecordedWeekday
                   ? 'Belum ada data absensi (Klik untuk isi atau impor Excel)'
                   : isLupaAbsen
-                  ? `${rec?.keterangan || meta.label} (Datang: 00:00 · Pulang: 00:00)`
+                  ? `${
+                      laSub === 'TAD'
+                        ? 'Lupa Absen Masuk (TAD · 0,5 hari)'
+                        : laSub === 'TAP'
+                        ? 'Lupa Absen Pulang (TAP · 0,5 hari)'
+                        : 'Lupa Absen Keduanya (1 hari)'
+                    } — Datang: ${rec?.jamDatang || '00:00'} · Pulang: ${rec?.jamPulang || '00:00'}${
+                      rec?.keterangan ? ` (${rec.keterangan})` : ''
+                    }`
                   : rec?.keterangan
                   ? `${meta.label} — ${rec.keterangan}`
                   : `${meta.label}${rec?.jamDatang ? ` (${rec.jamDatang}–${rec.jamPulang || '-'})` : ''}`
@@ -235,7 +261,7 @@ const PresensiMatrixRow = React.memo<PresensiMatrixRowProps>(
               }`}
             >
               <div className="font-extrabold text-[10.5px] leading-none">
-                {isUnrecordedWeekday ? '—' : meta.code}
+                {displayCode}
               </div>
               {displayDatang && status !== 'LIBUR' && (
                 <div className="text-[8.5px] font-mono tabular-nums opacity-85 mt-0.5 leading-none">
@@ -706,8 +732,8 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
         employee: emp,
         dateStr,
         status: st,
-        jamDatang: isLupa ? '00:00' : rec?.jamDatang || duty.jamDatang,
-        jamPulang: isLupa ? '00:00' : rec?.jamPulang || duty.jamPulang,
+        jamDatang: isLupa ? rec?.jamDatang || '00:00' : rec?.jamDatang || duty.jamDatang,
+        jamPulang: isLupa ? rec?.jamPulang || '00:00' : rec?.jamPulang || duty.jamPulang,
         keterangan: rec?.keterangan || '',
         applyToAll: false
       });
@@ -869,41 +895,21 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
     setAttendanceMap(prev => {
       const next = { ...prev };
       targets.forEach(emp => {
-        const isLupaAbsen = status === 'LUPA_ABSEN';
-        const evalLate =
-          (status === 'HADIR' || status === 'TERLAMBAT') && !clearHours
-            ? evaluateLatenessStatus(
-                jamDatang,
-                config.defaultJamMasuk,
-                config.toleransiKeterlambatanMenit
-              )
-            : { isLate: false, netMinutesLate: 0 };
         next[emp.id] = {
           ...(next[emp.id] || {}),
-          [dateStr]: {
-            date: dateStr,
-            status: status === 'HADIR' && evalLate.isLate ? 'TERLAMBAT' : status,
-            jamDatang: isLupaAbsen
-              ? '00:00'
-              : clearHours || status === 'LIBUR' || status === 'ALPA'
-              ? undefined
-              : jamDatang,
-            jamPulang: isLupaAbsen
-              ? '00:00'
-              : clearHours || status === 'LIBUR' || status === 'ALPA'
-              ? undefined
-              : jamPulang,
+          [dateStr]: buildNormalizedDailyRecord({
+            dateStr,
+            status,
+            jamDatang:
+              clearHours || status === 'LIBUR' || status === 'ALPA' ? undefined : jamDatang,
+            jamPulang:
+              clearHours || status === 'LIBUR' || status === 'ALPA' ? undefined : jamPulang,
             polaKerja: emp.jamKerja,
-            menitTerlambat: isLupaAbsen ? 0 : evalLate.netMinutesLate || 0,
-            menitPulangAwal: 0,
             keterangan:
               keterangan.trim() ||
-              (status === 'LIBUR'
-                ? 'Hari Libur Resmi / Non-Kerja'
-                : isLupaAbsen
-                ? 'LA Lupa Absen'
-                : undefined)
-          }
+              (status === 'LIBUR' ? 'Hari Libur Resmi / Non-Kerja' : undefined),
+            config
+          })
         };
       });
       return next;
@@ -922,38 +928,23 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
       targetIds.forEach(id => {
         const emp = employees.find(e => e.id === id);
         if (!emp) return;
-        const isLupaAbsen = quickStatus === 'LUPA_ABSEN';
         const noHours =
           quickStatus === 'LIBUR' ||
           quickStatus === 'SAKIT' ||
           quickStatus === 'IZIN' ||
           quickStatus === 'CUTI' ||
           quickStatus === 'ALPA';
-        const evalLate =
-          !noHours && !isLupaAbsen && (quickStatus === 'HADIR' || quickStatus === 'TERLAMBAT')
-            ? evaluateLatenessStatus(
-                quickJamDatang,
-                config.defaultJamMasuk,
-                config.toleransiKeterlambatanMenit
-              )
-            : { isLate: false, netMinutesLate: 0 };
-
         next[id] = {
           ...(next[id] || {}),
-          [quickDateStr]: {
-            date: quickDateStr,
-            status:
-              quickStatus === 'HADIR' && evalLate.isLate ? 'TERLAMBAT' : quickStatus,
-            jamDatang: isLupaAbsen ? '00:00' : noHours ? undefined : quickJamDatang,
-            jamPulang: isLupaAbsen ? '00:00' : noHours ? undefined : quickJamPulang,
+          [quickDateStr]: buildNormalizedDailyRecord({
+            dateStr: quickDateStr,
+            status: quickStatus,
+            jamDatang: noHours ? undefined : quickJamDatang,
+            jamPulang: noHours ? undefined : quickJamPulang,
             polaKerja: emp.jamKerja,
-            menitTerlambat: isLupaAbsen || noHours ? 0 : evalLate.netMinutesLate || 0,
-            menitPulangAwal:
-              isLupaAbsen || noHours
-                ? 0
-                : evaluateEarlyLeaveMinutes(quickJamPulang, quickDateStr, config),
-            keterangan: quickKeterangan.trim() || (isLupaAbsen ? 'LA Lupa Absen' : undefined)
-          }
+            keterangan: quickKeterangan.trim() || undefined,
+            config
+          })
         };
       });
       return next;
@@ -1214,18 +1205,20 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
               cur.getMonth() + 1,
               cur.getDate()
             );
-            empRecs[iso] = {
-              date: iso,
+            const existingRec = empRecs[iso];
+            empRecs[iso] = buildNormalizedDailyRecord({
+              dateStr: iso,
               status: mappedStatus,
-              jamDatang: mappedStatus === 'LUPA_ABSEN' ? '00:00' : undefined,
-              jamPulang: mappedStatus === 'LUPA_ABSEN' ? '00:00' : undefined,
+              jamDatang:
+                mappedStatus === 'LUPA_ABSEN' ? existingRec?.jamDatang || '00:00' : undefined,
+              jamPulang:
+                mappedStatus === 'LUPA_ABSEN' ? existingRec?.jamPulang || '00:00' : undefined,
               polaKerja: emp.jamKerja,
-              menitTerlambat: 0,
-              menitPulangAwal: 0,
               hasBukti: true,
               kategoriBukti: item.kategoriIjin,
-              keterangan: `${item.kategoriIjin} (${item.nomorSurat})`
-            };
+              keterangan: `${item.kategoriIjin} (${item.nomorSurat})`,
+              config
+            });
             cur.setDate(cur.getDate() + 1);
             guard++;
           }
@@ -2348,13 +2341,13 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                         status: nextStatus,
                         jamDatang:
                           nextStatus === 'LUPA_ABSEN'
-                            ? '00:00'
+                            ? p.jamDatang || '00:00'
                             : needsDutyTimes && (!p.jamDatang || p.jamDatang === '00:00')
                             ? duty.jamDatang
                             : p.jamDatang,
                         jamPulang:
                           nextStatus === 'LUPA_ABSEN'
-                            ? '00:00'
+                            ? p.jamPulang || '00:00'
                             : needsDutyTimes && (!p.jamPulang || p.jamPulang === '00:00')
                             ? duty.jamPulang
                             : p.jamPulang
@@ -2369,43 +2362,132 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                     </option>
                   ))}
                 </select>
-                {cellEditModal.status === 'LUPA_ABSEN' && (
-                  <div className="mt-1.5 text-[11px] font-medium text-orange-800 bg-orange-50 border border-orange-200 rounded-lg px-2.5 py-1.5">
-                    Status Lupa Absen otomatis menyetel Jam Datang &amp; Pulang ke <strong>00:00</strong> dan menampilkan keterangan dari sumber Excel/input di bawah.
-                  </div>
-                )}
+                {cellEditModal.status === 'LUPA_ABSEN' && (() => {
+                  const duty = getDefaultJamDinasForDate(cellEditModal.dateStr, config);
+                  const activeSub = getLupaAbsenSubType({
+                    jamDatang: cellEditModal.jamDatang,
+                    jamPulang: cellEditModal.jamPulang,
+                    keterangan: cellEditModal.keterangan
+                  });
+                  const isAutoKet = (ket: string) =>
+                    !ket.trim() ||
+                    /^(LA\s+Lupa Absen|TAD\s+Tidak Absen Datang|TAP\s+Tidak Absen Pulang)/i.test(
+                      ket.trim()
+                    );
+                  return (
+                    <div className="mt-2 space-y-2 text-[11px] text-orange-950 bg-orange-50 border border-orange-200 rounded-lg px-2.5 py-2">
+                      <div className="font-medium leading-snug">
+                        Pilih posisi lupa absen, lalu sesuaikan Jam Datang atau Jam Pulang di bawah:
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCellEditModal(p => ({
+                              ...p,
+                              jamDatang: '00:00',
+                              jamPulang:
+                                p.jamPulang && !isZeroTimeValue(p.jamPulang)
+                                  ? p.jamPulang
+                                  : duty.jamPulang,
+                              keterangan: isAutoKet(p.keterangan)
+                                ? 'TAD Tidak Absen Datang (Lupa Absen Masuk)'
+                                : p.keterangan
+                            }))
+                          }
+                          className={`px-2 py-1.5 rounded-md border text-[10.5px] font-bold cursor-pointer transition-colors ${
+                            activeSub === 'TAD'
+                              ? 'bg-orange-600 text-white border-orange-700'
+                              : 'bg-white text-orange-900 border-orange-300 hover:bg-orange-100'
+                          }`}
+                        >
+                          Lupa Masuk (TAD)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCellEditModal(p => ({
+                              ...p,
+                              jamDatang:
+                                p.jamDatang && !isZeroTimeValue(p.jamDatang)
+                                  ? p.jamDatang
+                                  : duty.jamDatang,
+                              jamPulang: '00:00',
+                              keterangan: isAutoKet(p.keterangan)
+                                ? 'TAP Tidak Absen Pulang (Lupa Absen Pulang)'
+                                : p.keterangan
+                            }))
+                          }
+                          className={`px-2 py-1.5 rounded-md border text-[10.5px] font-bold cursor-pointer transition-colors ${
+                            activeSub === 'TAP'
+                              ? 'bg-orange-600 text-white border-orange-700'
+                              : 'bg-white text-orange-900 border-orange-300 hover:bg-orange-100'
+                          }`}
+                        >
+                          Lupa Pulang (TAP)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCellEditModal(p => ({
+                              ...p,
+                              jamDatang: '00:00',
+                              jamPulang: '00:00',
+                              keterangan: isAutoKet(p.keterangan)
+                                ? 'LA Lupa Absen (00:00 - 00:00)'
+                                : p.keterangan
+                            }))
+                          }
+                          className={`px-2 py-1.5 rounded-md border text-[10.5px] font-bold cursor-pointer transition-colors ${
+                            activeSub === 'KEDUANYA'
+                              ? 'bg-rose-600 text-white border-rose-700'
+                              : 'bg-white text-rose-900 border-rose-200 hover:bg-rose-50'
+                          }`}
+                        >
+                          Lupa Keduanya
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
                     Jam Datang ({config.zonaWaktu} · 24 Jam)
+                    {cellEditModal.status === 'LUPA_ABSEN' && (
+                      <span className="ml-1 font-normal text-orange-700">(00:00 = lupa)</span>
+                    )}
                   </label>
                   <Time24WibInput
-                    value={cellEditModal.status === 'LUPA_ABSEN' ? '00:00' : cellEditModal.jamDatang}
+                    value={cellEditModal.jamDatang}
                     onChange={val => setCellEditModal(p => ({ ...p, jamDatang: val }))}
                     zonaWaktu={config.zonaWaktu}
                     allowEmpty
-                    disabled={cellEditModal.status === 'LUPA_ABSEN'}
                     ariaLabel="Jam Datang"
                   />
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
                     Jam Pulang ({config.zonaWaktu} · 24 Jam)
+                    {cellEditModal.status === 'LUPA_ABSEN' && (
+                      <span className="ml-1 font-normal text-orange-700">(00:00 = lupa)</span>
+                    )}
                   </label>
                   <Time24WibInput
-                    value={cellEditModal.status === 'LUPA_ABSEN' ? '00:00' : cellEditModal.jamPulang}
+                    value={cellEditModal.jamPulang}
                     onChange={val => setCellEditModal(p => ({ ...p, jamPulang: val }))}
                     zonaWaktu={config.zonaWaktu}
                     allowEmpty
-                    disabled={cellEditModal.status === 'LUPA_ABSEN'}
                     ariaLabel="Jam Pulang"
                   />
                 </div>
               </div>
 
-              {(cellEditModal.status === 'HADIR' || cellEditModal.status === 'TERLAMBAT') && (() => {
+              {(cellEditModal.status === 'HADIR' ||
+                cellEditModal.status === 'TERLAMBAT' ||
+                cellEditModal.status === 'LUPA_ABSEN') && (() => {
                 const livePreview = buildNormalizedDailyRecord({
                   dateStr: cellEditModal.dateStr,
                   status: cellEditModal.status,
@@ -2415,6 +2497,33 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                   config
                 });
                 const liveMeta = resolvePresensiStatusMeta(livePreview.status);
+                if (livePreview.status === 'LUPA_ABSEN') {
+                  const sub = getLupaAbsenSubType(livePreview);
+                  const isHalf = sub === 'TAD' || sub === 'TAP';
+                  return (
+                    <div
+                      className={`px-3 py-2 rounded-lg border text-[11px] flex flex-wrap items-center justify-between gap-2 ${
+                        isHalf
+                          ? 'border-orange-300 bg-orange-50 text-orange-950'
+                          : 'border-rose-300 bg-rose-50 text-rose-950'
+                      }`}
+                    >
+                      <span>
+                        <strong>Hitung Otomatis:</strong>{' '}
+                        {sub === 'TAD'
+                          ? 'Lupa Absen Masuk (TAD)'
+                          : sub === 'TAP'
+                          ? 'Lupa Absen Pulang (TAP)'
+                          : 'Lupa Keduanya (LA)'}
+                      </span>
+                      <span className="font-mono font-bold tabular-nums">
+                        {isHalf
+                          ? 'Pelanggaran 0,5 hari · Hadir 0,5'
+                          : 'Pelanggaran 1 hari · Hadir 0'}
+                      </span>
+                    </div>
+                  );
+                }
                 return (
                   <div className="px-3 py-2 rounded-lg border border-emerald-200 bg-emerald-50/70 text-[11px] text-emerald-950 flex flex-wrap items-center justify-between gap-2">
                     <span>
@@ -2636,10 +2745,7 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                     onChange={e => {
                       const nextSt = e.target.value as PresensiStatusType;
                       setQuickStatus(nextSt);
-                      if (nextSt === 'LUPA_ABSEN') {
-                        setQuickJamDatang('00:00');
-                        setQuickJamPulang('00:00');
-                      } else if (quickJamDatang === '00:00') {
+                      if (nextSt !== 'LUPA_ABSEN' && quickJamDatang === '00:00') {
                         setQuickJamDatang(config.defaultJamMasuk || '06:45');
                         setQuickJamPulang(config.defaultJamPulang || '15:15');
                       }
@@ -2658,12 +2764,11 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                     Jam Datang ({config.zonaWaktu})
                   </label>
                   <Time24WibInput
-                    value={quickStatus === 'LUPA_ABSEN' ? '00:00' : quickJamDatang}
+                    value={quickJamDatang}
                     onChange={setQuickJamDatang}
                     zonaWaktu={config.zonaWaktu}
                     allowEmpty
                     compact
-                    disabled={quickStatus === 'LUPA_ABSEN'}
                     ariaLabel="Jam Datang Cepat"
                   />
                 </div>
@@ -2672,16 +2777,56 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                     Jam Pulang ({config.zonaWaktu})
                   </label>
                   <Time24WibInput
-                    value={quickStatus === 'LUPA_ABSEN' ? '00:00' : quickJamPulang}
+                    value={quickJamPulang}
                     onChange={setQuickJamPulang}
                     zonaWaktu={config.zonaWaktu}
                     allowEmpty
                     compact
-                    disabled={quickStatus === 'LUPA_ABSEN'}
                     ariaLabel="Jam Pulang Cepat"
                   />
                 </div>
               </div>
+
+              {quickStatus === 'LUPA_ABSEN' && (
+                <div className="flex flex-wrap items-center gap-2 bg-orange-50 border border-orange-200 rounded-lg px-3 py-2 text-[11px]">
+                  <span className="font-semibold text-orange-900">Posisi Lupa Absen:</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const duty = getDefaultJamDinasForDate(quickDateStr, config);
+                      setQuickJamDatang('00:00');
+                      setQuickJamPulang(prev => (prev && !isZeroTimeValue(prev) ? prev : duty.jamPulang));
+                      setQuickKeterangan('TAD Tidak Absen Datang (Lupa Absen Masuk)');
+                    }}
+                    className="px-2 py-1 rounded border border-orange-300 bg-white hover:bg-orange-100 text-orange-900 font-bold cursor-pointer"
+                  >
+                    Lupa Masuk (TAD · 0,5 hr)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const duty = getDefaultJamDinasForDate(quickDateStr, config);
+                      setQuickJamDatang(prev => (prev && !isZeroTimeValue(prev) ? prev : duty.jamDatang));
+                      setQuickJamPulang('00:00');
+                      setQuickKeterangan('TAP Tidak Absen Pulang (Lupa Absen Pulang)');
+                    }}
+                    className="px-2 py-1 rounded border border-orange-300 bg-white hover:bg-orange-100 text-orange-900 font-bold cursor-pointer"
+                  >
+                    Lupa Pulang (TAP · 0,5 hr)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickJamDatang('00:00');
+                      setQuickJamPulang('00:00');
+                      setQuickKeterangan('LA Lupa Absen (00:00 - 00:00)');
+                    }}
+                    className="px-2 py-1 rounded border border-rose-200 bg-white hover:bg-rose-50 text-rose-900 font-bold cursor-pointer"
+                  >
+                    Lupa Keduanya (1 hr)
+                  </button>
+                </div>
+              )}
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Keterangan</label>

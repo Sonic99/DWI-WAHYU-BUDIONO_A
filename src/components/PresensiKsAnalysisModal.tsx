@@ -915,10 +915,10 @@ export const PresensiKsAnalysisModal: React.FC<PresensiKsAnalysisModalProps> = (
                   Metodologi Peringkat &amp; Konversi Acuan SKP Kepala Sekolah
                 </div>
                 <div>
-                  <strong>Urutan Peringkat Terbaik → Terburuk:</strong> Ditentukan berdasarkan tingkat Predikat (A→E), bebas hari Alpa, Skor Disiplin SKP (0–100), persentase kehadiran, serta rendahnya akumulasi menit keterlambatan dan pulang awal.
+                  <strong>Urutan Peringkat Terbaik → Terburuk:</strong> Ditentukan berdasarkan tingkat Predikat (A→E) dan persentase kehadiran (Hadir, Terlambat, Dinas Luar, &amp; Cuti dihitung setara masuk; Lupa Absen dengan masuk/pulang dihitung 0,5 hari), lalu jumlah hari setara masuk, pelanggaran, dan akumulasi menit keterlambatan/pulang awal.
                 </div>
                 <div>
-                  <strong>Acuan Nilai SKP / Sikap Kerja:</strong> A (≥98%, 0 Alpa, Telat ≤10m) = <em>Di Atas Ekspektasi</em> · B (92–97,9%, 0 Alpa) = <em>Sesuai Ekspektasi</em> · C–D (75–91,9% / Alpa 1–2) = <em>Butuh Perbaikan</em> · E (&lt;75% / Alpa ≥3) = <em>Di Bawah Ekspektasi (Pembinaan Khusus KS)</em>.
+                  <strong>Acuan Nilai SKP / Predikat (Persentase Kehadiran · DL &amp; Cuti = Masuk):</strong> A (≥98%) = <em>Di Atas Ekspektasi</em> · B (92–97,9%) = <em>Sesuai Ekspektasi</em> · C–D (75–91,9%) = <em>Butuh Perbaikan</em> · E (&lt;75%) = <em>Di Bawah Ekspektasi (Pembinaan Khusus KS)</em>.
                 </div>
               </div>
 

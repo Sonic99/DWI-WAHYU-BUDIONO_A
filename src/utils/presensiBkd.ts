@@ -913,12 +913,16 @@ export const sanitizeHolidaysInAttendanceMap = (
       }
 
       if (normStatus === 'LUPA_ABSEN') {
+        const cleanDatang =
+          safeJamDatang && !isZeroTimeValue(safeJamDatang) ? safeJamDatang : '00:00';
+        const cleanPulang =
+          safeJamPulang && !isZeroTimeValue(safeJamPulang) ? safeJamPulang : '00:00';
         empRecords[dStr] = {
           ...empRecords[dStr],
           date: dStr,
           status: 'LUPA_ABSEN',
-          jamDatang: '00:00',
-          jamPulang: '00:00',
+          jamDatang: cleanDatang,
+          jamPulang: cleanPulang,
           menitTerlambat: 0,
           menitPulangAwal: 0,
           keterangan: safeKet
@@ -1295,20 +1299,24 @@ export const sanitizeAndCleanAttendanceMap = (
         status === 'SAKIT' ||
         status === 'IZIN' ||
         status === 'CUTI';
-      const jamDatang = isLupaAbsen
-        ? '00:00'
-        : isNonWorking
+      const rawJamDatang =
+        typeof r.jamDatang === 'string' && r.jamDatang.trim()
+          ? r.jamDatang.trim().slice(0, 10)
+          : undefined;
+      const rawJamPulang =
+        typeof r.jamPulang === 'string' && r.jamPulang.trim()
+          ? r.jamPulang.trim().slice(0, 10)
+          : undefined;
+      const jamDatang = isNonWorking
         ? undefined
-        : typeof r.jamDatang === 'string' && r.jamDatang.trim()
-        ? r.jamDatang.trim().slice(0, 10)
-        : undefined;
-      const jamPulang = isLupaAbsen
-        ? '00:00'
-        : isNonWorking
+        : isLupaAbsen
+        ? rawJamDatang || '00:00'
+        : rawJamDatang;
+      const jamPulang = isNonWorking
         ? undefined
-        : typeof r.jamPulang === 'string' && r.jamPulang.trim()
-        ? r.jamPulang.trim().slice(0, 10)
-        : undefined;
+        : isLupaAbsen
+        ? rawJamPulang || '00:00'
+        : rawJamPulang;
       const keterangan =
         typeof r.keterangan === 'string' && r.keterangan.trim()
           ? r.keterangan.trim().slice(0, 200)
@@ -1397,16 +1405,45 @@ export const buildNormalizedDailyRecord = ({
   const cleanKet =
     typeof keterangan === 'string' && keterangan.trim() ? keterangan.trim() : undefined;
 
+  const cleanDatang =
+    typeof jamDatang === 'string' && jamDatang.trim()
+      ? isZeroTimeValue(jamDatang)
+        ? '00:00'
+        : normalizeTime24Wib(jamDatang, jamDatang.trim())
+      : undefined;
+  const cleanPulang =
+    typeof jamPulang === 'string' && jamPulang.trim()
+      ? isZeroTimeValue(jamPulang)
+        ? '00:00'
+        : normalizeTime24Wib(jamPulang, jamPulang.trim())
+      : undefined;
+
   if (isLupaAbsen) {
+    const finalDatang = cleanDatang && !isZeroTimeValue(cleanDatang) ? cleanDatang : '00:00';
+    const finalPulang = cleanPulang && !isZeroTimeValue(cleanPulang) ? cleanPulang : '00:00';
+    const hasValidDatang = !isZeroTimeValue(finalDatang);
+    const hasValidPulang = !isZeroTimeValue(finalPulang);
+    const isAutoLabel =
+      !cleanKet ||
+      /^(LA\s+Lupa Absen|TAD\s+Tidak Absen Datang|TAP\s+Tidak Absen Pulang)/i.test(cleanKet);
+    const resolvedKet = isAutoLabel
+      ? !hasValidDatang && hasValidPulang
+        ? 'TAD Tidak Absen Datang (Lupa Absen Masuk)'
+        : hasValidDatang && !hasValidPulang
+        ? 'TAP Tidak Absen Pulang (Lupa Absen Pulang)'
+        : !hasValidDatang && !hasValidPulang
+        ? 'LA Lupa Absen (00:00 - 00:00)'
+        : cleanKet || 'LA Lupa Absen'
+      : cleanKet;
     return {
       date: dateStr,
       status: 'LUPA_ABSEN',
-      jamDatang: '00:00',
-      jamPulang: '00:00',
+      jamDatang: finalDatang,
+      jamPulang: finalPulang,
       ...(polaKerja ? { polaKerja } : {}),
       menitTerlambat: 0,
       menitPulangAwal: 0,
-      keterangan: cleanKet || 'LA Lupa Absen',
+      keterangan: resolvedKet,
       ...(hasBukti ? { hasBukti, kategoriBukti } : {})
     };
   }
@@ -1424,19 +1461,6 @@ export const buildNormalizedDailyRecord = ({
       ...(hasBukti ? { hasBukti, kategoriBukti } : {})
     };
   }
-
-  const cleanDatang =
-    typeof jamDatang === 'string' && jamDatang.trim()
-      ? isZeroTimeValue(jamDatang)
-        ? '00:00'
-        : normalizeTime24Wib(jamDatang, jamDatang.trim())
-      : undefined;
-  const cleanPulang =
-    typeof jamPulang === 'string' && jamPulang.trim()
-      ? isZeroTimeValue(jamPulang)
-        ? '00:00'
-        : normalizeTime24Wib(jamPulang, jamPulang.trim())
-      : undefined;
 
   if (normalizedStatus === 'HADIR' || normalizedStatus === 'TERLAMBAT') {
     const hasValidDatang = Boolean(cleanDatang && !isZeroTimeValue(cleanDatang));
@@ -1537,18 +1561,34 @@ export const recalculateAttendanceMapWithConfig = (
  * sehingga pelanggarannya dihitung setengah hari (0.5).
  * Jika kedua jam datang & pulang kosong (00:00) tanpa keterangan TAD/TAP, dihitung 1 hari penuh.
  */
+export type LupaAbsenSubType = 'TAD' | 'TAP' | 'KEDUANYA';
+
+export const getLupaAbsenSubType = (rec?: {
+  jamDatang?: string;
+  jamPulang?: string;
+  keterangan?: string;
+}): LupaAbsenSubType => {
+  if (!rec) return 'KEDUANYA';
+  const hasDatang = Boolean(rec.jamDatang && !isZeroTimeValue(rec.jamDatang));
+  const hasPulang = Boolean(rec.jamPulang && !isZeroTimeValue(rec.jamPulang));
+  if (!hasDatang && hasPulang) return 'TAD';
+  if (hasDatang && !hasPulang) return 'TAP';
+  const ketUpper = (rec.keterangan || '').toUpperCase();
+  if (/^\s*TAD\b|TIDAK\s*ABSEN\s*DATANG|LUPA\s*(ABSEN\s*)?(DATANG|MASUK)/i.test(ketUpper)) {
+    return 'TAD';
+  }
+  if (/^\s*TAP\b|TIDAK\s*ABSEN\s*PULANG|LUPA\s*(ABSEN\s*)?PULANG/i.test(ketUpper)) {
+    return 'TAP';
+  }
+  return 'KEDUANYA';
+};
+
 export const isHalfDayLupaAbsenRecord = (rec?: DailyPresensiRecord): boolean => {
   if (!rec) return false;
   const hasDatang = Boolean(rec.jamDatang && !isZeroTimeValue(rec.jamDatang));
   const hasPulang = Boolean(rec.jamPulang && !isZeroTimeValue(rec.jamPulang));
   if (hasDatang || hasPulang) return true;
-  const ketUpper = (rec.keterangan || '').toUpperCase();
-  if (
-    /^\s*(TAP|TAD)\b|TIDAK\s*ABSEN\s*(PULANG|DATANG)|LUPA\s*(ABSEN\s*)?(PULANG|DATANG)/i.test(ketUpper)
-  ) {
-    return true;
-  }
-  return false;
+  return getLupaAbsenSubType(rec) !== 'KEDUANYA';
 };
 
 export const calculateEmployeeMonthlySummary = (
@@ -1622,8 +1662,8 @@ export const calculateEmployeeMonthlySummary = (
       }
     }
 
-    const canCountEarlyLeave =
-      st === 'HADIR' || st === 'TERLAMBAT' || st === 'DL_MASUK' || st === 'DL_PULANG';
+    // Dinas Luar (DL_PENUH/DL_MASUK/DL_PULANG) dihitung setara masuk tanpa penalti pulang awal
+    const canCountEarlyLeave = st === 'HADIR' || st === 'TERLAMBAT';
     if (
       canCountEarlyLeave &&
       !isZeroTimeValue(rec.jamPulang) &&
@@ -1637,7 +1677,7 @@ export const calculateEmployeeMonthlySummary = (
   }
 
   const lupaAbsenHadirSetara = Math.max(0, lupaAbsen - lupaAbsenPelanggaranHari);
-  // Cuti dinilai setara masuk/hadir dalam analisa kehadiran dan predikat.
+  // Cuti dan Dinas Luar (penuh / setengah hari) dinilai setara masuk/hadir dalam seluruh analisa kehadiran & predikat.
   // Lupa absen yang memiliki salah satu absen (masuk atau pulang) dihitung pelanggaran 0,5 hari (setara 0,5 hadir).
   const totalHadirSah = hadirTepat + terlambatHari + dinasLuar + cuti + lupaAbsenHadirSetara;
   const persentaseHadir =
@@ -1705,11 +1745,11 @@ export const PRESENSI_PREDICATE_SCALE: {
   label: string;
   rule: string;
 }[] = [
-  { grade: 'A', label: 'Sangat Baik', rule: '≥98%, 0 Alpa/LA, Telat ≤10m (Cuti=Masuk)' },
-  { grade: 'B', label: 'Baik', rule: '92–97,9%, Pelanggaran <1 hr' },
-  { grade: 'C', label: 'Cukup', rule: '85–91,9% / Pelanggaran ≥1 hr' },
-  { grade: 'D', label: 'Kurang', rule: '75–84,9% / Pelanggaran ≥2 hr' },
-  { grade: 'E', label: 'Pembinaan Khusus', rule: '<75% / Pelanggaran ≥3 hr' }
+  { grade: 'A', label: 'Sangat Baik', rule: 'Kehadiran ≥ 98% (DL & Cuti = Masuk)' },
+  { grade: 'B', label: 'Baik', rule: 'Kehadiran 92% – 97,9%' },
+  { grade: 'C', label: 'Cukup', rule: 'Kehadiran 85% – 91,9%' },
+  { grade: 'D', label: 'Kurang', rule: 'Kehadiran 75% – 84,9%' },
+  { grade: 'E', label: 'Pembinaan Khusus', rule: 'Kehadiran < 75%' }
 ];
 
 export const evaluateAttendancePredicate = (
@@ -1728,7 +1768,6 @@ export const evaluateAttendancePredicate = (
   const lupaPelanggaran = Number.isFinite(summary?.lupaAbsenPelanggaranHari)
     ? Number(summary.lupaAbsenPelanggaranHari)
     : lupaAbsen;
-  const effectiveViolationDays = alpa + lupaPelanggaran;
   const cuti = Number.isFinite(summary?.cuti) ? summary.cuti : 0;
   const dinasLuar = Number.isFinite(summary?.dinasLuar) ? summary.dinasLuar : 0;
   const recordedCount =
@@ -1757,7 +1796,8 @@ export const evaluateAttendancePredicate = (
     };
   }
 
-  const cutiNote = cuti > 0 ? `, ${cuti} hari cuti (dihitung setara masuk)` : '';
+  const dlNote = dinasLuar > 0 ? `, ${dinasLuar} hari dinas luar (setara masuk)` : '';
+  const cutiNote = cuti > 0 ? `, ${cuti} hari cuti (setara masuk)` : '';
   const lupaNote =
     lupaAbsen > 0
       ? `, ${lupaAbsen} kejadian lupa absen (pelanggaran ${lupaPelanggaran} hari${
@@ -1766,8 +1806,10 @@ export const evaluateAttendancePredicate = (
             : ''
         })`
       : '';
+  const alpaNote = alpa > 0 ? `, ${alpa} hari alpa` : '';
 
-  if (effectiveViolationDays >= 3 || pct < 75) {
+  // Seluruh predikat ditentukan murni berdasarkan persentase kehadiran (Hadir + Telat + Dinas Luar + Cuti + 0,5 Lupa Absen setengah hari)
+  if (pct < 75) {
     return {
       grade: 'E',
       label: 'Pembinaan Khusus',
@@ -1775,7 +1817,7 @@ export const evaluateAttendancePredicate = (
       title: isGuru
         ? 'Perlu Pembinaan Khusus Kehadiran Mengajar'
         : 'Perlu Pembinaan Khusus Disiplin Operasional',
-      description: `${roleLabel} memiliki tingkat kehadiran efektif ${pct}% dengan ${alpa} hari tanpa keterangan (alpa)${cutiNote}${lupaNote}. Total pelanggaran setara ${effectiveViolationDays} hari sehingga memerlukan pemanggilan dan pembinaan tertulis atasan langsung sesuai ketentuan disiplin ASN/GTK.`,
+      description: `${roleLabel} memiliki tingkat kehadiran efektif ${pct}% (${summary.hadirTepat} hari hadir tepat waktu${dlNote}${cutiNote}${lupaNote}${alpaNote}). Persentase di bawah 75% memerlukan pemanggilan dan pembinaan tertulis atasan langsung.`,
       recommendation:
         'Lakukan klarifikasi resmi, buat berita acara pembinaan, dan pantau presensi harian secara intensif pada bulan berikutnya.',
       colorHex: '#9f1239',
@@ -1785,7 +1827,7 @@ export const evaluateAttendancePredicate = (
     };
   }
 
-  if (effectiveViolationDays >= 2 || pct < 85) {
+  if (pct < 85) {
     return {
       grade: 'D',
       label: 'Kurang',
@@ -1793,9 +1835,9 @@ export const evaluateAttendancePredicate = (
       title: isGuru
         ? 'Disiplin Kehadiran Mengajar Kurang Optimal'
         : 'Disiplin Layanan Administrasi Kurang Optimal',
-      description: `Capaian kehadiran efektif tercatat ${pct}% (${lateDays} hari terlambat, ${alpa} hari alpa${cutiNote}${lupaNote}; total pelanggaran setara ${effectiveViolationDays} hari). Diperlukan perbaikan ketepatan waktu dan kelengkapan bukti izin agar tidak mengganggu beban kerja sekolah.`,
+      description: `Capaian kehadiran efektif tercatat ${pct}% (${summary.hadirTepat} hadir tepat waktu, ${lateDays} hari terlambat${dlNote}${cutiNote}${lupaNote}${alpaNote}). Diperlukan peningkatan persentase kehadiran agar mencapai standar minimal sekolah.`,
       recommendation:
-        'Berikan teguran lisan/peringatan ringan serta pastikan pengajuan SPTJM atau surat izin disampaikan tepat waktu.',
+        'Berikan teguran lisan/peringatan ringan serta pastikan kelengkapan bukti dinas luar, cuti, izin, atau SPTJM.',
       colorHex: '#b45309',
       softBgHex: '#fffbeb',
       borderHex: '#fde68a',
@@ -1803,7 +1845,7 @@ export const evaluateAttendancePredicate = (
     };
   }
 
-  if (effectiveViolationDays >= 1 || pct < 92) {
+  if (pct < 92) {
     return {
       grade: 'C',
       label: 'Cukup',
@@ -1811,9 +1853,9 @@ export const evaluateAttendancePredicate = (
       title: isGuru
         ? 'Kinerja Kehadiran Guru Cukup Baik'
         : 'Kinerja Kehadiran Tendik Cukup Baik',
-      description: `Kehadiran efektif sebesar ${pct}% (${lateDays} kali terlambat, akumulasi ${lateMins} menit${cutiNote}${lupaNote}). Secara umum tugas kedinasan berjalan, namun konsistensi kedatangan dan kelengkapan rekam absen perlu ditingkatkan.`,
+      description: `Kehadiran efektif sebesar ${pct}% (${summary.hadirTepat} hadir tepat waktu, ${lateDays} kali terlambat / ${lateMins} menit${dlNote}${cutiNote}${lupaNote}${alpaNote}). Secara umum tugas kedinasan berjalan, namun persentase kehadiran masih dapat ditingkatkan.`,
       recommendation:
-        'Pertahankan kehadiran hari kerja penuh dan kurangi frekuensi keterlambatan/lupa absen untuk mencapai predikat Baik/Sangat Baik.',
+        'Tingkatkan persentase kehadiran efektif menuju ≥92% (Baik) atau ≥98% (Sangat Baik).',
       colorHex: '#0369a1',
       softBgHex: '#f0f9ff',
       borderHex: '#bae6fd',
@@ -1821,17 +1863,19 @@ export const evaluateAttendancePredicate = (
     };
   }
 
-  if (pct >= 98 && effectiveViolationDays === 0 && lateMins <= 10 && lateDays <= 1 && lupaAbsen === 0) {
+  if (pct >= 98) {
     return {
       grade: 'A',
       label: 'Sangat Baik',
       shortLabel: 'Sangat Baik (A)',
       title: isGuru
-        ? 'Disiplin Mengajar & Ketepatan Waktu Prima'
-        : 'Disiplin Layanan Tata Usaha & Ketepatan Waktu Prima',
-      description: `${roleLabel} menunjukkan teladan kedisiplinan tinggi dengan tingkat kehadiran efektif ${pct}% tanpa pelanggaran ketidakhadiran${cutiNote} dan keterlambatan sangat minimal (${lateMins} menit).`,
+        ? 'Disiplin Mengajar & Kehadiran Prima'
+        : 'Disiplin Layanan Tata Usaha & Kehadiran Prima',
+      description: `${roleLabel} mencapai persentase kehadiran efektif ${pct}% (${summary.hadirTepat} hari hadir tepat waktu${dlNote}${cutiNote}${
+        lateDays > 0 ? `, ${lateDays} hari terlambat / ${lateMins} menit` : ''
+      }${lupaNote}${alpaNote}).`,
       recommendation:
-        'Pertahankan prestasi kedisiplinan prima sebagai teladan budaya kerja di lingkungan SMA Negeri 9 Surabaya.',
+        'Pertahankan prestasi persentase kehadiran prima sebagai teladan budaya kerja di lingkungan SMA Negeri 9 Surabaya.',
       colorHex: '#065f46',
       softBgHex: '#ecfdf5',
       borderHex: '#a7f3d0',
@@ -1844,15 +1888,15 @@ export const evaluateAttendancePredicate = (
     label: 'Baik',
     shortLabel: 'Baik (B)',
     title: isGuru
-      ? 'Memenuhi Standar Kedisiplinan Guru BKD'
-      : 'Memenuhi Standar Kedisiplinan Tendik BKD',
-    description: `${roleLabel} memenuhi target kehadiran BKD dengan capaian ${pct}% tanpa hari alpa (${summary.hadirTepat} hari hadir tepat waktu${
+      ? 'Memenuhi Standar Kehadiran Baik BKD'
+      : 'Memenuhi Standar Kehadiran Baik Tendik',
+    description: `${roleLabel} memenuhi target kehadiran dengan capaian ${pct}% (${summary.hadirTepat} hari hadir tepat waktu${dlNote}${cutiNote}${
       lateDays > 0 ? `, ${lateDays} hari terlambat / ${lateMins} menit` : ''
-    }${cutiNote}${lupaNote}).`,
+    }${lupaNote}${alpaNote}).`,
     recommendation:
       lupaAbsen > 0
         ? 'Pastikan seluruh catatan lupa absen dilengkapi SPTJM dan tingkatkan kepatuhan rekam wajah datang & pulang.'
-        : 'Pertahankan kepatuhan jam masuk dan jam pulang kerja agar capaian mendekati predikat Sangat Baik (A).',
+        : 'Pertahankan konsistensi kehadiran agar capaian meningkat ke predikat Sangat Baik (≥98%).',
     colorHex: '#0f766e',
     softBgHex: '#f0fdfa',
     borderHex: '#99f6e4',
@@ -1908,6 +1952,11 @@ export const formatBkdDailyLogCell = (
     if (rec.keterangan?.trim()) {
       return rec.keterangan.trim();
     }
+    const sub = getLupaAbsenSubType(rec);
+    const d = rec.jamDatang && !isZeroTimeValue(rec.jamDatang) ? rec.jamDatang : '00:00';
+    const p = rec.jamPulang && !isZeroTimeValue(rec.jamPulang) ? rec.jamPulang : '00:00';
+    if (sub === 'TAD') return `TAD Tidak Absen Datang pulang : ${p}`;
+    if (sub === 'TAP') return `TAP Tidak Absen Pulang datang : ${d}`;
     return 'LA Lupa Absen (00:00 - 00:00)';
   }
 
@@ -2630,8 +2679,8 @@ const parseBkdDailyCellText = (
   return {
     date: dateStr,
     status: finalStatus,
-    jamDatang: isLupaAbsen ? '00:00' : isNonWorking ? undefined : jamDatang,
-    jamPulang: isLupaAbsen ? '00:00' : isNonWorking ? undefined : jamPulang,
+    jamDatang: isLupaAbsen ? jamDatang || '00:00' : isNonWorking ? undefined : jamDatang,
+    jamPulang: isLupaAbsen ? jamPulang || '00:00' : isNonWorking ? undefined : jamPulang,
     polaKerja: empJamKerja,
     menitTerlambat: isLupaAbsen || isNonWorking
       ? 0
@@ -3047,33 +3096,19 @@ export const evaluateSkpSikapReference = (
     };
   }
 
-  const efektif = Math.max(1, summary.hariKerjaEfektif || recordedCount);
-  const lupaPelanggaran = Number.isFinite(summary.lupaAbsenPelanggaranHari)
-    ? Number(summary.lupaAbsenPelanggaranHari)
-    : summary.lupaAbsen;
-  const lupaHadirSetara = Math.max(0, summary.lupaAbsen - lupaPelanggaran);
-  const hadirOnTimeRatio = Math.min(
-    1,
-    (summary.hadirTepat + summary.dinasLuar + summary.cuti + lupaHadirSetara) / efektif
+  // Skor disiplin diselaraskan penuh dengan persentase kehadiran efektif (Hadir + Telat + DL + Cuti + 0,5 Lupa Absen setengah hari)
+  const skorDisiplin = Math.max(
+    0,
+    Math.min(100, Math.round((Number(summary.persentaseHadir) || 0) * 10) / 10)
   );
-  const basePresence = summary.persentaseHadir * 0.72;
-  const punctualityPoints = hadirOnTimeRatio * 28;
-  const latePenalty = Math.min(18, summary.totalMenitTerlambat * 0.15);
-  const earlyPenalty = Math.min(10, summary.totalMenitPulangAwal * 0.12);
-  const alpaPenalty = Math.min(35, summary.alpa * 12);
-  const lupaPenalty = Math.min(10, lupaPelanggaran * 5);
-
-  const rawScore =
-    basePresence + punctualityPoints - latePenalty - earlyPenalty - alpaPenalty - lupaPenalty;
-  const skorDisiplin = Math.max(0, Math.min(100, Math.round(rawScore * 10) / 10));
 
   if (predicate.grade === 'A') {
     return {
       skpRating: 'Di Atas Ekspektasi',
-      skorDisiplin: Math.max(95, skorDisiplin),
-      predikatKinerjaLabel: 'Sangat Baik · Teladan Disiplin',
+      skorDisiplin,
+      predikatKinerjaLabel: 'Sangat Baik · Kehadiran ≥ 98%',
       aspekPerilakuKerja:
-        'BerAKHLAK — Akuntabel & Komitmen Jam Kerja Prima (Hadir tepat waktu konsisten, 0 Alpa).',
+        'BerAKHLAK — Akuntabel & Komitmen Kehadiran Prima (DL & Cuti dihitung setara masuk).',
       rekomendasiPenilaianKs:
         'Layak memperoleh penilaian Perilaku Kerja Di Atas Ekspektasi & rekomendasi penghargaan keteladanan sekolah.',
       kategoriTindakan: 'Pertahankan & Apresiasi'
@@ -3083,12 +3118,12 @@ export const evaluateSkpSikapReference = (
   if (predicate.grade === 'B') {
     return {
       skpRating: 'Sesuai Ekspektasi',
-      skorDisiplin: Math.min(94.9, Math.max(85, skorDisiplin)),
-      predikatKinerjaLabel: 'Baik · Memenuhi Standar BKD',
+      skorDisiplin,
+      predikatKinerjaLabel: 'Baik · Kehadiran 92–97,9%',
       aspekPerilakuKerja:
-        'BerAKHLAK — Kepatuhan jam kerja & orientasi pelayanan berjalan sesuai ekspektasi pimpinan.',
+        'BerAKHLAK — Kepatuhan kehadiran & orientasi pelayanan berjalan sesuai ekspektasi pimpinan.',
       rekomendasiPenilaianKs:
-        'Tetapkan acuan Perilaku Kerja SKP Sesuai Ekspektasi; dorong pengurangan keterlambatan menuju predikat A.',
+        'Tetapkan acuan Perilaku Kerja SKP Sesuai Ekspektasi; dorong peningkatan kehadiran menuju predikat A (≥98%).',
       kategoriTindakan: 'Pertahankan'
     };
   }
@@ -3096,12 +3131,12 @@ export const evaluateSkpSikapReference = (
   if (predicate.grade === 'C') {
     return {
       skpRating: 'Butuh Perbaikan',
-      skorDisiplin: Math.min(84.9, Math.max(72, skorDisiplin)),
-      predikatKinerjaLabel: 'Cukup · Perlu Penguatan Ketepatan',
+      skorDisiplin,
+      predikatKinerjaLabel: 'Cukup · Kehadiran 85–91,9%',
       aspekPerilakuKerja:
-        'Kepatuhan waktu datang/pulang dan konsistensi presensi harian perlu ditingkatkan agar selaras target unit kerja.',
+        'Persentase kehadiran perlu ditingkatkan agar selaras target kinerja unit kerja.',
       rekomendasiPenilaianKs:
-        'Berikan umpan balik pembinaan berkala dalam dialog kinerja SKP agar tidak turun ke kategori Kurang.',
+        'Berikan umpan balik pembinaan berkala dalam dialog kinerja SKP agar naik ke kategori Baik (≥92%).',
       kategoriTindakan: 'Tingkatkan Ketepatan Waktu'
     };
   }
@@ -3109,10 +3144,10 @@ export const evaluateSkpSikapReference = (
   if (predicate.grade === 'D') {
     return {
       skpRating: 'Butuh Perbaikan',
-      skorDisiplin: Math.min(74.9, Math.max(58, skorDisiplin)),
-      predikatKinerjaLabel: 'Kurang · Teguran & Pantau Ketat',
+      skorDisiplin,
+      predikatKinerjaLabel: 'Kurang · Kehadiran 75–84,9%',
       aspekPerilakuKerja:
-        'Indikator disiplin waktu & kehadiran di bawah standar minimal pelayanan GTK (perlu perbaikan terukur).',
+        'Persentase kehadiran berada di bawah standar minimal pelayanan GTK (perlu perbaikan terukur).',
       rekomendasiPenilaianKs:
         'Sampaikan teguran lisan/tertulis terdokumentasi dan jadikan target pemulihan pada Rencana Aksi SKP bulan depan.',
       kategoriTindakan: 'Perlu Dinaikkan / Teguran Ringan'
@@ -3121,10 +3156,10 @@ export const evaluateSkpSikapReference = (
 
   return {
     skpRating: 'Di Bawah Ekspektasi',
-    skorDisiplin: Math.min(64.9, skorDisiplin),
-    predikatKinerjaLabel: 'Pembinaan Khusus KS',
+    skorDisiplin,
+    predikatKinerjaLabel: 'Pembinaan Khusus · Kehadiran < 75%',
     aspekPerilakuKerja:
-      'Pelanggaran disiplin kehadiran/tanpa keterangan signifikan memengaruhi nilai Sikap & Perilaku Kerja SKP.',
+      'Persentase kehadiran di bawah 75% memengaruhi langsung nilai Sikap & Perilaku Kerja SKP.',
     rekomendasiPenilaianKs:
       'Laksanakan pemanggilan resmi Kepala Sekolah, buat Berita Acara Pembinaan Disiplin (PP 94/2021) & evaluasi langsung SKP.',
     kategoriTindakan: 'Pembinaan Khusus KS'
@@ -3206,25 +3241,26 @@ export const buildPrincipalMonthlyAttendanceAnalysis = ({
     if (!hasRecordedData) {
       improvementPoints.push('Belum memiliki data rekam presensi pada bulan terpilih.');
     } else {
+      const setaraMasuk = summary.hadirTepat + summary.dinasLuar + summary.cuti;
       if (summary.alpa === 0) strengthPoints.push('0 hari tanpa keterangan (Alpa).');
-      if (summary.hadirTepat + summary.cuti > 0 && summary.terlambatHari === 0) {
+      if (setaraMasuk > 0 && summary.terlambatHari === 0) {
         strengthPoints.push(
-          summary.cuti > 0
-            ? `Seluruh ${summary.hadirTepat} hari hadir tepat waktu + ${summary.cuti} hari cuti (setara masuk).`
+          summary.dinasLuar > 0 || summary.cuti > 0
+            ? `Kehadiran efektif ${setaraMasuk} hari (Hadir ${summary.hadirTepat}${summary.dinasLuar > 0 ? ` + DL ${summary.dinasLuar}` : ''}${summary.cuti > 0 ? ` + Cuti ${summary.cuti}` : ''}) setara masuk.`
             : `Seluruh ${summary.hadirTepat} hari kehadiran masuk tepat waktu.`
         );
       } else if (
-        summary.hadirTepat + summary.cuti >= Math.max(1, Math.floor(summary.hariKerjaEfektif * 0.85))
+        setaraMasuk >= Math.max(1, Math.floor(summary.hariKerjaEfektif * 0.85))
       ) {
         strengthPoints.push(
-          `Konsistensi hadir tepat waktu${summary.cuti > 0 ? ' (+ cuti)' : ''} ${summary.hadirTepat + summary.cuti} dari ${summary.hariKerjaEfektif} hari efektif.`
+          `Konsistensi hadir efektif (termasuk DL & cuti) ${setaraMasuk} dari ${summary.hariKerjaEfektif} hari efektif.`
         );
       }
-      if (summary.totalMenitPulangAwal === 0 && summary.hadirTepat + summary.terlambatHari > 0) {
+      if (summary.totalMenitPulangAwal === 0 && summary.hadirTepat + summary.terlambatHari + summary.dinasLuar > 0) {
         strengthPoints.push('Tidak pernah pulang mendahului jam dinas.');
       }
       if (summary.dinasLuar > 0) {
-        strengthPoints.push(`Melaksanakan ${summary.dinasLuar} hari Dinas Luar kedinasan.`);
+        strengthPoints.push(`Melaksanakan ${summary.dinasLuar} hari Dinas Luar (dihitung setara masuk).`);
       }
 
       if (summary.alpa > 0) {
@@ -3266,7 +3302,7 @@ export const buildPrincipalMonthlyAttendanceAnalysis = ({
     };
   });
 
-  // Sort strictly from Terbaik (Rank #1) -> Terburuk, with unrecorded entries placed last
+  // Sort strictly from Terbaik (Rank #1) -> Terburuk berdasarkan Predikat & Persentase Kehadiran, dengan data kosong di akhir
   rawItems.sort((a, b) => {
     if (a.hasRecordedData !== b.hasRecordedData) {
       return a.hasRecordedData ? -1 : 1;
@@ -3277,22 +3313,20 @@ export const buildPrincipalMonthlyAttendanceAnalysis = ({
     const gradeDiff = GRADE_RANK_WEIGHT[b.predicate.grade] - GRADE_RANK_WEIGHT[a.predicate.grade];
     if (gradeDiff !== 0) return gradeDiff;
 
-    if (a.summary.alpa !== b.summary.alpa) return a.summary.alpa - b.summary.alpa;
-    if (b.skpRef.skorDisiplin !== a.skpRef.skorDisiplin) {
-      return b.skpRef.skorDisiplin - a.skpRef.skorDisiplin;
-    }
     if (b.summary.persentaseHadir !== a.summary.persentaseHadir) {
       return b.summary.persentaseHadir - a.summary.persentaseHadir;
     }
+    const setaraA = a.summary.hadirTepat + a.summary.dinasLuar + a.summary.cuti;
+    const setaraB = b.summary.hadirTepat + b.summary.dinasLuar + b.summary.cuti;
+    if (setaraB !== setaraA) return setaraB - setaraA;
+
+    const pelA = a.summary.alpa + (a.summary.lupaAbsenPelanggaranHari ?? a.summary.lupaAbsen);
+    const pelB = b.summary.alpa + (b.summary.lupaAbsenPelanggaranHari ?? b.summary.lupaAbsen);
+    if (pelA !== pelB) return pelA - pelB;
+
     const penaltyA = a.summary.totalMenitTerlambat + a.summary.totalMenitPulangAwal;
     const penaltyB = b.summary.totalMenitTerlambat + b.summary.totalMenitPulangAwal;
     if (penaltyA !== penaltyB) return penaltyA - penaltyB;
-    if (b.summary.hadirTepat !== a.summary.hadirTepat) {
-      return b.summary.hadirTepat - a.summary.hadirTepat;
-    }
-    if (a.summary.lupaAbsen !== b.summary.lupaAbsen) {
-      return a.summary.lupaAbsen - b.summary.lupaAbsen;
-    }
     return a.summary.employee.nama.localeCompare(b.summary.employee.nama, 'id');
   });
 
