@@ -1591,6 +1591,27 @@ export const isHalfDayLupaAbsenRecord = (rec?: DailyPresensiRecord): boolean => 
   return getLupaAbsenSubType(rec) !== 'KEDUANYA';
 };
 
+/**
+ * Menormalkan keterangan Izin / Tidak Masuk Dengan Keterangan / Force Majeur
+ * agar pengelompokan "dalam keterangan yang sama" konsisten (mis. "Force Majeur" vs "Force Majeure",
+ * atau kode BKD "I Tidak Masuk Kerja Dengan Keterangan").
+ */
+export const normalizeIzinReasonKey = (rec?: {
+  keterangan?: string;
+  kategoriBukti?: string;
+}): string => {
+  const raw = (rec?.keterangan || rec?.kategoriBukti || '').trim();
+  if (!raw) return 'tidak masuk kerja dengan keterangan';
+  const cleaned = raw
+    .toLowerCase()
+    .replace(/^\s*i\s*[-–:]?\s+(?=[a-z])/i, '')
+    .replace(/force\s*majeure?/g, 'force majeur')
+    .replace(/\s+/g, ' ')
+    .replace(/[.,;:]+$/g, '')
+    .trim();
+  return cleaned || 'tidak masuk kerja dengan keterangan';
+};
+
 export const calculateEmployeeMonthlySummary = (
   employee: PresensiEmployeeItem,
   empRecords: Record<string, DailyPresensiRecord> | undefined,
@@ -1617,12 +1638,13 @@ export const calculateEmployeeMonthlySummary = (
   let sakit = 0;
   let izin = 0;
   let cuti = 0;
-  let alpa = 0;
+  let alpaMurni = 0;
   let dinasLuar = 0;
   let lupaAbsen = 0;
   let lupaAbsenSetengahHari = 0;
   let lupaAbsenPelanggaranHari = 0;
   let libur = 0;
+  const izinGroups = new Map<string, { label: string; count: number }>();
 
   for (let day = 1; day <= days; day++) {
     const dateStr = formatDateIso(safeYear, safeMonth, day);
@@ -1648,9 +1670,20 @@ export const calculateEmployeeMonthlySummary = (
       terlambatHari++;
       totalMenitTerlambat += Number.isFinite(Number(rec.menitTerlambat)) ? Math.max(0, Number(rec.menitTerlambat)) : 0;
     } else if (st === 'SAKIT') sakit++;
-    else if (st === 'IZIN') izin++;
-    else if (st === 'CUTI') cuti++;
-    else if (st === 'ALPA') alpa++;
+    else if (st === 'IZIN') {
+      izin++;
+      const reasonKey = normalizeIzinReasonKey(rec);
+      const displayLabel =
+        (rec.keterangan || rec.kategoriBukti || '').trim() ||
+        'Tidak Masuk Kerja Dengan Keterangan';
+      const existingGroup = izinGroups.get(reasonKey);
+      if (existingGroup) {
+        existingGroup.count += 1;
+      } else {
+        izinGroups.set(reasonKey, { label: displayLabel, count: 1 });
+      }
+    } else if (st === 'CUTI') cuti++;
+    else if (st === 'ALPA') alpaMurni++;
     else if (st === 'DL_PENUH' || st === 'DL_MASUK' || st === 'DL_PULANG') dinasLuar++;
     else if (st === 'LUPA_ABSEN') {
       lupaAbsen++;
@@ -1676,12 +1709,45 @@ export const calculateEmployeeMonthlySummary = (
     }
   }
 
+  // Aturan Force Majeur / Tidak Masuk Dengan Keterangan (IZIN):
+  // Jika dalam 1 bulan muncul 3 kali dengan keterangan yang sama -> 1 kali dihitung Alpa.
+  // Jika kurang dari 3 kali dalam keterangan yang sama -> tidak dihitung sebagai pelanggaran/alpa.
+  let izinAlpaKonversi = 0;
+  const izinAlpaDetail: { keterangan: string; jumlah: number; alpaKonversi: number }[] = [];
+  izinGroups.forEach(group => {
+    const alpaKonv = Math.floor(group.count / 3);
+    if (alpaKonv > 0) {
+      izinAlpaKonversi += alpaKonv;
+      izinAlpaDetail.push({
+        keterangan: group.label,
+        jumlah: group.count,
+        alpaKonversi: alpaKonv
+      });
+    }
+  });
+  const alpa = alpaMurni + izinAlpaKonversi;
+  const izinDiakui = Math.max(0, izin - izinAlpaKonversi);
+
   const lupaAbsenHadirSetara = Math.max(0, lupaAbsen - lupaAbsenPelanggaranHari);
   // Cuti dan Dinas Luar (penuh / setengah hari) dinilai setara masuk/hadir dalam seluruh analisa kehadiran & predikat.
+  // Izin / Force Majeur yang tidak mencapai 3x keterangan sama tidak dihitung pelanggaran (hanya kelipatan 3 yang menjadi 1 Alpa).
   // Lupa absen yang memiliki salah satu absen (masuk atau pulang) dihitung pelanggaran 0,5 hari (setara 0,5 hadir).
-  const totalHadirSah = hadirTepat + terlambatHari + dinasLuar + cuti + lupaAbsenHadirSetara;
+  const totalHadirSah =
+    hadirTepat + terlambatHari + dinasLuar + cuti + izinDiakui + lupaAbsenHadirSetara;
   const persentaseHadir =
     hariKerjaEfektif > 0 ? Math.min(100, Math.round((totalHadirSah / hariKerjaEfektif) * 1000) / 10) : 0;
+
+  // Aturan Pelanggaran Serius:
+  // Jika dalam 1 bulan terdapat >= 3 Alpa (termasuk hasil konversi 3x Izin/Force Majeur ket. sama),
+  // maka dihitung sebagai Pelanggaran Serius (penalti skor -15 per kelipatan 3 Alpa, maks -40, dan skor akhir maks 59,9).
+  const pelanggaranSeriusKelipatan = Math.floor(alpa / 3);
+  const pelanggaranSerius = pelanggaranSeriusKelipatan >= 1;
+  const skorPenaltiAlpaSerius = pelanggaranSerius
+    ? Math.min(40, pelanggaranSeriusKelipatan * 15)
+    : 0;
+  const skorDisiplinAkhir = pelanggaranSerius
+    ? Math.max(0, Math.min(59.9, Math.round((persentaseHadir - skorPenaltiAlpaSerius) * 10) / 10))
+    : persentaseHadir;
 
   const ratePerMenit = Number.isFinite(Number(config?.potonganTppPerMenitPersen))
     ? Math.max(0, Number(config?.potonganTppPerMenitPersen))
@@ -1713,6 +1779,8 @@ export const calculateEmployeeMonthlySummary = (
     totalMenitPulangAwal,
     sakit,
     izin,
+    izinAlpaKonversi,
+    izinAlpaDetail,
     cuti,
     alpa,
     dinasLuar,
@@ -1721,6 +1789,10 @@ export const calculateEmployeeMonthlySummary = (
     lupaAbsenPelanggaranHari,
     libur,
     persentaseHadir,
+    pelanggaranSerius,
+    pelanggaranSeriusKelipatan,
+    skorPenaltiAlpaSerius,
+    skorDisiplinAkhir,
     potonganPersen,
     potonganNominalRp,
     uangMakanRp
@@ -1749,7 +1821,7 @@ export const PRESENSI_PREDICATE_SCALE: {
   { grade: 'B', label: 'Baik', rule: 'Kehadiran 92% – 97,9%' },
   { grade: 'C', label: 'Cukup', rule: 'Kehadiran 85% – 91,9%' },
   { grade: 'D', label: 'Kurang', rule: 'Kehadiran 75% – 84,9%' },
-  { grade: 'E', label: 'Pembinaan Khusus', rule: 'Kehadiran < 75%' }
+  { grade: 'E', label: 'Pembinaan Khusus', rule: 'Kehadiran < 75% atau ≥ 3 Alpa/bln (Pelanggaran Serius)' }
 ];
 
 export const evaluateAttendancePredicate = (
@@ -1806,9 +1878,53 @@ export const evaluateAttendancePredicate = (
             : ''
         })`
       : '';
-  const alpaNote = alpa > 0 ? `, ${alpa} hari alpa` : '';
+  const izin = Number.isFinite(summary?.izin) ? summary.izin : 0;
+  const izinAlpaKonv = Number.isFinite(summary?.izinAlpaKonversi)
+    ? Number(summary.izinAlpaKonversi)
+    : 0;
+  const izinNote =
+    izin > 0 && izinAlpaKonv === 0
+      ? `, ${izin} hari izin/force majeur (<3× ket. sama, tidak dihitung alpa)`
+      : '';
+  const alpaNote =
+    alpa > 0
+      ? izinAlpaKonv > 0
+        ? `, ${alpa} hari alpa (termasuk ${izinAlpaKonv} dari ≥3× izin/force majeur keterangan sama)`
+        : `, ${alpa} hari alpa`
+      : '';
 
-  // Seluruh predikat ditentukan murni berdasarkan persentase kehadiran (Hadir + Telat + Dinas Luar + Cuti + 0,5 Lupa Absen setengah hari)
+  const pelanggaranSerius = Boolean(summary?.pelanggaranSerius || alpa >= 3);
+  const penaltiSerius = Number.isFinite(summary?.skorPenaltiAlpaSerius)
+    ? Number(summary.skorPenaltiAlpaSerius)
+    : pelanggaranSerius
+    ? Math.min(40, Math.floor(alpa / 3) * 15)
+    : 0;
+  const skorAkhir = Number.isFinite(summary?.skorDisiplinAkhir)
+    ? Number(summary.skorDisiplinAkhir)
+    : pelanggaranSerius
+    ? Math.max(0, Math.min(59.9, Math.round((pct - penaltiSerius) * 10) / 10))
+    : pct;
+
+  // Eskalasi wajib: >= 3 Alpa dalam 1 bulan = Pelanggaran Serius (Predikat otomatis E, skor dipotong & dibatasi maks 59,9)
+  if (pelanggaranSerius) {
+    return {
+      grade: 'E',
+      label: 'Pelanggaran Serius',
+      shortLabel: 'Pelanggaran Serius (E)',
+      title: `Pelanggaran Serius — ${alpa} Hari Alpa dalam 1 Bulan`,
+      description: `TERCATAT PELANGGARAN SERIUS: ${roleLabel} memiliki ${alpa} hari Alpa dalam 1 bulan (batas ≥3 Alpa${
+        izinAlpaKonv > 0 ? `, termasuk ${izinAlpaKonv} dari konversi ≥3× izin/force majeur keterangan sama` : ''
+      }). Persentase hadir ${pct}%${dlNote}${cutiNote}${lupaNote}${izinNote}; skor disiplin dihitung ulang menjadi ${skorAkhir} (penalti -${penaltiSerius} poin, batas maks. 59,9) dan predikat otomatis diturunkan ke E (Pelanggaran Serius).`,
+      recommendation:
+        'Laksanakan pemanggilan resmi Kepala Sekolah, terbitkan Berita Acara Pemeriksaan & Teguran Tertulis sesuai PP 94/2021, serta lakukan pemantauan disiplin ketat bulan berikutnya.',
+      colorHex: '#9f1239',
+      softBgHex: '#fff1f2',
+      borderHex: '#fda4af',
+      badgeClass: 'bg-rose-100 text-rose-900 border-rose-400'
+    };
+  }
+
+  // Predikat reguler berdasarkan persentase kehadiran (Hadir + Telat + Dinas Luar + Cuti + Izin <3x + 0,5 Lupa Absen setengah hari)
   if (pct < 75) {
     return {
       grade: 'E',
@@ -1817,7 +1933,7 @@ export const evaluateAttendancePredicate = (
       title: isGuru
         ? 'Perlu Pembinaan Khusus Kehadiran Mengajar'
         : 'Perlu Pembinaan Khusus Disiplin Operasional',
-      description: `${roleLabel} memiliki tingkat kehadiran efektif ${pct}% (${summary.hadirTepat} hari hadir tepat waktu${dlNote}${cutiNote}${lupaNote}${alpaNote}). Persentase di bawah 75% memerlukan pemanggilan dan pembinaan tertulis atasan langsung.`,
+      description: `${roleLabel} memiliki tingkat kehadiran efektif ${pct}% (${summary.hadirTepat} hari hadir tepat waktu${dlNote}${cutiNote}${lupaNote}${izinNote}${alpaNote}). Persentase di bawah 75% memerlukan pemanggilan dan pembinaan tertulis atasan langsung.`,
       recommendation:
         'Lakukan klarifikasi resmi, buat berita acara pembinaan, dan pantau presensi harian secara intensif pada bulan berikutnya.',
       colorHex: '#9f1239',
@@ -1835,7 +1951,7 @@ export const evaluateAttendancePredicate = (
       title: isGuru
         ? 'Disiplin Kehadiran Mengajar Kurang Optimal'
         : 'Disiplin Layanan Administrasi Kurang Optimal',
-      description: `Capaian kehadiran efektif tercatat ${pct}% (${summary.hadirTepat} hadir tepat waktu, ${lateDays} hari terlambat${dlNote}${cutiNote}${lupaNote}${alpaNote}). Diperlukan peningkatan persentase kehadiran agar mencapai standar minimal sekolah.`,
+      description: `Capaian kehadiran efektif tercatat ${pct}% (${summary.hadirTepat} hadir tepat waktu, ${lateDays} hari terlambat${dlNote}${cutiNote}${lupaNote}${izinNote}${alpaNote}). Diperlukan peningkatan persentase kehadiran agar mencapai standar minimal sekolah.`,
       recommendation:
         'Berikan teguran lisan/peringatan ringan serta pastikan kelengkapan bukti dinas luar, cuti, izin, atau SPTJM.',
       colorHex: '#b45309',
@@ -1853,7 +1969,7 @@ export const evaluateAttendancePredicate = (
       title: isGuru
         ? 'Kinerja Kehadiran Guru Cukup Baik'
         : 'Kinerja Kehadiran Tendik Cukup Baik',
-      description: `Kehadiran efektif sebesar ${pct}% (${summary.hadirTepat} hadir tepat waktu, ${lateDays} kali terlambat / ${lateMins} menit${dlNote}${cutiNote}${lupaNote}${alpaNote}). Secara umum tugas kedinasan berjalan, namun persentase kehadiran masih dapat ditingkatkan.`,
+      description: `Kehadiran efektif sebesar ${pct}% (${summary.hadirTepat} hadir tepat waktu, ${lateDays} kali terlambat / ${lateMins} menit${dlNote}${cutiNote}${lupaNote}${izinNote}${alpaNote}). Secara umum tugas kedinasan berjalan, namun persentase kehadiran masih dapat ditingkatkan.`,
       recommendation:
         'Tingkatkan persentase kehadiran efektif menuju ≥92% (Baik) atau ≥98% (Sangat Baik).',
       colorHex: '#0369a1',
@@ -1873,7 +1989,7 @@ export const evaluateAttendancePredicate = (
         : 'Disiplin Layanan Tata Usaha & Kehadiran Prima',
       description: `${roleLabel} mencapai persentase kehadiran efektif ${pct}% (${summary.hadirTepat} hari hadir tepat waktu${dlNote}${cutiNote}${
         lateDays > 0 ? `, ${lateDays} hari terlambat / ${lateMins} menit` : ''
-      }${lupaNote}${alpaNote}).`,
+      }${lupaNote}${izinNote}${alpaNote}).`,
       recommendation:
         'Pertahankan prestasi persentase kehadiran prima sebagai teladan budaya kerja di lingkungan SMA Negeri 9 Surabaya.',
       colorHex: '#065f46',
@@ -1892,7 +2008,7 @@ export const evaluateAttendancePredicate = (
       : 'Memenuhi Standar Kehadiran Baik Tendik',
     description: `${roleLabel} memenuhi target kehadiran dengan capaian ${pct}% (${summary.hadirTepat} hari hadir tepat waktu${dlNote}${cutiNote}${
       lateDays > 0 ? `, ${lateDays} hari terlambat / ${lateMins} menit` : ''
-    }${lupaNote}${alpaNote}).`,
+    }${lupaNote}${izinNote}${alpaNote}).`,
     recommendation:
       lupaAbsen > 0
         ? 'Pastikan seluruh catatan lupa absen dilengkapi SPTJM dan tingkatkan kepatuhan rekam wajah datang & pulang.'
@@ -2982,6 +3098,7 @@ export type KsActionCategory =
   | 'Tingkatkan Ketepatan Waktu'
   | 'Perlu Dinaikkan / Teguran Ringan'
   | 'Pembinaan Khusus KS'
+  | 'Pelanggaran Serius / Pembinaan KS'
   | 'Lengkapi Data Presensi';
 
 export interface SkpSikapReference {
@@ -3096,11 +3213,33 @@ export const evaluateSkpSikapReference = (
     };
   }
 
-  // Skor disiplin diselaraskan penuh dengan persentase kehadiran efektif (Hadir + Telat + DL + Cuti + 0,5 Lupa Absen setengah hari)
-  const skorDisiplin = Math.max(
-    0,
-    Math.min(100, Math.round((Number(summary.persentaseHadir) || 0) * 10) / 10)
-  );
+  // Skor disiplin diselaraskan penuh dengan persentase kehadiran efektif;
+  // jika terdapat >= 3 Alpa dalam 1 bulan (Pelanggaran Serius), gunakan skor akhir setelah penalti & batas maks. 59,9.
+  const isPelanggaranSerius = Boolean(summary.pelanggaranSerius || summary.alpa >= 3);
+  const fallbackPenalti = isPelanggaranSerius
+    ? Math.min(40, Math.floor((summary.alpa || 0) / 3) * 15)
+    : 0;
+  const skorDisiplin = isPelanggaranSerius
+    ? Number.isFinite(summary.skorDisiplinAkhir)
+      ? Number(summary.skorDisiplinAkhir)
+      : Math.max(
+          0,
+          Math.min(59.9, Math.round(((Number(summary.persentaseHadir) || 0) - fallbackPenalti) * 10) / 10)
+        )
+    : Math.max(0, Math.min(100, Math.round((Number(summary.persentaseHadir) || 0) * 10) / 10));
+
+  if (isPelanggaranSerius) {
+    return {
+      skpRating: 'Di Bawah Ekspektasi',
+      skorDisiplin,
+      predikatKinerjaLabel: `Pelanggaran Serius · ${summary.alpa} Alpa/Bln`,
+      aspekPerilakuKerja:
+        `Tercatat Pelanggaran Serius (${summary.alpa} hari Alpa dalam 1 bulan). Skor disiplin dihitung ulang menjadi ${skorDisiplin} (penalti -${summary.skorPenaltiAlpaSerius ?? fallbackPenalti} poin, maks. 59,9).`,
+      rekomendasiPenilaianKs:
+        'Laksanakan pemanggilan resmi Kepala Sekolah, buat Berita Acara Pembinaan & Teguran Tertulis (PP 94/2021), serta turunkan acuan Perilaku Kerja SKP.',
+      kategoriTindakan: 'Pelanggaran Serius / Pembinaan KS'
+    };
+  }
 
   if (predicate.grade === 'A') {
     return {
@@ -3263,8 +3402,18 @@ export const buildPrincipalMonthlyAttendanceAnalysis = ({
         strengthPoints.push(`Melaksanakan ${summary.dinasLuar} hari Dinas Luar (dihitung setara masuk).`);
       }
 
-      if (summary.alpa > 0) {
-        improvementPoints.push(`Turunkan ${summary.alpa} hari Alpa menjadi 0 hari.`);
+      if (summary.pelanggaranSerius || summary.alpa >= 3) {
+        const penalti = summary.skorPenaltiAlpaSerius ?? Math.min(40, Math.floor(summary.alpa / 3) * 15);
+        improvementPoints.push(
+          `PELANGGARAN SERIUS: ${summary.alpa} hari Alpa dalam 1 bulan (penalti skor -${penalti} poin, skor akhir ${summary.skorDisiplinAkhir ?? skpRef.skorDisiplin}, predikat E).`
+        );
+      } else if (summary.alpa > 0) {
+        const konv = summary.izinAlpaKonversi || 0;
+        improvementPoints.push(
+          konv > 0
+            ? `Turunkan ${summary.alpa} hari Alpa menjadi 0 hari (${konv} hari berasal dari konversi ≥3× izin/force majeur keterangan sama).`
+            : `Turunkan ${summary.alpa} hari Alpa menjadi 0 hari.`
+        );
       }
       if (summary.terlambatHari > 0) {
         improvementPoints.push(
@@ -3312,6 +3461,14 @@ export const buildPrincipalMonthlyAttendanceAnalysis = ({
     }
     const gradeDiff = GRADE_RANK_WEIGHT[b.predicate.grade] - GRADE_RANK_WEIGHT[a.predicate.grade];
     if (gradeDiff !== 0) return gradeDiff;
+
+    const seriousA = a.summary.pelanggaranSerius || a.summary.alpa >= 3 ? 1 : 0;
+    const seriousB = b.summary.pelanggaranSerius || b.summary.alpa >= 3 ? 1 : 0;
+    if (seriousA !== seriousB) return seriousA - seriousB;
+
+    if (b.skpRef.skorDisiplin !== a.skpRef.skorDisiplin) {
+      return b.skpRef.skorDisiplin - a.skpRef.skorDisiplin;
+    }
 
     if (b.summary.persentaseHadir !== a.summary.persentaseHadir) {
       return b.summary.persentaseHadir - a.summary.persentaseHadir;
@@ -3431,6 +3588,7 @@ export const buildPrincipalMonthlyAttendanceAnalysis = ({
     .reverse()
     .filter(
       i =>
+        i.summary.pelanggaranSerius ||
         i.predicate.grade === 'E' ||
         i.predicate.grade === 'D' ||
         i.predicate.grade === 'C' ||

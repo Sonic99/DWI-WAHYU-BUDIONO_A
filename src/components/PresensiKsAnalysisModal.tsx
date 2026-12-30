@@ -854,10 +854,19 @@ export const PresensiKsAnalysisModal: React.FC<PresensiKsAnalysisModalProps> = (
                           </td>
                           <td
                             className={`border border-slate-300 px-1 py-1 text-center font-mono font-bold tabular-nums ${
-                              item.summary.alpa > 0 ? 'bg-rose-50 text-rose-800' : 'text-slate-500'
+                              item.summary.pelanggaranSerius
+                                ? 'bg-rose-100 text-rose-900'
+                                : item.summary.alpa > 0
+                                ? 'bg-rose-50 text-rose-800'
+                                : 'text-slate-500'
                             }`}
                           >
                             {item.summary.alpa}
+                            {item.summary.pelanggaranSerius && (
+                              <span className="ml-0.5 px-0.5 rounded bg-rose-700 text-white text-[7px] font-extrabold">
+                                PS
+                              </span>
+                            )}
                           </td>
                           <td className="border border-slate-300 px-1 py-1 text-center font-mono font-extrabold tabular-nums">
                             {item.hasRecordedData ? `${item.summary.persentaseHadir}%` : '—'}
@@ -915,10 +924,10 @@ export const PresensiKsAnalysisModal: React.FC<PresensiKsAnalysisModalProps> = (
                   Metodologi Peringkat &amp; Konversi Acuan SKP Kepala Sekolah
                 </div>
                 <div>
-                  <strong>Urutan Peringkat Terbaik → Terburuk:</strong> Ditentukan berdasarkan tingkat Predikat (A→E) dan persentase kehadiran (Hadir, Terlambat, Dinas Luar, &amp; Cuti dihitung setara masuk; Lupa Absen dengan masuk/pulang dihitung 0,5 hari), lalu jumlah hari setara masuk, pelanggaran, dan akumulasi menit keterlambatan/pulang awal.
+                  <strong>Urutan Peringkat Terbaik → Terburuk:</strong> Ditentukan berdasarkan tingkat Predikat (A→E), status Pelanggaran Serius (≥3 Alpa/bulan), skor disiplin, dan persentase kehadiran (Hadir, Terlambat, Dinas Luar, &amp; Cuti dihitung setara masuk; Lupa Absen dengan masuk/pulang dihitung 0,5 hari; Izin/Force Majeur &lt;3× ket. sama tidak dihitung, ≥3× ket. sama dihitung 1 Alpa).
                 </div>
                 <div>
-                  <strong>Acuan Nilai SKP / Predikat (Persentase Kehadiran · DL &amp; Cuti = Masuk):</strong> A (≥98%) = <em>Di Atas Ekspektasi</em> · B (92–97,9%) = <em>Sesuai Ekspektasi</em> · C–D (75–91,9%) = <em>Butuh Perbaikan</em> · E (&lt;75%) = <em>Di Bawah Ekspektasi (Pembinaan Khusus KS)</em>.
+                  <strong>Acuan Nilai SKP / Predikat (Persentase Kehadiran · DL &amp; Cuti = Masuk):</strong> A (≥98%) = <em>Di Atas Ekspektasi</em> · B (92–97,9%) = <em>Sesuai Ekspektasi</em> · C–D (75–91,9%) = <em>Butuh Perbaikan</em> · E (&lt;75% atau <strong>≥3 Alpa/bln = Pelanggaran Serius</strong>, penalti skor -15/kelipatan maks -40, skor akhir maks. 59,9) = <em>Di Bawah Ekspektasi</em>.
                 </div>
               </div>
 

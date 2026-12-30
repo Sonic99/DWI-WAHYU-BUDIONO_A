@@ -3,6 +3,10 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  sendEmailVerification,
+  sendPasswordResetEmail,
   signOut,
   onAuthStateChanged,
   User as FirebaseUser
@@ -118,6 +122,36 @@ export async function testConnection(): Promise<boolean> {
 export const signInWithGoogleAccount = async (): Promise<FirebaseUser> => {
   const result = await signInWithPopup(auth, googleProvider);
   return result.user;
+};
+
+export const signInWithEmailAccount = async (
+  email: string,
+  password: string
+): Promise<FirebaseUser> => {
+  const result = await signInWithEmailAndPassword(auth, email.trim(), password);
+  return result.user;
+};
+
+export const registerWithEmailAccount = async (
+  email: string,
+  password: string
+): Promise<FirebaseUser> => {
+  const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  try {
+    await sendEmailVerification(result.user);
+  } catch {
+    // Email verification best-effort; caller handles unverified state
+  }
+  return result.user;
+};
+
+export const sendVerificationToCurrentUser = async (): Promise<void> => {
+  if (!auth.currentUser) throw new Error('Belum masuk ke akun Firebase.');
+  await sendEmailVerification(auth.currentUser);
+};
+
+export const sendPasswordResetToEmail = async (email: string): Promise<void> => {
+  await sendPasswordResetEmail(auth, email.trim());
 };
 
 export const signOutGoogleAccount = async (): Promise<void> => {

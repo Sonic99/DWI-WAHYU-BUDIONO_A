@@ -289,8 +289,36 @@ const PresensiMatrixRow = React.memo<PresensiMatrixRowProps>(
         <td className="border border-slate-200 px-1.5 py-1 text-center font-semibold text-sky-700 tabular-nums">
           {sum.sakit + sum.izin + sum.cuti}
         </td>
-        <td className="border border-slate-200 px-1.5 py-1 text-center font-bold text-rose-700 tabular-nums">
+        <td
+          className={`border border-slate-200 px-1.5 py-1 text-center font-bold tabular-nums ${
+            sum.pelanggaranSerius
+              ? 'bg-rose-100 text-rose-900'
+              : 'text-rose-700'
+          }`}
+          title={
+            [
+              sum.pelanggaranSerius
+                ? `PELANGGARAN SERIUS: ${sum.alpa} Alpa/bulan (penalti skor -${sum.skorPenaltiAlpaSerius ?? 15} poin → skor akhir ${sum.skorDisiplinAkhir ?? 0}, predikat otomatis E)`
+                : '',
+              (sum.izinAlpaKonversi || 0) > 0
+                ? `Termasuk ${sum.izinAlpaKonversi} hari Alpa dari konversi ≥3× Izin/Force Majeur keterangan sama: ${(sum.izinAlpaDetail || [])
+                    .map(d => `${d.keterangan} (${d.jumlah}× → ${d.alpaKonversi} Alpa)`)
+                    .join('; ')}`
+                : ''
+            ]
+              .filter(Boolean)
+              .join(' | ') || undefined
+          }
+        >
           {sum.alpa}
+          {(sum.izinAlpaKonversi || 0) > 0 && (
+            <span className="ml-0.5 text-[8px] font-semibold text-amber-700">*</span>
+          )}
+          {sum.pelanggaranSerius && (
+            <span className="ml-0.5 px-0.5 rounded bg-rose-700 text-white text-[7px] font-extrabold align-middle">
+              PS
+            </span>
+          )}
         </td>
         <td className="border border-slate-200 px-1.5 py-1 text-center font-semibold text-teal-700 tabular-nums">
           {sum.dinasLuar}
@@ -298,8 +326,20 @@ const PresensiMatrixRow = React.memo<PresensiMatrixRowProps>(
         <td className="border border-slate-200 px-1.5 py-1 text-center font-semibold text-orange-700 tabular-nums">
           {sum.lupaAbsen}
         </td>
-        <td className="border border-slate-200 px-1.5 py-1 text-center font-extrabold text-slate-900 tabular-nums">
+        <td
+          className="border border-slate-200 px-1.5 py-1 text-center font-extrabold text-slate-900 tabular-nums"
+          title={
+            sum.pelanggaranSerius
+              ? `Kehadiran murni ${sum.persentaseHadir}% · Skor disiplin akhir ${sum.skorDisiplinAkhir ?? sum.persentaseHadir} (penalti Pelanggaran Serius -${sum.skorPenaltiAlpaSerius ?? 15} poin)`
+              : undefined
+          }
+        >
           {sum.persentaseHadir}%
+          {sum.pelanggaranSerius && (
+            <div className="text-[7px] font-bold text-rose-700 leading-none">
+              Skor {sum.skorDisiplinAkhir ?? 0}
+            </div>
+          )}
         </td>
         <td
           className="border border-slate-200 px-1.5 py-1 text-center cursor-pointer"
@@ -1185,7 +1225,8 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
       const mappedStatus: PresensiStatusType =
         newBukti.kategoriIjin === 'Sakit'
           ? 'SAKIT'
-          : newBukti.kategoriIjin === 'Izin Khusus'
+          : newBukti.kategoriIjin === 'Izin Khusus' ||
+            newBukti.kategoriIjin === 'Force Majeure'
           ? 'IZIN'
           : newBukti.kategoriIjin === 'Dinas Luar'
           ? 'DL_PENUH'
@@ -2450,6 +2491,11 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                     </div>
                   );
                 })()}
+                {cellEditModal.status === 'IZIN' && (
+                  <div className="mt-1.5 text-[11px] font-medium text-sky-900 bg-sky-50 border border-sky-200 rounded-lg px-2.5 py-1.5">
+                    <strong>Aturan Izin / Force Majeur:</strong> Jika dalam 1 bulan tercatat <strong>3× dengan keterangan yang sama</strong>, maka <strong>1× dihitung Alpa</strong>. Jika kurang dari 3× dengan keterangan yang sama, tidak dihitung sebagai pelanggaran/alpa.
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -4395,13 +4441,15 @@ export const KehadiranPegawaiView: React.FC<KehadiranPegawaiViewProps> = ({
                           <td className="border border-slate-900 text-center">
                             {sum.izin + sum.cuti}
                           </td>
-                          <td className="border border-slate-900 text-center">{sum.alpa}</td>
+                          <td className={`border border-slate-900 text-center ${sum.pelanggaranSerius ? 'bg-rose-100 font-extrabold text-rose-900' : ''}`}>
+                            {sum.alpa}{sum.pelanggaranSerius ? '!' : ''}
+                          </td>
                           <td className="border border-slate-900 text-center">{sum.lupaAbsen}</td>
                           <td className="border border-slate-900 text-center font-bold">
                             {sum.persentaseHadir}%
                           </td>
-                          <td className="border border-slate-900 text-center font-bold text-[7px]">
-                            {pred.grade} ({pred.label === 'Sangat Baik' ? 'SB' : pred.label === 'Pembinaan Khusus' ? 'PK' : pred.label})
+                          <td className={`border border-slate-900 text-center font-bold text-[7px] ${sum.pelanggaranSerius ? 'bg-rose-100 text-rose-900' : ''}`}>
+                            {pred.grade} ({pred.label === 'Sangat Baik' ? 'SB' : pred.label === 'Pelanggaran Serius' ? 'PS' : pred.label === 'Pembinaan Khusus' ? 'PK' : pred.label})
                           </td>
                         </tr>
                       );

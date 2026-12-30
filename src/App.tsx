@@ -26,8 +26,17 @@ import {
   TempelRuangConfigBundle,
   StrukturOrganisasiBundle,
   SkKeputusanRecord,
-  KontrakKerjaRecord
+  KontrakKerjaRecord,
+  RegisteredEmailAccount
 } from './types';
+import { auth, onAuthStateChanged, signOutGoogleAccount } from './firebase';
+import {
+  exchangeFirebaseUserSession,
+  issueMyQrLoginPass,
+  revokeMyQrLoginPass
+} from './services/emailAuthService';
+import { EmailAuthGate } from './components/EmailAuthGate';
+import { QrLoginPassModal } from './components/QrLoginPassModal';
 import { getStoredSkRecords } from './services/storageService';
 import { createSkIndividuFromKontrak } from './utils/cutiSkPresets';
 import { 
@@ -366,6 +375,15 @@ export default function App() {
   const [isWebAddressModalOpen, setIsWebAddressModalOpen] = useState(false);
   const [isCollabModalOpen, setIsCollabModalOpen] = useState(false);
 
+  // Email & QR Authentication Gate State (Bearer token kept in React memory only)
+  const [authSessionToken, setAuthSessionToken] = useState<string | null>(null);
+  const [authAccount, setAuthAccount] = useState<RegisteredEmailAccount | null>(null);
+  const [authChecking, setAuthChecking] = useState<boolean>(true);
+  const [isMyQrModalOpen, setIsMyQrModalOpen] = useState<boolean>(false);
+  const [myQrPayload, setMyQrPayload] = useState<string | null>(null);
+  const [myQrLoading, setMyQrLoading] = useState<boolean>(false);
+  const [myQrError, setMyQrError] = useState<string | null>(null);
+
   const hasEditedStrukturRef = React.useRef(false);
   const hasEditedGtkRef = React.useRef(false);
   const [dbRevision, setDbRevision] = useState(0);
@@ -418,9 +436,25 @@ export default function App() {
     const stopEngine = repositorySyncEngine.start(() => {
       reloadAllData();
     });
+
+    // Auto-restore authenticated session if a verified Firebase user is already signed in
+    const unsubAuth = onAuthStateChanged(auth, fbUser => {
+      if (!fbUser) {
+        setAuthChecking(false);
+        return;
+      }
+      void exchangeFirebaseUserSession(fbUser).then(res => {
+        if (res.ok && res.token && res.account) {
+          applyAuthenticatedSession(res.token, res.account, 'firebase');
+        }
+        setAuthChecking(false);
+      });
+    });
+
     return () => {
       unsubStatus();
       stopEngine();
+      unsubAuth();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -553,6 +587,104 @@ export default function App() {
     }
     appendAuditLog('LOGIN_SISTEM', `Beralih sesi login sebagai ${user.name} (${user.jabatan}).`);
     setAuditLogs(getStoredAuditLogs());
+  };
+
+  const applyAuthenticatedSession = (
+    token: string,
+    account: RegisteredEmailAccount,
+    method: 'password' | 'firebase' | 'qr'
+  ) => {
+    setAuthSessionToken(token);
+    setAuthAccount(account);
+    if (account.role === 'admin_tu') {
+      setAdminRoleToken(token);
+    } else {
+      setAdminRoleToken(null);
+    }
+
+    const storedUsers = getStoredUsers();
+    const matched = storedUsers.find(
+      u => u.email.trim().toLowerCase() === account.email.trim().toLowerCase()
+    );
+    const resolvedUser: User = matched
+      ? {
+          ...matched,
+          name: account.name || matched.name,
+          nip: account.nip || matched.nip,
+          jabatan: account.jabatan || matched.jabatan,
+          role: account.role,
+          email: account.email,
+          approvalStatus: account.approvalStatus,
+          emailVerified: account.emailVerified,
+          auditScore: account.audit?.score,
+          auditRisk: account.audit?.riskLevel
+        }
+      : {
+          id: account.id,
+          username: account.email.split('@')[0] || account.id,
+          name: account.name,
+          nip: account.nip,
+          role: account.role,
+          jabatan: account.jabatan,
+          email: account.email,
+          isActive: true,
+          pin: '',
+          approvalStatus: account.approvalStatus,
+          emailVerified: account.emailVerified,
+          auditScore: account.audit?.score,
+          auditRisk: account.audit?.riskLevel
+        };
+
+    saveStoredCurrentUser(resolvedUser);
+    setCurrentUser(resolvedUser);
+    const methodLabel = method === 'qr' ? 'Kode QR Masuk' : method === 'firebase' ? 'Google/Firebase' : 'Email & Sandi';
+    appendAuditLog('LOGIN_SISTEM', `Masuk aplikasi via ${methodLabel} sebagai ${resolvedUser.name} (${account.email}).`);
+    setAuditLogs(getStoredAuditLogs());
+  };
+
+  const handleLogoutApp = async () => {
+    setAuthSessionToken(null);
+    setAuthAccount(null);
+    setAdminRoleToken(null);
+    setMyQrPayload(null);
+    setIsMyQrModalOpen(false);
+    try {
+      await signOutGoogleAccount();
+    } catch {
+      // best effort
+    }
+  };
+
+  const handleIssueMyQr = async () => {
+    if (!authSessionToken) return;
+    setMyQrLoading(true);
+    setMyQrError(null);
+    const res = await issueMyQrLoginPass(authSessionToken);
+    setMyQrLoading(false);
+    if (res.ok && res.qrLoginPayload && res.account) {
+      setMyQrPayload(res.qrLoginPayload);
+      setAuthAccount(res.account);
+      appendAuditLog('TERBIT_QR_PRIBADI', `Membuat ulang Kode QR Masuk pribadi untuk ${res.account.email}.`);
+      setAuditLogs(getStoredAuditLogs());
+    } else {
+      setMyQrError(res.message || 'Gagal menerbitkan Kode QR.');
+    }
+  };
+
+  const handleRevokeMyQr = async () => {
+    if (!authSessionToken) return;
+    setMyQrLoading(true);
+    setMyQrError(null);
+    const res = await revokeMyQrLoginPass(authSessionToken);
+    setMyQrLoading(false);
+    if (res.ok && res.account) {
+      setMyQrPayload(null);
+      setAuthAccount(res.account);
+      appendAuditLog('CABUT_QR_PRIBADI', `Mencabut Kode QR Masuk pribadi untuk ${res.account.email}.`);
+      setAuditLogs(getStoredAuditLogs());
+    } else {
+      setMyQrError(res.message || 'Gagal mencabut Kode QR.');
+    }
   };
 
   const handleSaveUser = (user: User, isNew: boolean) => {
@@ -997,6 +1129,30 @@ export default function App() {
     );
   }
 
+  // Email & QR Login Gate (only for main workspace — standalone public scan portals above remain accessible)
+  if (authChecking) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-sky-950 to-slate-900 flex items-center justify-center p-6 text-white">
+        <div className="text-center space-y-2.5">
+          <div className="w-10 h-10 border-4 border-amber-400/30 border-t-amber-400 rounded-full animate-spin mx-auto" />
+          <div className="text-xs font-semibold text-slate-200">
+            Memeriksa sesi autentikasi {schoolProfile.namaSekolah || 'SMAN 9 Surabaya'}...
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!authAccount || !authSessionToken) {
+    return (
+      <EmailAuthGate
+        schoolName={schoolProfile.namaSekolah || 'SMA Negeri 9 Surabaya'}
+        logoUrl={schoolProfile.logoUrl}
+        onAuthenticated={applyAuthenticatedSession}
+      />
+    );
+  }
+
   return (
     <div className="h-screen overflow-hidden bg-gradient-to-br from-sky-100/80 via-cyan-50/70 to-amber-50/60 flex flex-col text-slate-800 font-sans print:bg-white print:bg-none print:h-auto print:min-h-0 print:overflow-visible">
       {/* Top Header Bar */}
@@ -1026,6 +1182,11 @@ export default function App() {
           onOpenCollaboration={() => setIsCollabModalOpen(true)}
           isSubToolbarOpen={isSubToolbarOpen}
           onToggleSubToolbar={toggleSubToolbar}
+          onOpenMyQrPass={() => {
+            setMyQrError(null);
+            setIsMyQrModalOpen(true);
+          }}
+          onLogoutApp={() => void handleLogoutApp()}
         />
       )}
 
@@ -1790,7 +1951,8 @@ export default function App() {
                 <UserManagementView
                   users={users}
                   currentUser={currentUser}
-                  adminRoleToken={adminRoleToken}
+                  adminRoleToken={adminRoleToken || authSessionToken}
+                  schoolName={schoolProfile.namaSekolah || 'SMA Negeri 9 Surabaya'}
                   onAdminTokenChange={setAdminRoleToken}
                   onSaveUser={handleSaveUser}
                   onSwitchUser={u => handleSwitchUser(u)}
@@ -1968,6 +2130,19 @@ export default function App() {
         onSignInGoogle={() => void handleSignInGoogle()}
         onDataMerged={reloadAllData}
         schoolNameDefault={schoolProfile.namaSekolah || 'SMA Negeri 9 Surabaya'}
+      />
+      {/* Personal QR Login Pass Modal for Approved Users */}
+      <QrLoginPassModal
+        open={isMyQrModalOpen}
+        onClose={() => setIsMyQrModalOpen(false)}
+        account={authAccount}
+        schoolName={schoolProfile.namaSekolah || 'SMA Negeri 9 Surabaya'}
+        qrPayload={myQrPayload}
+        isLoading={myQrLoading}
+        errorText={myQrError}
+        isSelfService
+        onRegenerate={() => void handleIssueMyQr()}
+        onRevoke={() => void handleRevokeMyQr()}
       />
       {/* Persistent Global Ambient & Random Music Player (All Pages) */}
       <GlobalMusicPlayer />

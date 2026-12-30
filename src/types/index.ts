@@ -1,5 +1,43 @@
 export type UserRole = 'admin_tu' | 'staf_agenda' | 'kepala_sekolah' | 'wakasek' | 'guru_staf';
 
+export interface EmailSecurityAuditResult {
+  email: string;
+  domain: string;
+  isValidSyntax: boolean;
+  mxActive: boolean | null;
+  mxHosts: string[];
+  isDisposable: boolean;
+  isPhishingRisk: boolean;
+  score: number; // 0..100
+  riskLevel: 'SAFE' | 'REVIEW' | 'BLOCKED';
+  findings: string[];
+  checkedAt: string;
+}
+
+export interface RegisteredEmailAccount {
+  id: string;
+  email: string;
+  name: string;
+  nip: string;
+  jabatan: string;
+  role: UserRole;
+  approvalStatus: 'approved' | 'pending' | 'rejected';
+  emailVerified: boolean;
+  isAdminEmail: boolean;
+  hasPassword: boolean;
+  audit: EmailSecurityAuditResult;
+  createdAt: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  rejectReason?: string;
+  lastLoginAt?: string;
+  lastResetRequestedAt?: string;
+  qrLoginActive?: boolean;
+  qrLoginIssuedAt?: string;
+  qrLoginIssuedBy?: string;
+  qrLoginRevokedAt?: string;
+}
+
 export interface User {
   id: string;
   username: string;
@@ -10,6 +48,10 @@ export interface User {
   email: string;
   isActive: boolean;
   pin: string;
+  approvalStatus?: 'approved' | 'pending' | 'rejected';
+  emailVerified?: boolean;
+  auditScore?: number;
+  auditRisk?: 'SAFE' | 'REVIEW' | 'BLOCKED';
 }
 
 export type SifatSurat = 'Biasa' | 'Penting' | 'Segera' | 'Sangat Segera' | 'Rahasia';
@@ -1134,6 +1176,8 @@ export interface EmployeeMonthlyPresensiSummary {
   totalMenitPulangAwal: number;
   sakit: number;
   izin: number;
+  izinAlpaKonversi?: number;
+  izinAlpaDetail?: { keterangan: string; jumlah: number; alpaKonversi: number }[];
   cuti: number;
   alpa: number;
   dinasLuar: number;
@@ -1142,6 +1186,10 @@ export interface EmployeeMonthlyPresensiSummary {
   lupaAbsenPelanggaranHari?: number;
   libur: number;
   persentaseHadir: number;
+  pelanggaranSerius?: boolean;
+  pelanggaranSeriusKelipatan?: number;
+  skorPenaltiAlpaSerius?: number;
+  skorDisiplinAkhir?: number;
   potonganPersen: number;
   potonganNominalRp: number;
   uangMakanRp: number;

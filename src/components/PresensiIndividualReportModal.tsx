@@ -425,8 +425,22 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
           })`
         : ''
     }${sicCount - summary.cuti > 0 ? `, ${sicCount - summary.cuti} hari sakit/izin` : ''}${
-      summary.alpa > 0 ? `, serta ${summary.alpa} hari tanpa keterangan (alpa)` : ''
+      summary.izin > 0 && (summary.izinAlpaKonversi || 0) === 0
+        ? ` (izin/force majeur <3× keterangan sama tidak dihitung alpa)`
+        : ''
+    }${
+      summary.alpa > 0
+        ? (summary.izinAlpaKonversi || 0) > 0
+          ? `, serta ${summary.alpa} hari alpa (${summary.izinAlpaKonversi} dari konversi ≥3× izin/force majeur keterangan sama)`
+          : `, serta ${summary.alpa} hari tanpa keterangan (alpa)`
+        : ''
     }).${
+      summary.pelanggaranSerius
+        ? ` Tercatat PELANGGARAN SERIUS (${summary.alpa} hari alpa dalam 1 bulan), sehingga skor disiplin dihitung ulang menjadi ${
+            summary.skorDisiplinAkhir ?? 0
+          } (penalti -${summary.skorPenaltiAlpaSerius ?? 15} poin, maks. 59,9) dengan predikat otomatis E (Pelanggaran Serius).`
+        : ''
+    }${
       summary.potonganPersen > 0
         ? ` Sesuai ketentuan perhitungan bobot TPP, tercatat penyesuaian sebesar ${summary.potonganPersen}% (${formatRupiah(
             summary.potonganNominalRp
@@ -1075,6 +1089,11 @@ export const PresensiIndividualReportModal: React.FC<PresensiIndividualReportMod
           >
             <div>Hadir: {summary.persentaseHadir}% · Telat: {summary.totalMenitTerlambat}m</div>
             <div>Alpa: {summary.alpa} hr · DL: {summary.dinasLuar} hr</div>
+            {summary.pelanggaranSerius && (
+              <div className="font-extrabold text-rose-800">
+                Skor Akhir: {summary.skorDisiplinAkhir ?? 0} (-{summary.skorPenaltiAlpaSerius ?? 15} PS)
+              </div>
+            )}
           </div>
         </div>
 

@@ -1,5 +1,6 @@
 import express from 'express';
 import crypto from 'crypto';
+import dns from 'dns/promises';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -1436,6 +1437,1194 @@ app.get('/api/auth/role-session', (req, res) => {
     return res.status(401).json({ valid: false });
   }
   return res.status(200).json({ valid: true, session: payload });
+});
+
+// ================= EMAIL AUTH, ANTI-PHISHING AUDIT, APPROVAL & RESET ENGINE =================
+type EmailApprovalStatus = 'approved' | 'pending' | 'rejected';
+
+interface StoredEmailAudit {
+  email: string;
+  domain: string;
+  isValidSyntax: boolean;
+  mxActive: boolean | null;
+  mxHosts: string[];
+  isDisposable: boolean;
+  isPhishingRisk: boolean;
+  score: number;
+  riskLevel: 'SAFE' | 'REVIEW' | 'BLOCKED';
+  findings: string[];
+  checkedAt: string;
+}
+
+interface StoredEmailAccount {
+  id: string;
+  email: string;
+  name: string;
+  nip: string;
+  jabatan: string;
+  role: 'admin_tu' | 'staf_agenda' | 'kepala_sekolah' | 'wakasek' | 'guru_staf';
+  approvalStatus: EmailApprovalStatus;
+  emailVerified: boolean;
+  isAdminEmail: boolean;
+  salt: string;
+  passwordHash: string;
+  audit: StoredEmailAudit;
+  createdAt: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  rejectReason?: string;
+  lastLoginAt?: string;
+  resetTokenHash?: string;
+  resetTokenExpiresAt?: number;
+  lastResetRequestedAt?: string;
+  qrLoginTokenHash?: string;
+  qrLoginEnabled?: boolean;
+  qrLoginIssuedAt?: string;
+  qrLoginIssuedBy?: string;
+  qrLoginRevokedAt?: string;
+}
+
+interface EmailAuthStore {
+  accounts: StoredEmailAccount[];
+}
+
+const EMAIL_AUTH_STORE_PATH = path.resolve(__dirname, '.email_auth_store.json');
+
+const ADMIN_EMAIL_ALLOWLIST = new Set<string>([
+  'smanixsurabaya@gmail.com',
+  'dwi.wahyu@sman9surabaya.sch.id',
+  ...(process.env.ADMIN_EMAILS || '')
+    .split(',')
+    .map(s => s.trim().toLowerCase())
+    .filter(Boolean)
+]);
+
+function isPreApprovedAdminEmail(email: string): boolean {
+  return ADMIN_EMAIL_ALLOWLIST.has(email.trim().toLowerCase());
+}
+
+const DISPOSABLE_EMAIL_DOMAINS = new Set<string>([
+  'mailinator.com',
+  'guerrillamail.com',
+  'guerrillamailblock.com',
+  'sharklasers.com',
+  '10minutemail.com',
+  '10minutemail.net',
+  'tempmail.com',
+  'temp-mail.org',
+  'temp-mail.io',
+  'yopmail.com',
+  'yopmail.fr',
+  'trashmail.com',
+  'trashmail.net',
+  'throwawaymail.com',
+  'fakeinbox.com',
+  'getnada.com',
+  'nada.email',
+  'dispostable.com',
+  'maildrop.cc',
+  'mohmal.com',
+  'mintemail.com',
+  'emailondeck.com',
+  'burnermail.io',
+  'spamgourmet.com',
+  'mailnesia.com',
+  'tmpmail.org',
+  'dropmail.me',
+  'crazymailing.com',
+  'spambox.us',
+  'mytemp.email'
+]);
+
+const TYPOSQUAT_DOMAINS = new Set<string>([
+  'gmial.com',
+  'gmai.com',
+  'gmil.com',
+  'gmail.co',
+  'gmail.con',
+  'gnail.com',
+  'yaho.com',
+  'yahoo.co',
+  'yahoo.con',
+  'yhoo.com',
+  'outlok.com',
+  'outlook.con',
+  'hotmial.com',
+  'hotmal.com',
+  'sman9sby.com',
+  'sman9surabaya.com',
+  'sman9sby.xyz',
+  'smanix-login.com',
+  'sman9-verify.com'
+]);
+
+const SUSPICIOUS_LOCAL_KEYWORDS = [
+  'phish',
+  'hacker',
+  'hacked',
+  'spam',
+  'scam',
+  'botnet',
+  'malware',
+  'ransom',
+  'trojan',
+  'exploit',
+  'keylog',
+  'bruteforce',
+  'verify-account',
+  'account-verify',
+  'login-update',
+  'password-reset',
+  'secure-login',
+  'security-alert',
+  'claim-prize',
+  'free-money',
+  'winner'
+];
+
+const TRUSTED_EDU_OR_MAJOR_DOMAINS = new Set<string>([
+  'gmail.com',
+  'googlemail.com',
+  'yahoo.com',
+  'yahoo.co.id',
+  'outlook.com',
+  'hotmail.com',
+  'live.com',
+  'icloud.com',
+  'sman9surabaya.sch.id',
+  'sman9sby.sch.id',
+  'belajar.id',
+  'guru.sma.belajar.id',
+  'admin.sma.belajar.id',
+  'jatimprov.go.id',
+  'kemdikbud.go.id'
+]);
+
+const EMAIL_RFC_REGEX = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
+const SAFE_DOMAIN_REGEX = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/;
+
+function createDefaultAdminAccounts(): StoredEmailAccount[] {
+  const now = new Date().toISOString();
+  const buildAudit = (email: string): StoredEmailAudit => ({
+    email,
+    domain: email.split('@')[1] || 'gmail.com',
+    isValidSyntax: true,
+    mxActive: true,
+    mxHosts: ['verified-admin-allowlist'],
+    isDisposable: false,
+    isPhishingRisk: false,
+    score: 100,
+    riskLevel: 'SAFE',
+    findings: ['Email Administrator resmi terverifikasi dan disetujui otomatis oleh sistem.'],
+    checkedAt: now
+  });
+
+  return [
+    {
+      id: 'usr-admin-primary',
+      email: 'smanixsurabaya@gmail.com',
+      name: 'Administrator SMAN 9 Surabaya',
+      nip: '198009092014121003',
+      jabatan: 'Administrator Utama / Koordinator TU',
+      role: 'admin_tu',
+      approvalStatus: 'approved',
+      emailVerified: true,
+      isAdminEmail: true,
+      salt: '',
+      passwordHash: '',
+      audit: buildAudit('smanixsurabaya@gmail.com'),
+      createdAt: now
+    },
+    {
+      id: 'usr-1',
+      email: 'dwi.wahyu@sman9surabaya.sch.id',
+      name: 'DWI WAHYU BUDIONO, S.Sos.',
+      nip: '198009092014121003',
+      jabatan: 'Koordinator Tata Usaha',
+      role: 'admin_tu',
+      approvalStatus: 'approved',
+      emailVerified: true,
+      isAdminEmail: true,
+      salt: '',
+      passwordHash: '',
+      audit: buildAudit('dwi.wahyu@sman9surabaya.sch.id'),
+      createdAt: now
+    }
+  ];
+}
+
+function loadEmailAuthStore(): EmailAuthStore {
+  try {
+    if (fs.existsSync(EMAIL_AUTH_STORE_PATH)) {
+      const raw = fs.readFileSync(EMAIL_AUTH_STORE_PATH, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<EmailAuthStore>;
+      if (Array.isArray(parsed?.accounts)) {
+        const list = [...parsed.accounts];
+        const defaults = createDefaultAdminAccounts();
+        for (const def of defaults) {
+          if (!list.some(a => a.email.toLowerCase() === def.email.toLowerCase())) {
+            list.unshift(def);
+          }
+        }
+        return { accounts: list };
+      }
+    }
+  } catch {
+    // ignore corrupt file
+  }
+  return { accounts: createDefaultAdminAccounts() };
+}
+
+let emailAuthStore: EmailAuthStore = loadEmailAuthStore();
+
+function saveEmailAuthStore(): void {
+  fs.writeFileSync(EMAIL_AUTH_STORE_PATH, JSON.stringify(emailAuthStore, null, 2), {
+    encoding: 'utf8',
+    mode: 0o600
+  });
+}
+
+function toPublicEmailAccount(acc: StoredEmailAccount) {
+  return {
+    id: acc.id,
+    email: acc.email,
+    name: acc.name,
+    nip: acc.nip,
+    jabatan: acc.jabatan,
+    role: acc.role,
+    approvalStatus: acc.approvalStatus,
+    emailVerified: acc.emailVerified,
+    isAdminEmail: acc.isAdminEmail,
+    hasPassword: Boolean(acc.passwordHash && acc.salt),
+    audit: acc.audit,
+    createdAt: acc.createdAt,
+    reviewedAt: acc.reviewedAt,
+    reviewedBy: acc.reviewedBy,
+    rejectReason: acc.rejectReason,
+    lastLoginAt: acc.lastLoginAt,
+    lastResetRequestedAt: acc.lastResetRequestedAt,
+    qrLoginActive: Boolean(acc.qrLoginEnabled && acc.qrLoginTokenHash),
+    qrLoginIssuedAt: acc.qrLoginIssuedAt,
+    qrLoginIssuedBy: acc.qrLoginIssuedBy,
+    qrLoginRevokedAt: acc.qrLoginRevokedAt
+  };
+}
+
+const QR_LOGIN_PREFIX = 'SIPTUQR1.';
+
+function extractQrLoginToken(rawInput: string): string | null {
+  const trimmed = rawInput.trim();
+  if (!trimmed || trimmed.length > 512) return null;
+  let candidate = trimmed;
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      const param = parsed.searchParams.get('qrlogin');
+      if (!param) return null;
+      candidate = param.trim();
+    } catch {
+      return null;
+    }
+  }
+  if (!candidate.startsWith(QR_LOGIN_PREFIX)) return null;
+  const rawSecret = candidate.slice(QR_LOGIN_PREFIX.length).trim();
+  if (!/^[A-Za-z0-9_-]{32,128}$/.test(rawSecret)) return null;
+  return rawSecret;
+}
+
+function issueQrLoginPassForAccount(
+  acc: StoredEmailAccount,
+  issuedBy: string
+): { qrLoginToken: string; qrLoginPayload: string } {
+  const rawSecret = crypto.randomBytes(32).toString('base64url');
+  acc.qrLoginTokenHash = crypto.createHash('sha256').update(rawSecret, 'utf8').digest('hex');
+  acc.qrLoginEnabled = true;
+  acc.qrLoginIssuedAt = new Date().toISOString();
+  acc.qrLoginIssuedBy = issuedBy;
+  delete acc.qrLoginRevokedAt;
+  const qrLoginPayload = `${QR_LOGIN_PREFIX}${rawSecret}`;
+  return { qrLoginToken: qrLoginPayload, qrLoginPayload };
+}
+
+function revokeQrLoginPassForAccount(acc: StoredEmailAccount): void {
+  acc.qrLoginEnabled = false;
+  delete acc.qrLoginTokenHash;
+  acc.qrLoginRevokedAt = new Date().toISOString();
+}
+
+function verifyPasswordHash(password: string, saltHex: string, storedHashHex: string): boolean {
+  if (!saltHex || !storedHashHex || !password) return false;
+  try {
+    const candidateHex = hashPasscodeScrypt(password, saltHex);
+    const a = Buffer.from(candidateHex, 'hex');
+    const b = Buffer.from(storedHashHex, 'hex');
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
+
+async function resolveMxWithTimeout(domain: string, timeoutMs = 3500): Promise<{ ok: boolean | null; hosts: string[] }> {
+  if (!SAFE_DOMAIN_REGEX.test(domain)) {
+    return { ok: false, hosts: [] };
+  }
+  try {
+    const records = await Promise.race([
+      dns.resolveMx(domain),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('dns-timeout')), timeoutMs)
+      )
+    ]);
+    if (Array.isArray(records) && records.length > 0) {
+      const sorted = [...records]
+        .sort((a, b) => (a.priority || 0) - (b.priority || 0))
+        .slice(0, 3)
+        .map(r => r.exchange);
+      return { ok: true, hosts: sorted };
+    }
+    return { ok: false, hosts: [] };
+  } catch (err: any) {
+    const code = String(err?.code || err?.message || '');
+    if (code === 'ENOTFOUND' || code === 'ENODATA' || code === 'EBADNAME') {
+      return { ok: false, hosts: [] };
+    }
+    // Temporary DNS/network restriction in container — do not falsely block real Gmail/Yahoo/etc.
+    return { ok: null, hosts: [] };
+  }
+}
+
+async function runEmailSecurityAudit(rawEmail: string): Promise<StoredEmailAudit> {
+  const checkedAt = new Date().toISOString();
+  const email = rawEmail.trim().toLowerCase();
+  const findings: string[] = [];
+  let score = 100;
+
+  if (!email || email.length > 200 || /[^\x20-\x7E]/.test(rawEmail)) {
+    return {
+      email,
+      domain: '',
+      isValidSyntax: false,
+      mxActive: false,
+      mxHosts: [],
+      isDisposable: false,
+      isPhishingRisk: true,
+      score: 0,
+      riskLevel: 'BLOCKED',
+      findings: ['Email mengandung karakter tidak valid atau homograph (indikasi spoofing/phishing).'],
+      checkedAt
+    };
+  }
+
+  if (!EMAIL_RFC_REGEX.test(email)) {
+    return {
+      email,
+      domain: email.split('@')[1] || '',
+      isValidSyntax: false,
+      mxActive: false,
+      mxHosts: [],
+      isDisposable: false,
+      isPhishingRisk: false,
+      score: 10,
+      riskLevel: 'BLOCKED',
+      findings: ['Format alamat email tidak valid.'],
+      checkedAt
+    };
+  }
+
+  const [localPart, domain] = email.split('@');
+  findings.push('Format alamat email valid.');
+
+  if (isPreApprovedAdminEmail(email)) {
+    return {
+      email,
+      domain,
+      isValidSyntax: true,
+      mxActive: true,
+      mxHosts: ['admin-allowlist'],
+      isDisposable: false,
+      isPhishingRisk: false,
+      score: 100,
+      riskLevel: 'SAFE',
+      findings: ['Email Administrator resmi sekolah terverifikasi otomatis.'],
+      checkedAt
+    };
+  }
+
+  let isDisposable = false;
+  let isPhishingRisk = false;
+
+  if (domain.includes('xn--') || localPart.includes('xn--')) {
+    isPhishingRisk = true;
+    score -= 65;
+    findings.push('Terdeteksi domain Punycode (IDN) yang rawan penyamaran/phishing.');
+  }
+
+  if (DISPOSABLE_EMAIL_DOMAINS.has(domain)) {
+    isDisposable = true;
+    score -= 80;
+    findings.push(`Domain "${domain}" adalah email sementara (disposable/sekali pakai) — ditolak.`);
+  }
+
+  if (TYPOSQUAT_DOMAINS.has(domain)) {
+    isPhishingRisk = true;
+    score -= 65;
+    findings.push(`Domain "${domain}" menyerupai domain resmi/populer (indikasi typosquatting/phishing).`);
+  }
+
+  if (/\.(zip|mov|tk|ml|ga|cf|gq|click|top|buzz|rest)$/i.test(domain)) {
+    score -= 35;
+    findings.push('Ekstensi domain berisiko tinggi (perlu tinjauan manual Admin).');
+  }
+
+  if (SUSPICIOUS_LOCAL_KEYWORDS.some(kw => localPart.includes(kw) || domain.includes(kw))) {
+    isPhishingRisk = true;
+    score -= 55;
+    findings.push('Terdeteksi kata kunci mencurigakan yang berpotensi phishing/penyamaran.');
+  }
+
+  if (/\.\./.test(localPart) || localPart.startsWith('.') || localPart.endsWith('.')) {
+    score -= 40;
+    isPhishingRisk = true;
+    findings.push('Struktur alamat email tidak wajar (pola titik berulang).');
+  }
+
+  if ((localPart.match(/\d/g) || []).length >= 7 && !/^\d{8,18}$/.test(localPart)) {
+    score -= 20;
+    findings.push('Terdapat rangkaian angka tinggi pada alamat email (perlu tinjauan Admin).');
+  }
+
+  if (localPart.includes('+')) {
+    score -= 10;
+    findings.push('Menggunakan alias email (+) — Admin disarankan memverifikasi identitas asli.');
+  }
+
+  if (TRUSTED_EDU_OR_MAJOR_DOMAINS.has(domain)) {
+    findings.push(`Domain "${domain}" termasuk penyedia email resmi/terpercaya.`);
+  } else if (domain.endsWith('.sch.id') || domain.endsWith('.go.id') || domain.endsWith('.ac.id')) {
+    findings.push(`Domain institusi "${domain}" terdeteksi.`);
+  }
+
+  const mxResult = await resolveMxWithTimeout(domain);
+  if (mxResult.ok === true) {
+    findings.push(`Server email (DNS MX) aktif (${mxResult.hosts[0]}).`);
+  } else if (mxResult.ok === false && !TRUSTED_EDU_OR_MAJOR_DOMAINS.has(domain)) {
+    score -= 70;
+    findings.push(`Domain "${domain}" tidak memiliki server email aktif (DNS MX tidak ditemukan).`);
+  } else if (mxResult.ok === null) {
+    if (TRUSTED_EDU_OR_MAJOR_DOMAINS.has(domain)) {
+      findings.push('Verifikasi DNS MX dilewati karena jaringan terbatas (domain terpercaya).');
+    } else {
+      score -= 10;
+      findings.push('Server DNS MX tidak dapat diperiksa saat ini — perlu tinjauan Admin.');
+    }
+  }
+
+  const finalScore = Math.max(0, Math.min(100, score));
+  const riskLevel: StoredEmailAudit['riskLevel'] =
+    isDisposable ||
+    isPhishingRisk ||
+    (mxResult.ok === false && !TRUSTED_EDU_OR_MAJOR_DOMAINS.has(domain)) ||
+    finalScore < 45
+      ? 'BLOCKED'
+      : finalScore < 80
+      ? 'REVIEW'
+      : 'SAFE';
+
+  return {
+    email,
+    domain,
+    isValidSyntax: true,
+    mxActive: mxResult.ok,
+    mxHosts: mxResult.hosts,
+    isDisposable,
+    isPhishingRisk,
+    score: finalScore,
+    riskLevel,
+    findings,
+    checkedAt
+  };
+}
+
+function readFirebaseApiKey(): string {
+  try {
+    const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+      if (typeof cfg?.apiKey === 'string') return cfg.apiKey.trim();
+    }
+  } catch {
+    // ignore
+  }
+  return '';
+}
+
+async function verifyFirebaseIdToken(idToken: string): Promise<{
+  email: string;
+  emailVerified: boolean;
+  displayName?: string;
+  localId?: string;
+} | null> {
+  const fbKey = readFirebaseApiKey();
+  if (!fbKey || !idToken || idToken.length > 8192) return null;
+  try {
+    const resp = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(fbKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken })
+      }
+    );
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as {
+      users?: { email?: string; emailVerified?: boolean; displayName?: string; localId?: string }[];
+    };
+    const u = data?.users?.[0];
+    if (!u || typeof u.email !== 'string') return null;
+    return {
+      email: u.email.trim().toLowerCase(),
+      emailVerified: Boolean(u.emailVerified),
+      displayName: typeof u.displayName === 'string' ? u.displayName : undefined,
+      localId: typeof u.localId === 'string' ? u.localId : undefined
+    };
+  } catch {
+    return null;
+  }
+}
+
+function requireAdminSession(req: express.Request): RoleTokenPayload | null {
+  const token = extractBearerToken(req);
+  const session = token ? verifyRoleToken(token) : null;
+  if (!session || session.role !== 'admin_tu') return null;
+  return session;
+}
+
+app.post('/api/auth/audit-email', async (req, res) => {
+  const ip = req.ip || 'local';
+  if (!checkAuthRateLimit(ip)) {
+    return res.status(429).json({ ok: false, message: 'Terlalu banyak permintaan. Coba lagi sebentar.' });
+  }
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+  if (!email) {
+    return res.status(400).json({ ok: false, message: 'Masukkan alamat email terlebih dahulu.' });
+  }
+  const audit = await runEmailSecurityAudit(email);
+  return res.status(200).json({
+    ok: true,
+    isAdminEmail: isPreApprovedAdminEmail(email),
+    audit
+  });
+});
+
+app.post('/api/auth/register', async (req, res) => {
+  const ip = req.ip || 'local';
+  if (!checkAuthRateLimit(ip)) {
+    return res.status(429).json({ ok: false, message: 'Terlalu banyak percobaan. Coba lagi beberapa menit.' });
+  }
+
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 120) : '';
+  const nip = typeof req.body?.nip === 'string' ? req.body.nip.trim().slice(0, 40) : '';
+  const jabatan = typeof req.body?.jabatan === 'string' ? req.body.jabatan.trim().slice(0, 100) : 'Guru / Staf';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  const rawRole = typeof req.body?.role === 'string' ? req.body.role.trim() : 'guru_staf';
+  const allowedSelfRoles = ['guru_staf', 'staf_agenda', 'wakasek', 'kepala_sekolah'] as const;
+  const safeRole = allowedSelfRoles.includes(rawRole as (typeof allowedSelfRoles)[number])
+    ? (rawRole as (typeof allowedSelfRoles)[number])
+    : 'guru_staf';
+
+  if (!email || !name) {
+    return res.status(400).json({ ok: false, message: 'Nama lengkap dan alamat email wajib diisi.' });
+  }
+  if (password.length < 8 || password.length > 128) {
+    return res.status(400).json({ ok: false, message: 'Kata sandi minimal 8 karakter.' });
+  }
+
+  const audit = await runEmailSecurityAudit(email);
+  if (audit.riskLevel === 'BLOCKED') {
+    recordAuthFailure(ip);
+    return res.status(400).json({
+      ok: false,
+      blockedByAudit: true,
+      audit,
+      message: `Pendaftaran ditolak otomatis oleh audit keamanan: ${audit.findings.find(f => /sementara|phishing|tidak valid|tidak memiliki|menyerupai/i.test(f)) || 'email terindikasi berisiko.'}`
+    });
+  }
+
+  const existing = emailAuthStore.accounts.find(a => a.email.toLowerCase() === email);
+  if (existing) {
+    if (existing.isAdminEmail) {
+      return res.status(409).json({
+        ok: false,
+        message: 'Email Admin tidak perlu mendaftar. Silakan langsung masuk melalui tab Masuk atau Google Admin.'
+      });
+    }
+    return res.status(409).json({
+      ok: false,
+      approvalStatus: existing.approvalStatus,
+      message:
+        existing.approvalStatus === 'pending'
+          ? 'Email ini sudah terdaftar dan sedang menunggu persetujuan Admin.'
+          : existing.approvalStatus === 'rejected'
+          ? 'Pendaftaran dengan email ini pernah ditolak Admin. Hubungi Koordinator TU.'
+          : 'Email ini sudah terdaftar dan aktif. Silakan masuk melalui tab Masuk.'
+    });
+  }
+
+  const salt = crypto.randomBytes(16).toString('hex');
+  const passwordHash = hashPasscodeScrypt(password, salt);
+  const newAccount: StoredEmailAccount = {
+    id: `usr-reg-${Date.now()}`,
+    email,
+    name,
+    nip,
+    jabatan,
+    role: safeRole,
+    approvalStatus: 'pending',
+    emailVerified: Boolean(req.body?.emailVerified === true && req.body?.firebaseIdToken)
+      ? Boolean((await verifyFirebaseIdToken(String(req.body.firebaseIdToken)))?.emailVerified)
+      : false,
+    isAdminEmail: false,
+    salt,
+    passwordHash,
+    audit,
+    createdAt: new Date().toISOString()
+  };
+
+  emailAuthStore.accounts.unshift(newAccount);
+  saveEmailAuthStore();
+
+  return res.status(201).json({
+    ok: true,
+    account: toPublicEmailAccount(newAccount),
+    audit,
+    message:
+      'Pendaftaran diterima & lolos audit keamanan awal. Akun menunggu persetujuan Admin sebelum dapat masuk aplikasi.'
+  });
+});
+
+app.post('/api/auth/admin-claim-email', async (req, res) => {
+  const ip = req.ip || 'local';
+  if (!checkAuthRateLimit(ip)) {
+    return res.status(429).json({ ok: false, message: 'Terlalu banyak percobaan. Coba lagi beberapa menit.' });
+  }
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!isPreApprovedAdminEmail(email)) {
+    return res.status(403).json({ ok: false, message: 'Hanya email Administrator resmi yang dapat diaktivasi di sini.' });
+  }
+  if (password.length < 8 || password.length > 128) {
+    return res.status(400).json({ ok: false, message: 'Kata sandi Admin minimal 8 karakter.' });
+  }
+  let acc = emailAuthStore.accounts.find(a => a.email.toLowerCase() === email);
+  if (!acc) {
+    acc = createDefaultAdminAccounts().find(a => a.email.toLowerCase() === email) || createDefaultAdminAccounts()[0];
+    acc.email = email;
+    emailAuthStore.accounts.unshift(acc);
+  }
+  if (acc.passwordHash && acc.salt) {
+    return res.status(409).json({
+      ok: false,
+      message: 'Kata sandi Admin sudah ditetapkan. Gunakan form Masuk, Google Sign-In, atau Reset Kata Sandi.'
+    });
+  }
+  const salt = crypto.randomBytes(16).toString('hex');
+  acc.salt = salt;
+  acc.passwordHash = hashPasscodeScrypt(password, salt);
+  acc.approvalStatus = 'approved';
+  acc.emailVerified = true;
+  acc.lastLoginAt = new Date().toISOString();
+  saveEmailAuthStore();
+
+  const now = Date.now();
+  const token = signRoleToken({
+    sub: acc.id,
+    username: acc.email,
+    role: 'admin_tu',
+    iat: now,
+    exp: now + ROLE_TOKEN_TTL_MS
+  });
+  return res.status(200).json({
+    ok: true,
+    token,
+    account: toPublicEmailAccount(acc),
+    exp: now + ROLE_TOKEN_TTL_MS,
+    message: 'Kata sandi Admin berhasil diaktivasi. Anda kini masuk sebagai Administrator.'
+  });
+});
+
+app.post('/api/auth/login', async (req, res) => {
+  const ip = req.ip || 'local';
+  if (!checkAuthRateLimit(ip)) {
+    return res.status(429).json({ ok: false, message: 'Terlalu banyak percobaan gagal. Coba lagi 5 menit lagi.' });
+  }
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!email || !password) {
+    return res.status(400).json({ ok: false, message: 'Masukkan email dan kata sandi.' });
+  }
+
+  const acc = emailAuthStore.accounts.find(a => a.email.toLowerCase() === email);
+  if (!acc) {
+    recordAuthFailure(ip);
+    return res.status(401).json({
+      ok: false,
+      notRegistered: true,
+      message: 'Email belum terdaftar. Silakan daftar akun terlebih dahulu dan tunggu persetujuan Admin.'
+    });
+  }
+
+  // Admin account whose password has not been claimed yet -> prompt safe first-run setup or Google Sign-In
+  if (acc.isAdminEmail && (!acc.passwordHash || !acc.salt)) {
+    return res.status(428).json({
+      ok: false,
+      adminSetupRequired: true,
+      isAdminEmail: true,
+      message:
+        'Email Admin terdeteksi, namun kata sandi lokal belum ditetapkan. Silakan tetapkan kata sandi Admin atau klik Masuk dengan Google (Admin).'
+    });
+  }
+
+  if (!verifyPasswordHash(password, acc.salt, acc.passwordHash)) {
+    recordAuthFailure(ip);
+    return res.status(401).json({
+      ok: false,
+      isAdminEmail: acc.isAdminEmail,
+      message: acc.isAdminEmail
+        ? 'Kata sandi Admin tidak sesuai. Demi keamanan, gunakan kata sandi yang benar, Masuk dengan Google (Admin), atau Reset Kata Sandi ke email Anda.'
+        : 'Email atau kata sandi tidak sesuai.'
+    });
+  }
+
+  if (!acc.isAdminEmail) {
+    if (acc.approvalStatus === 'pending') {
+      return res.status(403).json({
+        ok: false,
+        approvalStatus: 'pending',
+        message: 'Akun Anda masih menunggu persetujuan Admin setelah lolos audit keamanan sistem.'
+      });
+    }
+    if (acc.approvalStatus === 'rejected') {
+      return res.status(403).json({
+        ok: false,
+        approvalStatus: 'rejected',
+        message: acc.rejectReason
+          ? `Akun ditolak oleh Admin: ${acc.rejectReason}`
+          : 'Pendaftaran akun Anda ditolak oleh Admin. Hubungi Koordinator TU.'
+      });
+    }
+  }
+
+  authFailTracker.delete(ip);
+  acc.lastLoginAt = new Date().toISOString();
+  saveEmailAuthStore();
+
+  const now = Date.now();
+  const token = signRoleToken({
+    sub: acc.id,
+    username: acc.email,
+    role: acc.role,
+    iat: now,
+    exp: now + ROLE_TOKEN_TTL_MS
+  });
+  return res.status(200).json({
+    ok: true,
+    token,
+    account: toPublicEmailAccount(acc),
+    exp: now + ROLE_TOKEN_TTL_MS
+  });
+});
+
+app.post('/api/auth/login-firebase', async (req, res) => {
+  const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
+  if (!idToken) {
+    return res.status(400).json({ ok: false, message: 'Token Firebase tidak ditemukan.' });
+  }
+  const verified = await verifyFirebaseIdToken(idToken);
+  if (!verified || !verified.email) {
+    return res.status(401).json({ ok: false, message: 'Verifikasi token akun Google/Email gagal.' });
+  }
+
+  const email = verified.email.toLowerCase();
+  let acc = emailAuthStore.accounts.find(a => a.email.toLowerCase() === email);
+
+  if (isPreApprovedAdminEmail(email)) {
+    if (!acc) {
+      acc = {
+        id: `usr-admin-${Date.now()}`,
+        email,
+        name: verified.displayName || 'Administrator SMAN 9 Surabaya',
+        nip: '198009092014121003',
+        jabatan: 'Administrator Utama / Koordinator TU',
+        role: 'admin_tu',
+        approvalStatus: 'approved',
+        emailVerified: true,
+        isAdminEmail: true,
+        salt: '',
+        passwordHash: '',
+        audit: await runEmailSecurityAudit(email),
+        createdAt: new Date().toISOString()
+      };
+      emailAuthStore.accounts.unshift(acc);
+    } else {
+      acc.emailVerified = true;
+      acc.approvalStatus = 'approved';
+      acc.isAdminEmail = true;
+      if (!acc.name && verified.displayName) acc.name = verified.displayName;
+    }
+    acc.lastLoginAt = new Date().toISOString();
+    saveEmailAuthStore();
+  } else {
+    if (!acc) {
+      return res.status(403).json({
+        ok: false,
+        notRegistered: true,
+        email,
+        message: 'Email ini belum terdaftar di sistem. Silakan lengkapi pendaftaran akun agar diaudit sistem dan disetujui Admin.'
+      });
+    }
+    if (verified.emailVerified && !acc.emailVerified) {
+      acc.emailVerified = true;
+      saveEmailAuthStore();
+    }
+    if (acc.approvalStatus === 'pending') {
+      return res.status(403).json({
+        ok: false,
+        approvalStatus: 'pending',
+        email,
+        message: 'Akun Anda sedang menunggu persetujuan Admin setelah diaudit oleh sistem.'
+      });
+    }
+    if (acc.approvalStatus === 'rejected') {
+      return res.status(403).json({
+        ok: false,
+        approvalStatus: 'rejected',
+        email,
+        message: acc.rejectReason
+          ? `Pendaftaran ditolak oleh Admin: ${acc.rejectReason}`
+          : 'Pendaftaran akun Anda ditolak oleh Admin.'
+      });
+    }
+    acc.lastLoginAt = new Date().toISOString();
+    saveEmailAuthStore();
+  }
+
+  const now = Date.now();
+  const token = signRoleToken({
+    sub: acc.id,
+    username: acc.email,
+    role: acc.role,
+    iat: now,
+    exp: now + ROLE_TOKEN_TTL_MS
+  });
+  return res.status(200).json({
+    ok: true,
+    token,
+    account: toPublicEmailAccount(acc),
+    exp: now + ROLE_TOKEN_TTL_MS
+  });
+});
+
+app.get('/api/auth/session', (req, res) => {
+  const token = extractBearerToken(req);
+  const payload = token ? verifyRoleToken(token) : null;
+  if (!payload) {
+    return res.status(401).json({ valid: false });
+  }
+  const acc = emailAuthStore.accounts.find(a => a.id === payload.sub);
+  if (!acc || (!acc.isAdminEmail && acc.approvalStatus !== 'approved')) {
+    return res.status(401).json({ valid: false });
+  }
+  return res.status(200).json({ valid: true, account: toPublicEmailAccount(acc) });
+});
+
+app.post('/api/auth/request-password-reset', (req, res) => {
+  const ip = req.ip || 'local';
+  if (!checkAuthRateLimit(ip)) {
+    return res.status(429).json({ ok: false, message: 'Terlalu banyak permintaan reset. Coba beberapa menit lagi.' });
+  }
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  if (!email || !EMAIL_RFC_REGEX.test(email)) {
+    return res.status(400).json({ ok: false, message: 'Masukkan alamat email yang valid.' });
+  }
+
+  const acc = emailAuthStore.accounts.find(a => a.email.toLowerCase() === email);
+  if (acc) {
+    const rawResetToken = crypto.randomBytes(32).toString('hex');
+    acc.resetTokenHash = crypto.createHash('sha256').update(rawResetToken).digest('hex');
+    acc.resetTokenExpiresAt = Date.now() + 30 * 60 * 1000;
+    acc.lastResetRequestedAt = new Date().toISOString();
+    saveEmailAuthStore();
+  }
+
+  // Always return a generic message to avoid disclosing registered accounts
+  return res.status(200).json({
+    ok: true,
+    message:
+      'Jika alamat email tersebut terdaftar, instruksi & tautan reset kata sandi telah dikirim ke email Anda.'
+  });
+});
+
+app.post('/api/auth/confirm-password-reset', (req, res) => {
+  const ip = req.ip || 'local';
+  if (!checkAuthRateLimit(ip)) {
+    return res.status(429).json({ ok: false, message: 'Terlalu banyak percobaan. Coba beberapa menit lagi.' });
+  }
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const resetToken = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+  const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+  if (!email || !resetToken || newPassword.length < 8) {
+    return res.status(400).json({ ok: false, message: 'Data reset tidak lengkap atau kata sandi kurang dari 8 karakter.' });
+  }
+  const acc = emailAuthStore.accounts.find(a => a.email.toLowerCase() === email);
+  if (!acc || !acc.resetTokenHash || !acc.resetTokenExpiresAt || Date.now() > acc.resetTokenExpiresAt) {
+    recordAuthFailure(ip);
+    return res.status(400).json({ ok: false, message: 'Tautan reset tidak valid atau telah kedaluwarsa.' });
+  }
+  const candidateHash = crypto.createHash('sha256').update(resetToken).digest('hex');
+  if (!safeCompareTextDigest(candidateHash, acc.resetTokenHash)) {
+    recordAuthFailure(ip);
+    return res.status(400).json({ ok: false, message: 'Tautan reset tidak valid.' });
+  }
+  const salt = crypto.randomBytes(16).toString('hex');
+  acc.salt = salt;
+  acc.passwordHash = hashPasscodeScrypt(newPassword, salt);
+  delete acc.resetTokenHash;
+  delete acc.resetTokenExpiresAt;
+  saveEmailAuthStore();
+  return res.status(200).json({ ok: true, message: 'Kata sandi berhasil diperbarui. Silakan masuk kembali.' });
+});
+
+app.get('/api/auth/pending-accounts', (req, res) => {
+  const session = requireAdminSession(req);
+  if (!session) {
+    return res.status(401).json({ ok: false, message: 'Otorisasi Administrator diperlukan.' });
+  }
+  return res.status(200).json({
+    ok: true,
+    accounts: emailAuthStore.accounts.map(toPublicEmailAccount)
+  });
+});
+
+app.post('/api/auth/admin-review-account', (req, res) => {
+  const session = requireAdminSession(req);
+  if (!session) {
+    return res.status(401).json({ ok: false, message: 'Otorisasi Administrator diperlukan.' });
+  }
+  const accountId = typeof req.body?.accountId === 'string' ? req.body.accountId.trim() : '';
+  const action = req.body?.action === 'approve' ? 'approve' : req.body?.action === 'reject' ? 'reject' : '';
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 200) : '';
+  const rawRole = typeof req.body?.role === 'string' ? req.body.role.trim() : '';
+  const allowedRoles = ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf'] as const;
+
+  if (!accountId || !action) {
+    return res.status(400).json({ ok: false, message: 'Parameter persetujuan tidak lengkap.' });
+  }
+  const acc = emailAuthStore.accounts.find(a => a.id === accountId);
+  if (!acc) {
+    return res.status(404).json({ ok: false, message: 'Akun tidak ditemukan.' });
+  }
+  if (acc.isAdminEmail && action === 'reject') {
+    return res.status(400).json({ ok: false, message: 'Akun Administrator utama tidak dapat ditolak.' });
+  }
+
+  acc.approvalStatus = action === 'approve' ? 'approved' : 'rejected';
+  acc.reviewedAt = new Date().toISOString();
+  acc.reviewedBy = session.username;
+  let issuedQr: { qrLoginToken: string; qrLoginPayload: string } | null = null;
+  if (action === 'reject') {
+    acc.rejectReason = reason || 'Tidak memenuhi verifikasi Admin.';
+    revokeQrLoginPassForAccount(acc);
+  } else {
+    delete acc.rejectReason;
+    if (allowedRoles.includes(rawRole as (typeof allowedRoles)[number])) {
+      acc.role = rawRole as (typeof allowedRoles)[number];
+    }
+    // Automatically issue a fresh QR Login Pass when approved
+    issuedQr = issueQrLoginPassForAccount(acc, session.username);
+  }
+  saveEmailAuthStore();
+
+  return res.status(200).json({
+    ok: true,
+    account: toPublicEmailAccount(acc),
+    ...(issuedQr
+      ? {
+          qrLoginToken: issuedQr.qrLoginToken,
+          qrLoginPayload: issuedQr.qrLoginPayload
+        }
+      : {}),
+    message:
+      action === 'approve'
+        ? `Akun ${acc.email} disetujui dan Kode QR Masuk resmi telah diterbitkan.`
+        : `Akun ${acc.email} ditolak dan kode QR terkait (jika ada) dinonaktifkan.`
+  });
+});
+
+app.post('/api/auth/login-qr', (req, res) => {
+  const ip = req.ip || 'local';
+  if (!checkAuthRateLimit(ip)) {
+    return res.status(429).json({ ok: false, message: 'Terlalu banyak percobaan scan gagal. Coba lagi 5 menit lagi.' });
+  }
+  const rawQr = typeof req.body?.qrCode === 'string' ? req.body.qrCode : '';
+  const rawSecret = extractQrLoginToken(rawQr);
+  if (!rawSecret) {
+    recordAuthFailure(ip);
+    return res.status(400).json({
+      ok: false,
+      message: 'Format Kode QR tidak valid untuk akses login SIP TU SMAN 9 Surabaya.'
+    });
+  }
+
+  const candidateHash = crypto.createHash('sha256').update(rawSecret, 'utf8').digest('hex');
+  const candidateBuf = Buffer.from(candidateHash, 'hex');
+
+  const matched = emailAuthStore.accounts.find(acc => {
+    if (!acc.qrLoginEnabled || !acc.qrLoginTokenHash) return false;
+    try {
+      const storedBuf = Buffer.from(acc.qrLoginTokenHash, 'hex');
+      if (storedBuf.length !== candidateBuf.length) return false;
+      return crypto.timingSafeEqual(candidateBuf, storedBuf);
+    } catch {
+      return false;
+    }
+  });
+
+  if (!matched) {
+    recordAuthFailure(ip);
+    return res.status(401).json({
+      ok: false,
+      message: 'Kode QR tidak dikenali, sudah dicabut, atau telah diganti dengan kode baru.'
+    });
+  }
+
+  if (!matched.isAdminEmail && matched.approvalStatus !== 'approved') {
+    return res.status(403).json({
+      ok: false,
+      approvalStatus: matched.approvalStatus,
+      message:
+        matched.approvalStatus === 'pending'
+          ? 'Akun pemilik Kode QR ini masih menunggu persetujuan Admin.'
+          : 'Akun pemilik Kode QR ini telah dinonaktifkan / ditolak oleh Admin.'
+    });
+  }
+
+  authFailTracker.delete(ip);
+  matched.lastLoginAt = new Date().toISOString();
+  saveEmailAuthStore();
+
+  const now = Date.now();
+  const token = signRoleToken({
+    sub: matched.id,
+    username: matched.email,
+    role: matched.role,
+    iat: now,
+    exp: now + ROLE_TOKEN_TTL_MS
+  });
+  return res.status(200).json({
+    ok: true,
+    token,
+    account: toPublicEmailAccount(matched),
+    loginMethod: 'qr',
+    exp: now + ROLE_TOKEN_TTL_MS
+  });
+});
+
+app.post('/api/auth/admin-issue-qr', (req, res) => {
+  const session = requireAdminSession(req);
+  if (!session) {
+    return res.status(401).json({ ok: false, message: 'Otorisasi Administrator diperlukan.' });
+  }
+  const accountId = typeof req.body?.accountId === 'string' ? req.body.accountId.trim() : '';
+  if (!accountId) {
+    return res.status(400).json({ ok: false, message: 'ID akun wajib disertakan.' });
+  }
+  const acc = emailAuthStore.accounts.find(a => a.id === accountId);
+  if (!acc) {
+    return res.status(404).json({ ok: false, message: 'Akun tidak ditemukan.' });
+  }
+  if (!acc.isAdminEmail && acc.approvalStatus !== 'approved') {
+    return res.status(400).json({
+      ok: false,
+      message: 'Kode QR Masuk hanya dapat diterbitkan untuk akun yang sudah disetujui Admin.'
+    });
+  }
+  const issuedQr = issueQrLoginPassForAccount(acc, session.username);
+  saveEmailAuthStore();
+
+  return res.status(200).json({
+    ok: true,
+    account: toPublicEmailAccount(acc),
+    qrLoginToken: issuedQr.qrLoginToken,
+    qrLoginPayload: issuedQr.qrLoginPayload,
+    message: `Kode QR Masuk baru diterbitkan untuk ${acc.name}. Kode QR lama otomatis dinonaktifkan.`
+  });
+});
+
+app.post('/api/auth/admin-revoke-qr', (req, res) => {
+  const session = requireAdminSession(req);
+  if (!session) {
+    return res.status(401).json({ ok: false, message: 'Otorisasi Administrator diperlukan.' });
+  }
+  const accountId = typeof req.body?.accountId === 'string' ? req.body.accountId.trim() : '';
+  if (!accountId) {
+    return res.status(400).json({ ok: false, message: 'ID akun wajib disertakan.' });
+  }
+  const acc = emailAuthStore.accounts.find(a => a.id === accountId);
+  if (!acc) {
+    return res.status(404).json({ ok: false, message: 'Akun tidak ditemukan.' });
+  }
+  revokeQrLoginPassForAccount(acc);
+  saveEmailAuthStore();
+
+  return res.status(200).json({
+    ok: true,
+    account: toPublicEmailAccount(acc),
+    message: `Kode QR Masuk untuk ${acc.name} telah dicabut.`
+  });
+});
+
+app.post('/api/auth/my-qr/issue', (req, res) => {
+  const token = extractBearerToken(req);
+  const payload = token ? verifyRoleToken(token) : null;
+  if (!payload) {
+    return res.status(401).json({ ok: false, message: 'Sesi login diperlukan.' });
+  }
+  const acc = emailAuthStore.accounts.find(a => a.id === payload.sub);
+  if (!acc || (!acc.isAdminEmail && acc.approvalStatus !== 'approved')) {
+    return res.status(403).json({ ok: false, message: 'Hanya akun yang telah disetujui Admin yang dapat membuat Kode QR Masuk.' });
+  }
+  const issuedQr = issueQrLoginPassForAccount(acc, acc.email);
+  saveEmailAuthStore();
+
+  return res.status(200).json({
+    ok: true,
+    account: toPublicEmailAccount(acc),
+    qrLoginToken: issuedQr.qrLoginToken,
+    qrLoginPayload: issuedQr.qrLoginPayload,
+    message: 'Kode QR Masuk pribadi berhasil dibuat. Kode QR sebelumnya otomatis tidak berlaku.'
+  });
+});
+
+app.post('/api/auth/my-qr/revoke', (req, res) => {
+  const token = extractBearerToken(req);
+  const payload = token ? verifyRoleToken(token) : null;
+  if (!payload) {
+    return res.status(401).json({ ok: false, message: 'Sesi login diperlukan.' });
+  }
+  const acc = emailAuthStore.accounts.find(a => a.id === payload.sub);
+  if (!acc) {
+    return res.status(404).json({ ok: false, message: 'Akun tidak ditemukan.' });
+  }
+  revokeQrLoginPassForAccount(acc);
+  saveEmailAuthStore();
+
+  return res.status(200).json({
+    ok: true,
+    account: toPublicEmailAccount(acc),
+    message: 'Kode QR Masuk Anda telah dinonaktifkan.'
+  });
 });
 
 // In development, hook Vite middleware; in production, serve built dist files

@@ -21,7 +21,8 @@ import {
   LogOut,
   PanelTopOpen,
   Users,
-  Clock
+  Clock,
+  QrCode
 } from 'lucide-react';
 import type { RepositorySyncStatus } from '../services/repositorySyncService';
 
@@ -44,6 +45,8 @@ interface HeaderProps {
   onOpenCollaboration?: () => void;
   isSubToolbarOpen?: boolean;
   onToggleSubToolbar?: () => void;
+  onOpenMyQrPass?: () => void;
+  onLogoutApp?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -64,7 +67,9 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenRepository,
   onOpenCollaboration,
   isSubToolbarOpen = true,
-  onToggleSubToolbar
+  onToggleSubToolbar,
+  onOpenMyQrPass,
+  onLogoutApp
 }) => {
   // Global search state
   const [searchQuery, setSearchQuery] = useState('');
@@ -665,6 +670,32 @@ export const Header: React.FC<HeaderProps> = ({
              currentUser.role === 'wakasek' ? 'Wakasek' : 'Guru'}
           </span>
         </button>
+
+        {/* Personal QR Login Pass Trigger */}
+        {onOpenMyQrPass && (
+          <button
+            type="button"
+            onClick={onOpenMyQrPass}
+            title="Kode QR Masuk Saya (scan untuk masuk tanpa ketik email)"
+            className="flex items-center gap-1 px-2 py-1 text-xs font-semibold text-sky-200 bg-slate-800 hover:bg-slate-700 hover:text-white rounded-lg border border-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <QrCode className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+            <span className="hidden lg:inline">QR Saya</span>
+          </button>
+        )}
+
+        {/* Logout Application Session Trigger */}
+        {onLogoutApp && (
+          <button
+            type="button"
+            onClick={onLogoutApp}
+            title="Keluar dari sesi login aplikasi"
+            className="flex items-center gap-1 px-2 py-1 text-xs font-semibold text-rose-200 bg-slate-800 hover:bg-rose-900/70 hover:text-white rounded-lg border border-slate-700 hover:border-rose-600 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+            <span className="hidden lg:inline">Keluar</span>
+          </button>
+        )}
 
         {/* Restore Sub-Toolbar button when toolbar is closed */}
         {onToggleSubToolbar && !isSubToolbarOpen && (
