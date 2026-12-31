@@ -6,8 +6,12 @@ import {
   ServiceLetterTypeItem,
   ServicePublicTicketView,
   ServiceSettings,
+  ServiceSurveyRecord,
+  ServiceSurveyReaction,
+  ServiceSurveyStatus,
   ServiceTicketRecord,
-  ServiceTicketStatus
+  ServiceTicketStatus,
+  ServiceTimelinessAnswer
 } from '../types';
 
 export const SERVICE_STATUS_STEPS: ServiceTicketStatus[] = [
@@ -57,6 +61,118 @@ export const buildTicketTrackingUrl = (kodeTiket: string, pin?: string): string 
   url.searchParams.set('tiket', kodeTiket);
   if (pin) url.searchParams.set('pin', pin);
   return url.toString();
+};
+
+const formatDateIdShort = (dateYmd?: string): string => {
+  if (!dateYmd) return '-';
+  const parts = String(dateYmd).slice(0, 10).split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return dateYmd;
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  return d.toLocaleDateString('id-ID', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric'
+  });
+};
+
+export const buildTicketWhatsAppMessage = (params: {
+  mode: 'issued' | 'status_updated';
+  schoolName?: string;
+  ticket: {
+    kodeTiket: string;
+    jenisSuratNama: string;
+    pemohonNama: string;
+    pemohonTipe?: string;
+    status: ServiceTicketStatus;
+    estimasiHariKerja: number;
+    estimasiSelesaiTanggal: string;
+    nomorSuratHasil?: string;
+    waktuPengambilanInfo?: string;
+    lokasiPengambilan?: string;
+    catatanPublik?: string;
+  };
+  pin?: string;
+  jamLayanan?: string;
+}): string => {
+  const { mode, ticket, pin, jamLayanan } = params;
+  const school = (params.schoolName || 'UPT SMA Negeri 9 Surabaya').trim();
+  const trackUrl = buildTicketTrackingUrl(ticket.kodeTiket, pin);
+  const surveyUrl =
+    typeof window !== 'undefined'
+      ? (() => {
+          const u = new URL(window.location.origin + window.location.pathname);
+          u.searchParams.set('portal', 'survei-tu');
+          u.searchParams.set('tiket', ticket.kodeTiket);
+          return u.toString();
+        })()
+      : '';
+
+  const lines: string[] = [];
+
+  if (mode === 'issued') {
+    lines.push(`*BUKTI TIKET PELAYANAN SURAT — ${school.toUpperCase()}*`);
+    lines.push('');
+    lines.push(`Halo *${ticket.pemohonNama}*, permohonan surat Anda telah *DITERIMA* oleh Tata Usaha.`);
+  } else {
+    lines.push(`*UPDATE STATUS PELAYANAN SURAT — ${school.toUpperCase()}*`);
+    lines.push('');
+    if (ticket.status === 'Siap Diambil') {
+      lines.push(`Halo *${ticket.pemohonNama}*, kabar baik! Surat Anda sudah *SELESAI & SIAP DIAMBIL*.`);
+    } else if (ticket.status === 'Sudah Diambil') {
+      lines.push(`Halo *${ticket.pemohonNama}*, terima kasih. Dokumen surat Anda tercatat *SUDAH DIAMBIL*.`);
+    } else if (ticket.status === 'Perlu Perbaikan') {
+      lines.push(`Halo *${ticket.pemohonNama}*, permohonan surat Anda *MEMERLUKAN PERBAIKAN / KELENGKAPAN*.`);
+    } else if (ticket.status === 'Ditolak') {
+      lines.push(`Halo *${ticket.pemohonNama}*, mohon maaf permohonan surat Anda saat ini berstatus *DITOLAK*.`);
+    } else {
+      lines.push(`Halo *${ticket.pemohonNama}*, status tiket pelayanan surat Anda telah diperbarui.`);
+    }
+  }
+
+  lines.push('');
+  lines.push(`• Kode Tiket : *${ticket.kodeTiket}*`);
+  if (pin) {
+    lines.push(`• PIN Lacak  : *${pin}*`);
+  }
+  lines.push(`• Jenis Surat: ${ticket.jenisSuratNama}`);
+  lines.push(`• Status     : *${ticket.status}*`);
+  lines.push(`• SLA/Estimasi: ${ticket.estimasiHariKerja} hari kerja`);
+  lines.push(`• Target Selesai: ${formatDateIdShort(ticket.estimasiSelesaiTanggal)}`);
+
+  if (ticket.nomorSuratHasil) {
+    lines.push(`• No. Surat Hasil: ${ticket.nomorSuratHasil}`);
+  }
+  if (ticket.status === 'Siap Diambil' || ticket.waktuPengambilanInfo) {
+    lines.push(
+      `• Jadwal Ambil: ${ticket.waktuPengambilanInfo || jamLayanan || 'Pada jam layanan Tata Usaha'}`
+    );
+  }
+  if (ticket.lokasiPengambilan) {
+    lines.push(`• Lokasi Ambil: ${ticket.lokasiPengambilan}`);
+  }
+  if (ticket.catatanPublik) {
+    lines.push('');
+    lines.push(`Catatan Petugas TU:`);
+    lines.push(ticket.catatanPublik);
+  }
+
+  if (trackUrl) {
+    lines.push('');
+    lines.push('Cek progres & chat langsung dengan petugas TU:');
+    lines.push(trackUrl);
+  }
+
+  if ((ticket.status === 'Siap Diambil' || ticket.status === 'Sudah Diambil') && surveyUrl) {
+    lines.push('');
+    lines.push('Mohon kesediaan memberi nilai, saran & harapan pelayanan TU:');
+    lines.push(surveyUrl);
+  }
+
+  lines.push('');
+  lines.push(`_Pesan otomatis Bagian Pelayanan Tata Usaha ${school}_`);
+
+  return lines.join('\n');
 };
 
 export const formatShortTime = (iso?: string): string => {
@@ -362,3 +478,168 @@ export const exportServiceTicketsToExcel = (tickets: ServiceTicketRecord[]): voi
   XLSX.utils.book_append_sheet(wb, ws, 'Tiket Pelayanan Surat');
   XLSX.writeFile(wb, `Rekap_Pelayanan_Surat_${new Date().toISOString().slice(0, 10)}.xlsx`);
 };
+
+// ================= SURVEI KEPUASAN, SARAN & REAKSI TU (SCAN QR / BARCODE) =================
+
+export const SURVEY_REACTIONS: ServiceSurveyReaction[] = [
+  'Sangat Puas',
+  'Puas',
+  'Cukup',
+  'Kurang',
+  'Tidak Puas'
+];
+
+export const SURVEY_TIMELINESS_OPTIONS: ServiceTimelinessAnswer[] = [
+  'Lebih Cepat',
+  'Tepat Waktu',
+  'Terlambat'
+];
+
+export const SURVEY_REACTION_SCORE: Record<ServiceSurveyReaction, number> = {
+  'Sangat Puas': 5,
+  Puas: 4,
+  Cukup: 3,
+  Kurang: 2,
+  'Tidak Puas': 1
+};
+
+export const SURVEY_REACTION_STYLE: Record<
+  ServiceSurveyReaction,
+  { badge: string; bar: string; cardActive: string; emoji: string }
+> = {
+  'Sangat Puas': {
+    badge: 'bg-emerald-50 text-emerald-800 border-emerald-300',
+    bar: 'bg-emerald-500',
+    cardActive: 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-300 text-emerald-950',
+    emoji: '😄'
+  },
+  Puas: {
+    badge: 'bg-sky-50 text-sky-800 border-sky-300',
+    bar: 'bg-sky-500',
+    cardActive: 'bg-sky-50 border-sky-500 ring-2 ring-sky-300 text-sky-950',
+    emoji: '🙂'
+  },
+  Cukup: {
+    badge: 'bg-amber-50 text-amber-800 border-amber-300',
+    bar: 'bg-amber-500',
+    cardActive: 'bg-amber-50 border-amber-500 ring-2 ring-amber-300 text-amber-950',
+    emoji: '😐'
+  },
+  Kurang: {
+    badge: 'bg-orange-50 text-orange-800 border-orange-300',
+    bar: 'bg-orange-500',
+    cardActive: 'bg-orange-50 border-orange-500 ring-2 ring-orange-300 text-orange-950',
+    emoji: '🙁'
+  },
+  'Tidak Puas': {
+    badge: 'bg-rose-50 text-rose-800 border-rose-300',
+    bar: 'bg-rose-500',
+    cardActive: 'bg-rose-50 border-rose-500 ring-2 ring-rose-300 text-rose-950',
+    emoji: '😞'
+  }
+};
+
+export const buildSurveyPortalUrl = (kodeTiket?: string): string => {
+  if (typeof window === 'undefined') return '';
+  const url = new URL(window.location.origin + window.location.pathname);
+  url.searchParams.set('portal', 'survei-tu');
+  if (kodeTiket && kodeTiket.trim()) {
+    url.searchParams.set('tiket', kodeTiket.trim().toUpperCase());
+  }
+  return url.toString();
+};
+
+export async function submitServiceSurvey(payload: {
+  kodeTiketTerkait?: string;
+  layananNama: string;
+  anonim: boolean;
+  namaResponden: string;
+  peranResponden: ServiceApplicantType;
+  kelasAtauUnit?: string;
+  noHp?: string;
+  reaksiUmum: ServiceSurveyReaction;
+  ratingKetepatan: number;
+  ratingKecepatan: number;
+  ratingKeramahan: number;
+  sesuaiEstimasi: ServiceTimelinessAnswer;
+  saranMasukan: string;
+  harapan: string;
+}): Promise<ServiceSurveyRecord> {
+  const res = await fetch('/api/pelayanan-surat/surveys', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (!res.ok || !data.ok) {
+    throw new Error(data.message || 'Gagal mengirim survei pelayanan.');
+  }
+  return data.survey;
+}
+
+export async function fetchAdminSurveys(): Promise<ServiceSurveyRecord[]> {
+  const res = await fetch('/api/pelayanan-surat/admin/surveys');
+  const data = await res.json();
+  if (!res.ok || !data.ok) {
+    throw new Error(data.message || 'Gagal memuat data survei pelayanan.');
+  }
+  return data.surveys;
+}
+
+export async function updateAdminSurvey(
+  id: string,
+  patch: Partial<{
+    statusTindakLanjut: ServiceSurveyStatus;
+    catatanTindakLanjut: string;
+    petugasPenindak: string;
+  }>
+): Promise<ServiceSurveyRecord> {
+  const res = await fetch(`/api/pelayanan-surat/admin/surveys/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch)
+  });
+  const data = await res.json();
+  if (!res.ok || !data.ok) {
+    throw new Error(data.message || 'Gagal memperbarui tindak lanjut survei.');
+  }
+  return data.survey;
+}
+
+export async function deleteAdminSurvey(id: string): Promise<void> {
+  const res = await fetch(`/api/pelayanan-surat/admin/surveys/${encodeURIComponent(id)}`, {
+    method: 'DELETE'
+  });
+  const data = await res.json();
+  if (!res.ok || !data.ok) {
+    throw new Error(data.message || 'Gagal menghapus data survei.');
+  }
+}
+
+export const exportSurveysToExcel = (surveys: ServiceSurveyRecord[]): void => {
+  const rows = surveys.map((s, i) => ({
+    No: i + 1,
+    'Kode Survei': s.kodeSurvei,
+    Tanggal: formatDateTimeId(s.createdAt),
+    'Tiket Terkait': s.kodeTiketTerkait || '-',
+    Layanan: s.layananNama,
+    Responden: s.namaResponden,
+    Peran: s.peranResponden,
+    'Kelas/Unit': s.kelasAtauUnit || '-',
+    'No. HP': s.noHp || '-',
+    'Reaksi Umum': s.reaksiUmum,
+    'Ketepatan (1-5)': s.ratingKetepatan,
+    'Kecepatan (1-5)': s.ratingKecepatan,
+    'Keramahan (1-5)': s.ratingKeramahan,
+    'Sesuai Estimasi': s.sesuaiEstimasi,
+    'Saran & Masukan': s.saranMasukan || '-',
+    'Harapan ke Depan': s.harapan || '-',
+    'Status Tindak Lanjut': s.statusTindakLanjut,
+    'Catatan Tindak Lanjut': s.catatanTindakLanjut || '-'
+  }));
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.json_to_sheet(rows);
+  XLSX.utils.book_append_sheet(wb, ws, 'Survei Kepuasan TU');
+  XLSX.writeFile(wb, `Rekap_Survei_Pelayanan_TU_${new Date().toISOString().slice(0, 10)}.xlsx`);
+};
+

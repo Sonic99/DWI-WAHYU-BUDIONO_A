@@ -1264,6 +1264,208 @@ app.post('/api/ai/analyze-transcript', express.json({ limit: '5mb' }), async (re
   }
 });
 
+// Endpoint: AI Document Scanner — Auto-Detect Sudut Kertas, OCR & Perapihan Dokumen Dinas (gemini-helium)
+app.post('/api/ai/scan-document-tidy', express.json({ limit: '45mb' }), async (req, res) => {
+  try {
+    if (!ai) {
+      return res.status(503).json({
+        success: false,
+        error: 'Layanan AI belum dikonfigurasi pada server.'
+      });
+    }
+
+    const mode = String(req.body?.mode || 'tidy-official');
+    const paperSize = req.body?.paperSize === 'F4' ? 'F4' : 'A4';
+    const documentHint = String(req.body?.documentHint || '').trim().slice(0, 300);
+    const rawImages = Array.isArray(req.body?.images) ? req.body.images : [];
+
+    if (rawImages.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'Minimal satu gambar dokumen harus dikirim.'
+      });
+    }
+
+    const imageBlocks = rawImages.slice(0, 6).map((img: any) => {
+      const mimeType = String(img?.mimeType || 'image/jpeg').startsWith('image/')
+        ? String(img.mimeType)
+        : 'image/jpeg';
+      const data = String(img?.dataBase64 || '').replace(/^data:image\/[^;]+;base64,/, '');
+      return {
+        type: 'image' as const,
+        mime_type: mimeType,
+        data
+      };
+    });
+
+    if (imageBlocks.some((b: any) => !b.data)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Data gambar base64 tidak valid.'
+      });
+    }
+
+    if (mode === 'auto-detect-corners') {
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        store: false,
+        generation_config: { thinking_level: 'low' },
+        system_instruction:
+          'Anda adalah mesin deteksi batas halaman dokumen presisi tinggi. Tugas Anda mendeteksi 4 titik sudut lembaran kertas dokumen utama dalam koordinat ternormalisasi 0 hingga 1000 (x: 0 kiri..1000 kanan, y: 0 atas..1000 bawah). Urutan titik wajib: [topLeft, topRight, bottomRight, bottomLeft]. Jika kertas sudah memenuhi bingkai, gunakan batas tepi kertas paling akurat. Sarankan juga rotasi searah jarum jam (0, 90, 180, atau 270) agar teks tegak terbaca, serta preset filter scanner terbaik (magic-color untuk dokumen berwarna/stempel/tanda tangan berwarna, bw-crisp untuk teks hitam-putih/fotokopi, atau grayscale untuk abu-abu bersih).',
+        input: [
+          imageBlocks[0],
+          {
+            type: 'text',
+            text: 'Deteksi 4 sudut halaman dokumen utama secara presisi, saran rotasi tegak, dan preset filter scanner terbaik.'
+          }
+        ],
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              topLeft: {
+                type: 'object',
+                properties: { x: { type: 'number' }, y: { type: 'number' } },
+                required: ['x', 'y']
+              },
+              topRight: {
+                type: 'object',
+                properties: { x: { type: 'number' }, y: { type: 'number' } },
+                required: ['x', 'y']
+              },
+              bottomRight: {
+                type: 'object',
+                properties: { x: { type: 'number' }, y: { type: 'number' } },
+                required: ['x', 'y']
+              },
+              bottomLeft: {
+                type: 'object',
+                properties: { x: { type: 'number' }, y: { type: 'number' } },
+                required: ['x', 'y']
+              },
+              rotationCw: { type: 'integer' },
+              recommendedPreset: { type: 'string' },
+              catatan: { type: 'string' }
+            },
+            required: [
+              'topLeft',
+              'topRight',
+              'bottomRight',
+              'bottomLeft',
+              'rotationCw',
+              'recommendedPreset',
+              'catatan'
+            ]
+          }
+        }
+      });
+
+      const jsonText = (interaction.output_text || '').trim();
+      if (!jsonText) {
+        return res.status(500).json({ success: false, error: 'AI tidak mengembalikan deteksi sudut.' });
+      }
+      const parsed = JSON.parse(jsonText);
+      return res.status(200).json({ success: true, mode, detection: parsed });
+    }
+
+    // OCR + Perapihan Dokumen Dinas Resmi (tidy-official / ocr-literal)
+    const isLiteral = mode === 'ocr-literal';
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      store: false,
+      generation_config: { thinking_level: 'medium' },
+      system_instruction: isLiteral
+        ? 'Anda adalah mesin OCR presisi tinggi untuk dokumen dinas pendidikan Indonesia. Salin seluruh teks dari seluruh gambar halaman secara akurat apa adanya (pertahankan angka, tanggal, NIP, NISN, nomor surat, nominal rupiah, tabel, dan susunan paragraf). JANGAN mengarang atau menghilangkan data. Tandai bagian yang benar-benar tidak terbaca dengan [tidak terbaca]. Hasilkan HTML rapi bersih (tanpa tag <html>/<body>/<script>/style event inline) yang siap dibuka di Microsoft Word (.doc) dan dicetak presisi ukuran ' +
+          paperSize +
+          '.'
+        : 'Anda adalah editor tata naskah dinas pendidikan Indonesia sekaligus mesin OCR presisi tinggi. Baca seluruh halaman gambar dokumen dengan sangat teliti, lalu rapikan menjadi dokumen dinas resmi berformat HTML bersih (tanpa <html>, <body>, <script>, atau inline event handler) yang siap diekspor ke Microsoft Word (.doc) dan PDF ukuran ' +
+          paperSize +
+          '. ATURAN KETAT: (1) Pertahankan SEMUA fakta, nama, NIP, NISN, nomor surat, tanggal, nominal, alamat, dan isi pokok dengan presisi 100% — DILARANG mengarang data. (2) Jika ada bagian buram/terpotong, tulis [tidak terbaca]. (3) Rapikan struktur: judul/kop (jika terlihat di gambar), nomor/lampiran/hal/tanggal, paragraf rata kiri-kanan (justify), daftar bernomor/poin rapi, tabel memakai <table border="1" style="border-collapse:collapse;width:100%"> dengan <th>/<td> rapi, serta blok tanda tangan kiri/kanan menggunakan tabel tanpa border. (4) Koreksi salah ketik OCR ringan yang jelas (mis. "l" tertukar "1" atau "O" tertukar "0"). (5) Pisahkan antar halaman berbeda bila perlu dengan <hr /> atau judul halaman.',
+      input: [
+        ...imageBlocks,
+        {
+          type: 'text',
+          text:
+            `Total halaman scan: ${imageBlocks.length}. Ukuran target: ${paperSize}.` +
+            (documentHint ? ` Konteks/petunjuk pengguna: ${documentHint}.` : '') +
+            ' Ekstrak metadata (jika ada), buat ringkasan singkat, beri catatan kualitas hasil scan/saran perapihan, dan hasilkan htmlRapih serta plainText yang akurat dan presisi.'
+        }
+      ],
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            judulDokumen: { type: 'string' },
+            jenisDokumen: { type: 'string' },
+            nomorSurat: { type: 'string' },
+            tanggalSurat: { type: 'string' },
+            pengirim: { type: 'string' },
+            perihal: { type: 'string' },
+            ringkasan: { type: 'string' },
+            catatanKualitas: { type: 'string' },
+            recommendedPreset: { type: 'string' },
+            suggestedFilename: { type: 'string' },
+            htmlRapih: { type: 'string' },
+            plainText: { type: 'string' }
+          },
+          required: [
+            'judulDokumen',
+            'jenisDokumen',
+            'nomorSurat',
+            'tanggalSurat',
+            'pengirim',
+            'perihal',
+            'ringkasan',
+            'catatanKualitas',
+            'recommendedPreset',
+            'suggestedFilename',
+            'htmlRapih',
+            'plainText'
+          ]
+        }
+      }
+    });
+
+    const jsonText = (interaction.output_text || '').trim();
+    if (!jsonText) {
+      return res.status(500).json({
+        success: false,
+        error: 'Layanan AI tidak mengembalikan hasil perapihan dokumen.'
+      });
+    }
+
+    const result = JSON.parse(jsonText);
+    // Light sanitization: strip script/iframe/object/embed tags and inline on* attributes
+    const cleanHtml = String(result.htmlRapih || '')
+      .replace(/<\s*(script|iframe|object|embed|style|link|meta)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
+      .replace(/<\s*(script|iframe|object|embed|link|meta)[^>]*\/?>/gi, '')
+      .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+      .replace(/javascript:/gi, '');
+
+    return res.status(200).json({
+      success: true,
+      mode,
+      model: 'gemini-helium',
+      result: {
+        ...result,
+        htmlRapih: cleanHtml
+      },
+      processedAt: new Date().toISOString()
+    });
+  } catch (err) {
+    console.error('Error /api/ai/scan-document-tidy:', err);
+    const mapped = formatGeminiErrorForClient(err);
+    return res.status(mapped.status).json({
+      success: false,
+      error: mapped.message
+    });
+  }
+});
+
 app.get('/api/presensi/realtime/stream', (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -3005,6 +3207,30 @@ interface PelayananSuratStore {
     createdAt: string;
     updatedAt: string;
   }>;
+  surveyCounter: number;
+  surveys: Array<{
+    id: string;
+    kodeSurvei: string;
+    kodeTiketTerkait?: string;
+    layananNama: string;
+    anonim: boolean;
+    namaResponden: string;
+    peranResponden: string;
+    kelasAtauUnit?: string;
+    noHp?: string;
+    reaksiUmum: 'Sangat Puas' | 'Puas' | 'Cukup' | 'Kurang' | 'Tidak Puas';
+    ratingKetepatan: number;
+    ratingKecepatan: number;
+    ratingKeramahan: number;
+    sesuaiEstimasi: 'Lebih Cepat' | 'Tepat Waktu' | 'Terlambat';
+    saranMasukan: string;
+    harapan: string;
+    statusTindakLanjut: 'Baru' | 'Ditindaklanjuti';
+    catatanTindakLanjut?: string;
+    petugasPenindak?: string;
+    createdAt: string;
+    updatedAt: string;
+  }>;
 }
 
 const DEFAULT_PELAYANAN_CATALOG: PelayananSuratStore['catalog'] = [
@@ -3154,7 +3380,9 @@ function createDefaultPelayananStore(): PelayananSuratStore {
     },
     catalog: DEFAULT_PELAYANAN_CATALOG,
     tickets: [],
-    inquiries: []
+    inquiries: [],
+    surveyCounter: 0,
+    surveys: []
   };
 }
 
@@ -3171,7 +3399,9 @@ function loadPelayananStore() {
           settings: { ...createDefaultPelayananStore().settings, ...(parsed.settings || {}) },
           catalog: Array.isArray(parsed.catalog) && parsed.catalog.length > 0 ? parsed.catalog : DEFAULT_PELAYANAN_CATALOG,
           tickets: Array.isArray(parsed.tickets) ? parsed.tickets : [],
-          inquiries: Array.isArray(parsed.inquiries) ? parsed.inquiries : []
+          inquiries: Array.isArray(parsed.inquiries) ? parsed.inquiries : [],
+          surveyCounter: Number(parsed.surveyCounter) || 0,
+          surveys: Array.isArray(parsed.surveys) ? parsed.surveys : []
         };
       }
     }
@@ -3883,6 +4113,117 @@ app.put('/api/pelayanan-surat/admin/catalog', (req, res) => {
     catalog: pelayananStore.catalog,
     settings: pelayananStore.settings
   });
+});
+
+// Public: Kirim Survei Kepuasan, Saran, Masukan, Harapan & Reaksi Pelayanan TU (Scan Barcode / QR)
+const VALID_SURVEY_REACTIONS = ['Sangat Puas', 'Puas', 'Cukup', 'Kurang', 'Tidak Puas'] as const;
+const VALID_TIMELINESS = ['Lebih Cepat', 'Tepat Waktu', 'Terlambat'] as const;
+
+app.post('/api/pelayanan-surat/surveys', (req, res) => {
+  const b = req.body || {};
+  const reaksiUmum = VALID_SURVEY_REACTIONS.includes(b.reaksiUmum) ? b.reaksiUmum : null;
+  if (!reaksiUmum) {
+    return res.status(400).json({ ok: false, message: 'Pilih reaksi kepuasan pelayanan terlebih dahulu.' });
+  }
+
+  const clampStar = (val: unknown, fallback = 3) => {
+    const n = Math.round(Number(val));
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(1, Math.min(5, n));
+  };
+
+  const anonim = Boolean(b.anonim);
+  const rawName = String(b.namaResponden || '').trim().slice(0, 100);
+  const namaResponden = anonim ? 'Responden Anonim' : rawName || 'Responden Anonim';
+  const peranResponden = String(b.peranResponden || 'Siswa').trim().slice(0, 50);
+  const layananNama = String(b.layananNama || 'Pelayanan Tata Usaha Umum').trim().slice(0, 140);
+  const sesuaiEstimasi = VALID_TIMELINESS.includes(b.sesuaiEstimasi)
+    ? b.sesuaiEstimasi
+    : 'Tepat Waktu';
+  const saranMasukan = String(b.saranMasukan || '').trim().slice(0, 1200);
+  const harapan = String(b.harapan || '').trim().slice(0, 1200);
+
+  pelayananStore.surveyCounter = (pelayananStore.surveyCounter || 0) + 1;
+  const year = new Date().getFullYear();
+  const kodeSurvei = `SRV-${year}-${String(pelayananStore.surveyCounter).padStart(4, '0')}`;
+  const nowIso = new Date().toISOString();
+
+  const record = {
+    id: `srv-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+    kodeSurvei,
+    kodeTiketTerkait: String(b.kodeTiketTerkait || '').trim().toUpperCase().slice(0, 40) || undefined,
+    layananNama,
+    anonim: anonim || !rawName,
+    namaResponden,
+    peranResponden,
+    kelasAtauUnit: anonim ? undefined : String(b.kelasAtauUnit || '').trim().slice(0, 80) || undefined,
+    noHp: anonim ? undefined : String(b.noHp || '').trim().slice(0, 32) || undefined,
+    reaksiUmum,
+    ratingKetepatan: clampStar(b.ratingKetepatan, 4),
+    ratingKecepatan: clampStar(b.ratingKecepatan, 4),
+    ratingKeramahan: clampStar(b.ratingKeramahan, 4),
+    sesuaiEstimasi,
+    saranMasukan,
+    harapan,
+    statusTindakLanjut: 'Baru' as const,
+    createdAt: nowIso,
+    updatedAt: nowIso
+  };
+
+  if (!Array.isArray(pelayananStore.surveys)) pelayananStore.surveys = [];
+  pelayananStore.surveys.unshift(record);
+  savePelayananStore();
+
+  broadcastPelayananEvent('survey:created', { survey: record }, { scope: 'admin' });
+
+  return res.status(201).json({
+    ok: true,
+    survey: record
+  });
+});
+
+// Admin TU: Daftar Survei Kepuasan & Saran
+app.get('/api/pelayanan-surat/admin/surveys', (_req, res) => {
+  return res.status(200).json({
+    ok: true,
+    surveys: Array.isArray(pelayananStore.surveys) ? pelayananStore.surveys : []
+  });
+});
+
+app.patch('/api/pelayanan-surat/admin/surveys/:id', (req, res) => {
+  const id = String(req.params.id || '').trim();
+  const survey = (pelayananStore.surveys || []).find(s => s.id === id);
+  if (!survey) {
+    return res.status(404).json({ ok: false, message: 'Data survei tidak ditemukan.' });
+  }
+  if (req.body?.statusTindakLanjut === 'Baru' || req.body?.statusTindakLanjut === 'Ditindaklanjuti') {
+    survey.statusTindakLanjut = req.body.statusTindakLanjut;
+  }
+  if (typeof req.body?.catatanTindakLanjut === 'string') {
+    survey.catatanTindakLanjut = req.body.catatanTindakLanjut.trim().slice(0, 800);
+  }
+  if (typeof req.body?.petugasPenindak === 'string') {
+    survey.petugasPenindak = req.body.petugasPenindak.trim().slice(0, 100);
+  }
+  survey.updatedAt = new Date().toISOString();
+  savePelayananStore();
+
+  broadcastPelayananEvent('survey:updated', { survey }, { scope: 'admin' });
+  return res.status(200).json({ ok: true, survey });
+});
+
+app.delete('/api/pelayanan-surat/admin/surveys/:id', (req, res) => {
+  const id = String(req.params.id || '').trim();
+  const list = pelayananStore.surveys || [];
+  const idx = list.findIndex(s => s.id === id);
+  if (idx === -1) {
+    return res.status(404).json({ ok: false, message: 'Data survei tidak ditemukan.' });
+  }
+  const removed = list.splice(idx, 1)[0];
+  savePelayananStore();
+
+  broadcastPelayananEvent('survey:deleted', { id: removed.id }, { scope: 'admin' });
+  return res.status(200).json({ ok: true });
 });
 
 // In development, hook Vite middleware; in production, serve built dist files

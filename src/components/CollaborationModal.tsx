@@ -37,6 +37,8 @@ const TAB_LABELS: Record<string, string> = {
   'surat-keluar': 'Surat Keluar',
   'buku-agenda': 'Buku Agenda',
   'pelayanan-surat': 'Pelayanan & Tiket Surat',
+  'survei-layanan-tu': 'Survei & Saran TU',
+  'scanner-dokumen-hd': 'Scanner Dokumen HD (AI)',
   siswa: 'Data Siswa',
   guru: 'Data Guru',
   tendik: 'Data Tendik',

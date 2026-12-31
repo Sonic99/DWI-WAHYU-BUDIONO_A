@@ -2691,4 +2691,37 @@ export interface ServiceInquiryThread {
   updatedAt: string;
 }
 
+export type ServiceSurveyReaction =
+  | 'Sangat Puas'
+  | 'Puas'
+  | 'Cukup'
+  | 'Kurang'
+  | 'Tidak Puas';
 
+export type ServiceTimelinessAnswer = 'Lebih Cepat' | 'Tepat Waktu' | 'Terlambat';
+
+export type ServiceSurveyStatus = 'Baru' | 'Ditindaklanjuti';
+
+export interface ServiceSurveyRecord {
+  id: string;
+  kodeSurvei: string;
+  kodeTiketTerkait?: string;
+  layananNama: string;
+  anonim: boolean;
+  namaResponden: string;
+  peranResponden: ServiceApplicantType;
+  kelasAtauUnit?: string;
+  noHp?: string;
+  reaksiUmum: ServiceSurveyReaction;
+  ratingKetepatan: number; // 1-5
+  ratingKecepatan: number; // 1-5
+  ratingKeramahan: number; // 1-5
+  sesuaiEstimasi: ServiceTimelinessAnswer;
+  saranMasukan: string;
+  harapan: string;
+  statusTindakLanjut: ServiceSurveyStatus;
+  catatanTindakLanjut?: string;
+  petugasPenindak?: string;
+  createdAt: string;
+  updatedAt: string;
+}

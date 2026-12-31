@@ -2,7 +2,11 @@ import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { Printer, X } from 'lucide-react';
 import { SchoolProfile, ServicePublicTicketView, ServiceSettings } from '../types';
-import { buildTicketTrackingUrl, formatDateTimeId } from '../services/pelayananSuratService';
+import {
+  buildSurveyPortalUrl,
+  buildTicketTrackingUrl,
+  formatDateTimeId
+} from '../services/pelayananSuratService';
 import { formatTanggalIndonesia } from '../services/rapatPkbStorage';
 import { OfficialKopSurat } from './OfficialKopSurat';
 
@@ -22,7 +26,9 @@ export const TicketReceiptPrintModal: React.FC<TicketReceiptPrintModalProps> = (
   onClose
 }) => {
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [surveyQrDataUrl, setSurveyQrDataUrl] = useState<string>('');
   const trackUrl = buildTicketTrackingUrl(ticket.kodeTiket, pin);
+  const surveyUrl = buildSurveyPortalUrl(ticket.kodeTiket);
 
   useEffect(() => {
     let active = true;
@@ -37,10 +43,22 @@ export const TicketReceiptPrintModal: React.FC<TicketReceiptPrintModalProps> = (
       .catch(() => {
         if (active) setQrDataUrl('');
       });
+
+    QRCode.toDataURL(surveyUrl || ticket.kodeTiket, {
+      width: 180,
+      margin: 1,
+      errorCorrectionLevel: 'M'
+    })
+      .then(url => {
+        if (active) setSurveyQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setSurveyQrDataUrl('');
+      });
     return () => {
       active = false;
     };
-  }, [trackUrl, ticket.kodeTiket]);
+  }, [trackUrl, surveyUrl, ticket.kodeTiket]);
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/70 flex flex-col print:static print:bg-white print:block">
@@ -177,6 +195,29 @@ export const TicketReceiptPrintModal: React.FC<TicketReceiptPrintModalProps> = (
                 'Simpan bukti tiket ini. Gunakan Kode Tiket dan PIN (atau scan QR di atas) untuk mengecek status penyelesaian dan berdiskusi langsung melalui Chat Bagian Pelayanan Tata Usaha.'}
             </div>
           </div>
+
+          {surveyQrDataUrl && (
+            <div className="mt-4 pt-3 border-t-2 border-dashed border-black/50 flex items-center justify-between gap-4">
+              <div className="text-[11px] leading-snug">
+                <div className="font-black uppercase tracking-wide">
+                  Beri Nilai, Saran &amp; Harapan Pelayanan TU
+                </div>
+                <div className="text-slate-700 mt-0.5">
+                  Setelah surat selesai/diambil, scan barcode di samping untuk menilai{' '}
+                  <strong>ketepatan</strong> &amp; <strong>kecepatan pelayanan</strong> serta
+                  menyampaikan saran dan masukan demi perbaikan layanan kami.
+                </div>
+              </div>
+              <div className="flex flex-col items-center shrink-0">
+                <img
+                  src={surveyQrDataUrl}
+                  alt="QR Survei Pelayanan TU"
+                  className="w-20 h-20 border border-black p-0.5 bg-white"
+                />
+                <span className="text-[8.5px] font-bold mt-0.5 text-center">Scan Survei TU</span>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

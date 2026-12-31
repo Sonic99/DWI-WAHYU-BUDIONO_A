@@ -9,6 +9,7 @@ import {
   MessageCircle,
   Plus,
   Printer,
+  QrCode,
   RefreshCw,
   Save,
   Search,
@@ -31,6 +32,7 @@ import {
 import {
   SERVICE_ALL_STATUSES,
   SERVICE_STATUS_STYLE,
+  buildTicketWhatsAppMessage,
   deleteServiceTicketAdmin,
   exportServiceTicketsToExcel,
   fetchServiceAdminOverview,
@@ -46,13 +48,14 @@ import {
 import { formatTanggalIndonesia } from '../services/rapatPkbStorage';
 import { TicketReceiptPrintModal } from './TicketReceiptPrint';
 import { PelayananSuratPortalView } from './PelayananSuratPortalView';
+import { SurveiPelayananAdminView } from './SurveiPelayananAdminView';
 
 interface PelayananSuratAdminViewProps {
   profile: SchoolProfile;
   currentUser: User | null;
 }
 
-type AdminTab = 'tickets' | 'inbox' | 'catalog' | 'portal';
+type AdminTab = 'tickets' | 'inbox' | 'survey' | 'catalog' | 'portal';
 
 const appendUnique = (
   list: ServiceChatMessage[],
@@ -77,7 +80,18 @@ export const PelayananSuratAdminView: React.FC<PelayananSuratAdminViewProps> = (
   });
   const [loading, setLoading] = useState(true);
   const [sseConnected, setSseConnected] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+    waText?: string;
+  } | null>(null);
+  const [copiedWaKey, setCopiedWaKey] = useState<string | null>(null);
+
+  const copyWhatsAppText = (key: string, text: string) => {
+    navigator.clipboard?.writeText(text).catch(() => {});
+    setCopiedWaKey(key);
+    setTimeout(() => setCopiedWaKey(prev => (prev === key ? null : prev)), 2000);
+  };
 
   // Filters & Selection (Tickets)
   const [searchTerm, setSearchTerm] = useState('');
@@ -359,7 +373,18 @@ export const PelayananSuratAdminView: React.FC<PelayananSuratAdminViewProps> = (
       });
       setTickets(prev => prev.map(t => (t.id === updated.id ? updated : t)));
       setEditCatatanRiwayat('');
-      setFeedback({ type: 'ok', text: `Tiket ${updated.kodeTiket} berhasil diperbarui (${updated.status}).` });
+      const waText = buildTicketWhatsAppMessage({
+        mode: 'status_updated',
+        schoolName: profile.namaSekolah,
+        ticket: updated,
+        pin: updated.pin,
+        jamLayanan: settings.jamLayanan
+      });
+      setFeedback({
+        type: 'ok',
+        text: `Tiket ${updated.kodeTiket} berhasil diperbarui (${updated.status}).`,
+        waText
+      });
     } catch (err: any) {
       setFeedback({ type: 'err', text: err?.message || 'Gagal memperbarui tiket.' });
     } finally {
@@ -569,6 +594,7 @@ export const PelayananSuratAdminView: React.FC<PelayananSuratAdminViewProps> = (
         {[
           { id: 'tickets' as AdminTab, label: 'Antrian Tiket', icon: Inbox, badge: stats.unreadTicket },
           { id: 'inbox' as AdminTab, label: 'Kotak Masuk Chat', icon: MessageCircle, badge: stats.unreadInq },
+          { id: 'survey' as AdminTab, label: 'Survei & Saran (QR)', icon: QrCode, badge: 0 },
           { id: 'catalog' as AdminTab, label: 'Katalog & Loket', icon: Settings, badge: 0 },
           { id: 'portal' as AdminTab, label: 'Portal Pemohon', icon: Globe, badge: 0 }
         ].map(tab => {
@@ -597,20 +623,36 @@ export const PelayananSuratAdminView: React.FC<PelayananSuratAdminViewProps> = (
 
       {feedback && (
         <div
-          className={`px-4 py-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 ${
+          className={`px-4 py-2.5 rounded-xl border text-xs font-semibold flex flex-wrap items-center justify-between gap-2 ${
             feedback.type === 'ok'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
               : 'bg-rose-50 border-rose-200 text-rose-800'
           }`}
         >
           <span>{feedback.text}</span>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="text-current opacity-70 hover:opacity-100 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {feedback.waText && (
+              <button
+                type="button"
+                onClick={() => copyWhatsAppText('banner-wa', feedback.waText!)}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
+              >
+                {copiedWaKey === 'banner-wa' ? (
+                  <Check className="w-3.5 h-3.5" />
+                ) : (
+                  <MessageCircle className="w-3.5 h-3.5" />
+                )}
+                {copiedWaKey === 'banner-wa' ? 'Format WA Tersalin' : 'Salin Format WA'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setFeedback(null)}
+              className="text-current opacity-70 hover:opacity-100 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -741,6 +783,31 @@ export const PelayananSuratAdminView: React.FC<PelayananSuratAdminViewProps> = (
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          copyWhatsAppText(
+                            `ticket-wa-${selectedTicket.id}`,
+                            buildTicketWhatsAppMessage({
+                              mode: 'status_updated',
+                              schoolName: profile.namaSekolah,
+                              ticket: selectedTicket,
+                              pin: selectedTicket.pin,
+                              jamLayanan: settings.jamLayanan
+                            })
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                      >
+                        {copiedWaKey === `ticket-wa-${selectedTicket.id}` ? (
+                          <Check className="w-3.5 h-3.5" />
+                        ) : (
+                          <MessageCircle className="w-3.5 h-3.5" />
+                        )}
+                        {copiedWaKey === `ticket-wa-${selectedTicket.id}`
+                          ? 'WA Tersalin'
+                          : 'Salin Pesan WA'}
+                      </button>
                       <button
                         type="button"
                         onClick={() => setPrintTicket(selectedTicket)}
@@ -1355,6 +1422,11 @@ export const PelayananSuratAdminView: React.FC<PelayananSuratAdminViewProps> = (
             </div>
           </div>
         </div>
+      )}
+
+      {/* ================= TAB: SURVEI & SARAN TU (QR) ================= */}
+      {activeTab === 'survey' && (
+        <SurveiPelayananAdminView profile={profile} currentUser={currentUser} embedded />
       )}
 
       {/* ================= TAB 4: PREVIEW PORTAL PEMOHON ================= */}

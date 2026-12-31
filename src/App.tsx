@@ -119,6 +119,9 @@ import { RekamanAnalisaView } from './components/RekamanAnalisaView';
 import { PkbGuruView } from './components/PkbGuruView';
 import { PelayananSuratAdminView } from './components/PelayananSuratAdminView';
 import { PelayananSuratPortalView } from './components/PelayananSuratPortalView';
+import { SurveiPelayananAdminView } from './components/SurveiPelayananAdminView';
+import { SurveiPelayananPortalView } from './components/SurveiPelayananPortalView';
+import { ScannerDokumenView } from './components/ScannerDokumenView';
 import { CutiSkKedinasanView } from './components/CutiSkKedinasanView';
 import { KontrakKerjaView } from './components/KontrakKerjaView';
 import { DirektoriKepegawaianView } from './components/DirektoriKepegawaianView';
@@ -1035,6 +1038,12 @@ export default function App() {
               pin: p.get('pin') || ''
             };
           }
+          if (portal === 'survei-tu' || portal === 'survei') {
+            return {
+              type: 'survei-tu' as const,
+              tiket: p.get('tiket') || p.get('kode') || ''
+            };
+          }
           return null;
         })()
       : null;
@@ -1095,6 +1104,24 @@ export default function App() {
         isStandalone
         initialTicketCode={standalonePortalInfo.tiket}
         initialPin={standalonePortalInfo.pin}
+        onBackToApp={() => {
+          if (typeof window !== 'undefined') {
+            const url = new URL(window.location.href);
+            url.search = '';
+            window.history.replaceState({}, '', url.toString());
+            window.location.reload();
+          }
+        }}
+      />
+    );
+  }
+
+  if (standalonePortalInfo?.type === 'survei-tu') {
+    return (
+      <SurveiPelayananPortalView
+        profile={schoolProfile}
+        isStandalone
+        initialTicketCode={standalonePortalInfo.tiket}
         onBackToApp={() => {
           if (typeof window !== 'undefined') {
             const url = new URL(window.location.href);
@@ -1979,6 +2006,21 @@ export default function App() {
               <PelayananSuratAdminView
                 profile={schoolProfile}
                 currentUser={currentUser}
+              />
+            )}
+
+            {/* View: Survei Kepuasan, Saran & Reaksi Pelayanan TU (QR) */}
+            {currentTab === 'survei-layanan-tu' && (
+              <SurveiPelayananAdminView
+                profile={schoolProfile}
+                currentUser={currentUser}
+              />
+            )}
+
+            {/* View: Scanner Dokumen Dinas HD & Perapihan AI */}
+            {currentTab === 'scanner-dokumen-hd' && (
+              <ScannerDokumenView
+                profile={schoolProfile}
               />
             )}
 

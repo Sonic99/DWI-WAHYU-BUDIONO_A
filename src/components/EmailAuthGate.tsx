@@ -1111,20 +1111,36 @@ export const EmailAuthGate: React.FC<EmailAuthGateProps> = ({
               Siswa, orang tua, alumni &amp; tamu dapat mengajukan surat, cetak tiket QR, dan chat langsung tanpa login.
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              if (typeof window !== 'undefined') {
-                const url = new URL(window.location.href);
-                url.search = '?portal=layanan-surat';
-                window.location.href = url.toString();
-              }
-            }}
-            className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold cursor-pointer transition"
-          >
-            <Mail className="w-3.5 h-3.5" />
-            Buka Portal Layanan
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== 'undefined') {
+                  const url = new URL(window.location.href);
+                  url.search = '?portal=layanan-surat';
+                  window.location.href = url.toString();
+                }
+              }}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold cursor-pointer transition"
+            >
+              <Mail className="w-3.5 h-3.5" />
+              Portal Surat
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== 'undefined') {
+                  const url = new URL(window.location.href);
+                  url.search = '?portal=survei-tu';
+                  window.location.href = url.toString();
+                }
+              }}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer transition"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              Survei TU
+            </button>
+          </div>
         </div>
 
         <p className="text-center text-[11px] text-slate-400">

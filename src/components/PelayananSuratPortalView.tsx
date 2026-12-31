@@ -18,6 +18,7 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Star,
   Ticket
 } from 'lucide-react';
 import {
@@ -34,6 +35,7 @@ import {
   SERVICE_STATUS_STEPS,
   SERVICE_STATUS_STYLE,
   buildTicketTrackingUrl,
+  buildTicketWhatsAppMessage,
   createInquiryThread,
   fetchInquiryThread,
   fetchServiceCatalog,
@@ -47,6 +49,7 @@ import {
 } from '../services/pelayananSuratService';
 import { formatTanggalIndonesia } from '../services/rapatPkbStorage';
 import { TicketReceiptPrintModal } from './TicketReceiptPrint';
+import { SurveiPelayananPortalView } from './SurveiPelayananPortalView';
 
 interface PelayananSuratPortalViewProps {
   profile: SchoolProfile;
@@ -56,7 +59,7 @@ interface PelayananSuratPortalViewProps {
   onBackToApp?: () => void;
 }
 
-type PortalTab = 'ajukan' | 'lacak' | 'chat';
+type PortalTab = 'ajukan' | 'lacak' | 'chat' | 'survei';
 
 interface SavedTicketCredential {
   kodeTiket: string;
@@ -643,20 +646,20 @@ export const PelayananSuratPortalView: React.FC<PelayananSuratPortalViewProps> =
       {/* Main Content */}
       <div className={isStandalone ? 'max-w-6xl mx-auto px-4 sm:px-6 py-5 space-y-4' : 'space-y-4'}>
         {/* Navigation Tabs */}
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-1.5 grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-1.5 grid grid-cols-2 lg:grid-cols-4 gap-1.5">
           <button
             type="button"
             onClick={() => {
               setActiveTab('ajukan');
               setNotice(null);
             }}
-            className={`flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-bold transition cursor-pointer ${
+            className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition cursor-pointer ${
               activeTab === 'ajukan'
                 ? 'bg-slate-900 text-white shadow-sm'
                 : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
-            <FilePlus2 className="w-4 h-4" />
+            <FilePlus2 className="w-4 h-4 shrink-0" />
             <span>Ajukan Surat Baru</span>
           </button>
           <button
@@ -665,13 +668,13 @@ export const PelayananSuratPortalView: React.FC<PelayananSuratPortalViewProps> =
               setActiveTab('lacak');
               setNotice(null);
             }}
-            className={`flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-bold transition cursor-pointer ${
+            className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition cursor-pointer ${
               activeTab === 'lacak'
                 ? 'bg-sky-700 text-white shadow-sm'
                 : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
-            <Search className="w-4 h-4" />
+            <Search className="w-4 h-4 shrink-0" />
             <span>Lacak Tiket Online</span>
           </button>
           <button
@@ -680,14 +683,29 @@ export const PelayananSuratPortalView: React.FC<PelayananSuratPortalViewProps> =
               setActiveTab('chat');
               setNotice(null);
             }}
-            className={`flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-bold transition cursor-pointer ${
+            className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition cursor-pointer ${
               activeTab === 'chat'
                 ? 'bg-emerald-700 text-white shadow-sm'
                 : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
-            <MessageCircle className="w-4 h-4" />
+            <MessageCircle className="w-4 h-4 shrink-0" />
             <span>Chat Bagian Pelayanan</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('survei');
+              setNotice(null);
+            }}
+            className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition cursor-pointer ${
+              activeTab === 'survei'
+                ? 'bg-amber-600 text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <Star className="w-4 h-4 shrink-0" />
+            <span>Survei &amp; Saran TU</span>
           </button>
         </div>
 
@@ -788,6 +806,29 @@ export const PelayananSuratPortalView: React.FC<PelayananSuratPortalViewProps> =
                   >
                     <MessageCircle className="w-4 h-4" />
                     Lacak &amp; Chat Tiket Ini
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      copyText(
+                        'ticket-wa-issued',
+                        buildTicketWhatsAppMessage({
+                          mode: 'issued',
+                          schoolName: profile.namaSekolah,
+                          ticket: createdResult.ticket,
+                          pin: createdResult.pin,
+                          jamLayanan: settings?.jamLayanan
+                        })
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                  >
+                    {copiedKey === 'ticket-wa-issued' ? (
+                      <Check className="w-4 h-4" />
+                    ) : (
+                      <MessageCircle className="w-4 h-4" />
+                    )}
+                    {copiedKey === 'ticket-wa-issued' ? 'Format WA Tersalin' : 'Salin Format WA'}
                   </button>
                   <button
                     type="button"
@@ -1168,19 +1209,44 @@ export const PelayananSuratPortalView: React.FC<PelayananSuratPortalViewProps> =
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPrintTicketData({
-                          ticket: trackedTicket,
-                          pin: trackedVerifiedPin || undefined
-                        })
-                      }
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
-                    >
-                      <Printer className="w-3.5 h-3.5 text-amber-300" />
-                      Cetak Tiket
-                    </button>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          copyText(
+                            'ticket-wa-track',
+                            buildTicketWhatsAppMessage({
+                              mode: 'status_updated',
+                              schoolName: profile.namaSekolah,
+                              ticket: trackedTicket,
+                              pin: trackedVerifiedPin || undefined,
+                              jamLayanan: settings?.jamLayanan
+                            })
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                      >
+                        {copiedKey === 'ticket-wa-track' ? (
+                          <Check className="w-3.5 h-3.5" />
+                        ) : (
+                          <MessageCircle className="w-3.5 h-3.5" />
+                        )}
+                        {copiedKey === 'ticket-wa-track' ? 'WA Tersalin' : 'Salin Format WA'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPrintTicketData({
+                            ticket: trackedTicket,
+                            pin: trackedVerifiedPin || undefined
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+                      >
+                        <Printer className="w-3.5 h-3.5 text-amber-300" />
+                        Cetak Tiket
+                      </button>
+                    </div>
                   </div>
 
                   {/* Highlight Pickup Status */}
@@ -1681,6 +1747,14 @@ export const PelayananSuratPortalView: React.FC<PelayananSuratPortalViewProps> =
               </div>
             )}
           </div>
+        )}
+
+        {/* ================= TAB 4: SURVEI & SARAN TU ================= */}
+        {activeTab === 'survei' && (
+          <SurveiPelayananPortalView
+            profile={profile}
+            initialTicketCode={trackedTicket?.kodeTiket || createdResult?.ticket.kodeTiket || ''}
+          />
         )}
       </div>
 

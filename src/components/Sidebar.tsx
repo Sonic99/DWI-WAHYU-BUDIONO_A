@@ -51,7 +51,8 @@ import {
   ArrowLeftRight,
   Medal,
   Mic,
-  Radio
+  Radio,
+  ScanLine
 } from 'lucide-react';
 import { UserRole } from '../types';
 import type { RepositorySyncStatus } from '../services/repositorySyncService';
@@ -219,6 +220,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
             label: 'Pelayanan & Tiket Surat',
             shortLabel: 'Layanan Surat',
             icon: Mail,
+            roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
+          },
+          {
+            id: 'survei-layanan-tu',
+            label: 'Survei & Saran TU (QR)',
+            shortLabel: 'Survei TU',
+            icon: ClipboardCheck,
+            roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
+          },
+          {
+            id: 'scanner-dokumen-hd',
+            label: 'Scanner Dokumen HD (AI)',
+            shortLabel: 'Scanner HD',
+            icon: ScanLine,
             roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
           }
         ]
