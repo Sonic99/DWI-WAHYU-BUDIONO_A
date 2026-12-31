@@ -2352,3 +2352,141 @@ export interface SiswaKeluarMasukBundle {
   kohortBaselines: SiswaKohortBaseline[];
   updatedAt: string;
 }
+
+// ================= ADMINISTRASI & DOKUMENTASI RAPAT =================
+
+export type RapatKategori =
+  | 'Rapat Dinas'
+  | 'Rapat Kurikulum'
+  | 'Rapat Kesiswaan'
+  | 'Rapat Kelulusan / Kenaikan Kelas'
+  | 'Rapat Tata Usaha'
+  | 'Rapat MGMP / Koordinasi'
+  | 'Rapat Komite / Wali Murid'
+  | 'Rapat Lainnya';
+
+export type RapatStatusKehadiran = 'Hadir' | 'Izin' | 'Sakit' | 'Alpha';
+
+export type RapatTindakLanjutStatus = 'Belum' | 'Proses' | 'Selesai';
+
+export interface RapatMediaItem {
+  id: string;
+  kategori: 'foto' | 'lampiran';
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  caption: string;
+  hasBinaryBlob: boolean;
+  externalUrl?: string;
+  uploadedAt: string;
+}
+
+export interface RapatPesertaItem {
+  id: string;
+  sourceType: 'guru' | 'tendik' | 'manual';
+  sourceId?: string;
+  nama: string;
+  nip: string;
+  jabatan: string;
+  unitKerja: string;
+  statusKehadiran: RapatStatusKehadiran;
+  tandaTanganLabel?: string;
+  keterangan?: string;
+}
+
+export interface RapatTindakLanjutItem {
+  id: string;
+  uraian: string;
+  pic: string;
+  tenggat: string;
+  status: RapatTindakLanjutStatus;
+}
+
+export interface RapatDocumentRecord {
+  id: string;
+  nomorSurat: string;
+  sifatSurat: string;
+  lampiranSurat: string;
+  perihal: string;
+  judulRapat: string;
+  kategoriRapat: RapatKategori;
+  tanggalSurat: string;
+  hariTanggal: string;
+  waktuMulai: string;
+  waktuSelesai: string;
+  tempat: string;
+  kepadaYth: string;
+  pimpinanRapat: string;
+  pimpinanNip: string;
+  notulis: string;
+  notulisNip: string;
+  agendaList: string[];
+  pembahasan: string;
+  keputusan: string;
+  tindakLanjutList: RapatTindakLanjutItem[];
+  pesertaList: RapatPesertaItem[];
+  mediaList: RapatMediaItem[];
+  status: 'Terjadwal' | 'Berlangsung' | 'Selesai';
+  catatanUndangan?: string;
+  tembusan?: string[];
+  updatedAt: string;
+}
+
+// ================= PKB GURU — PENGEMBANGAN DIRI =================
+
+export type PkbJenisKegiatan =
+  | 'Diklat Fungsional'
+  | 'KKG / MGMP / MGBK / MKKS'
+  | 'Workshop / Bimtek'
+  | 'Seminar / Webinar / Lokakarya'
+  | 'Kursus / Pelatihan Daring'
+  | 'Studi Banding / Praktik Baik';
+
+export type PkbModaKegiatan = 'Luring' | 'Daring' | 'Hybrid';
+
+export type PkbStatusKegiatan = 'Perencanaan' | 'Berlangsung' | 'Selesai';
+
+export interface PkbAttachmentItem {
+  id: string;
+  tipe: 'modul' | 'sertifikat' | 'foto';
+  judul: string;
+  nomorDokumen?: string;
+  tanggalDokumen?: string;
+  fileName?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  externalUrl?: string;
+  caption?: string;
+  hasBinaryBlob: boolean;
+  uploadedAt: string;
+}
+
+export interface PkbGuruRecord {
+  id: string;
+  guruId?: string;
+  guruNama: string;
+  guruNip: string;
+  guruPangkatGol: string;
+  guruJabatan: string;
+  mataPelajaran: string;
+  tahun: number;
+  jenisKegiatan: PkbJenisKegiatan;
+  namaKegiatan: string;
+  penyelenggara: string;
+  moda: PkbModaKegiatan;
+  tempat: string;
+  tanggalMulai: string;
+  tanggalSelesai: string;
+  jumlahJp: number;
+  angkaKredit: number;
+  nomorSertifikat?: string;
+  tanggalSertifikat?: string;
+  peran: 'Peserta' | 'Narasumber' | 'Moderator' | 'Panitia' | 'Fasilitator';
+  status: PkbStatusKegiatan;
+  ringkasanMateri: string;
+  dampakPembelajaran: string;
+  tindakLanjut?: string;
+  lampiranList: PkbAttachmentItem[];
+  updatedAt: string;
+}
+

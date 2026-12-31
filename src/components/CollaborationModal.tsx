@@ -45,6 +45,8 @@ const TAB_LABELS: Record<string, string> = {
   'program-kerja-tu': 'Program Kerja TU',
   'kalender-terpadu': 'Kalender Terpadu',
   'skp-pegawai': 'SKP Pegawai',
+  'pkb-guru': 'PKB Guru',
+  'administrasi-rapat': 'Administrasi Rapat',
   'cuti-sk': 'Cuti & SK',
   'kontrak-kerja': 'Kontrak Kerja',
   'pensiun-skpp': 'Pensiun & SKPP',

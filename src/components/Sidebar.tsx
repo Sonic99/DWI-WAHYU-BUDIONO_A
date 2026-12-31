@@ -263,6 +263,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
             roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
           },
           {
+            id: 'pkb-guru',
+            label: 'PKB Guru (Pengembangan Diri)',
+            shortLabel: 'PKB Guru',
+            icon: GraduationCap,
+            roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
+          },
+          {
             id: 'cuti-sk',
             label: 'Form Cuti & Pembuatan SK',
             shortLabel: 'Cuti & SK',
@@ -343,6 +350,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
             label: 'Kalender Kegiatan Terpadu',
             shortLabel: 'Kalender',
             icon: CalendarDays,
+            roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
+          },
+          {
+            id: 'administrasi-rapat',
+            label: 'Notulen, Undangan & Daftar Hadir Rapat',
+            shortLabel: 'Rapat',
+            icon: ClipboardList,
             roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
           },
           {

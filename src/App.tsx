@@ -114,6 +114,8 @@ import { KehadiranPegawaiView } from './components/KehadiranPegawaiView';
 import { KartuMasterGtkView } from './components/KartuMasterGtkView';
 import { DenahRuangView } from './components/DenahRuangView';
 import { SkpPegawaiView } from './components/SkpPegawaiView';
+import { AdministrasiRapatView } from './components/AdministrasiRapatView';
+import { PkbGuruView } from './components/PkbGuruView';
 import { CutiSkKedinasanView } from './components/CutiSkKedinasanView';
 import { KontrakKerjaView } from './components/KontrakKerjaView';
 import { DirektoriKepegawaianView } from './components/DirektoriKepegawaianView';
@@ -1719,6 +1721,31 @@ export default function App() {
             {currentTab === 'skp-pegawai' && (
               <SkpPegawaiView
                 key={`skp-${dbRevision}`}
+                profile={schoolProfile}
+                currentUser={currentUser}
+                guruList={guruList}
+                tendikList={tendikList}
+                fallbackTtdKsUrl={defaultTtdKsUrl}
+                fallbackStempelUrl={defaultStempelUrl}
+              />
+            )}
+
+            {/* View: PKB Guru (Pengembangan Diri) */}
+            {currentTab === 'pkb-guru' && (
+              <PkbGuruView
+                key={`pkb-guru-${dbRevision}`}
+                profile={schoolProfile}
+                currentUser={currentUser}
+                guruList={guruList}
+                fallbackTtdKsUrl={defaultTtdKsUrl}
+                fallbackStempelUrl={defaultStempelUrl}
+              />
+            )}
+
+            {/* View: Administrasi & Dokumentasi Rapat */}
+            {currentTab === 'administrasi-rapat' && (
+              <AdministrasiRapatView
+                key={`rapat-${dbRevision}`}
                 profile={schoolProfile}
                 currentUser={currentUser}
                 guruList={guruList}
