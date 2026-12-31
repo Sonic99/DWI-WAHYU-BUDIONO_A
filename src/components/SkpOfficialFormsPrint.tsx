@@ -1,10 +1,19 @@
 import React from 'react';
-import { SchoolProfile, SkpDocumentRecord, SkpRhkItem } from '../types';
 import {
+  SchoolProfile,
+  SkpCapaianOrganisasi,
+  SkpDocumentRecord,
+  SkpPredikatKinerja,
+  SkpRhkItem
+} from '../types';
+import {
+  DEFAULT_ATASAN_PENILAI,
+  formatPeriodePenilaianHeader,
   formatTanggalIndoId,
   getPanduanPerilakuBerakhlak
 } from '../utils/skpPresets';
 import { resolveDirectImageUrl } from './ExamCardBarcode';
+import { GarudaEmblemImage } from './SkpCoverSheet';
 
 interface SkpOfficialFormsPrintProps {
   profile: SchoolProfile;
@@ -17,78 +26,505 @@ interface SkpOfficialFormsPrintProps {
   fallbackStempelUrl?: string;
 }
 
-const IdentityMatrixTable: React.FC<{ skp: SkpDocumentRecord }> = ({ skp }) => (
-  <table className="w-full border-collapse border border-black text-[10.5px]">
+const cellBorder: React.CSSProperties = {
+  border: '1px solid #000000'
+};
+
+/**
+ * Strip leading numeric prefix like "1. " from BerAKHLAK aspect name
+ * to match exact PDF display ("Berorientasi Pelayanan", "Akuntabel", etc.).
+ */
+const cleanAspekLabel = (aspek: string): string => {
+  return (aspek || '').replace(/^\d+\.\s*/, '').trim();
+};
+
+/**
+ * Uppercase identity table identical to PDF 1 & PDF 2:
+ * NO | PEGAWAI YANG DINILAI | NO | PEJABAT PENILAI KINERJA
+ */
+const DualIdentityTable: React.FC<{ skp: SkpDocumentRecord }> = ({ skp }) => (
+  <table className="w-full border-collapse text-[8.4pt] leading-[1.28]" style={cellBorder}>
     <thead>
-      <tr className="bg-slate-100 font-bold">
-        <th className="border border-black px-1.5 py-1 text-center w-7">NO</th>
-        <th colSpan={2} className="border border-black px-2 py-1 text-left w-1/2">
+      <tr className="skp-header-tint">
+        <th
+          className="px-1 py-[3px] text-center font-normal uppercase"
+          style={{ ...cellBorder, width: '3.8%' }}
+        >
+          NO
+        </th>
+        <th
+          colSpan={2}
+          className="px-2 py-[3px] text-center font-normal uppercase"
+          style={{ ...cellBorder, width: '46.2%' }}
+        >
           PEGAWAI YANG DINILAI
         </th>
-        <th className="border border-black px-1.5 py-1 text-center w-7">NO</th>
-        <th colSpan={2} className="border border-black px-2 py-1 text-left w-1/2">
+        <th
+          className="px-1 py-[3px] text-center font-normal uppercase"
+          style={{ ...cellBorder, width: '3.8%' }}
+        >
+          NO
+        </th>
+        <th
+          colSpan={2}
+          className="px-2 py-[3px] text-center font-normal uppercase"
+          style={{ ...cellBorder, width: '46.2%' }}
+        >
           PEJABAT PENILAI KINERJA
         </th>
       </tr>
     </thead>
     <tbody>
       <tr>
-        <td className="border border-black px-1.5 py-1 text-center">1</td>
-        <td className="border border-black px-2 py-1 w-28 font-semibold">NAMA</td>
-        <td className="border border-black px-2 py-1 font-bold">{skp.pegawaiNama}</td>
-        <td className="border border-black px-1.5 py-1 text-center">1</td>
-        <td className="border border-black px-2 py-1 w-28 font-semibold">NAMA</td>
-        <td className="border border-black px-2 py-1 font-bold">{skp.penilaiNama}</td>
+        <td className="px-1 py-[2.5px] text-center align-top" style={cellBorder}>
+          1
+        </td>
+        <td
+          className="px-1.5 py-[2.5px] align-top uppercase"
+          style={{ ...cellBorder, width: '13.2%' }}
+        >
+          NAMA
+        </td>
+        <td className="px-1.5 py-[2.5px] align-top" style={{ ...cellBorder, width: '33%' }}>
+          {skp.pegawaiNama}
+        </td>
+        <td className="px-1 py-[2.5px] text-center align-top" style={cellBorder}>
+          1
+        </td>
+        <td
+          className="px-1.5 py-[2.5px] align-top uppercase"
+          style={{ ...cellBorder, width: '13.2%' }}
+        >
+          NAMA
+        </td>
+        <td className="px-1.5 py-[2.5px] align-top" style={{ ...cellBorder, width: '33%' }}>
+          {skp.penilaiNama}
+        </td>
       </tr>
       <tr>
-        <td className="border border-black px-1.5 py-1 text-center">2</td>
-        <td className="border border-black px-2 py-1 font-semibold">NIP</td>
-        <td className="border border-black px-2 py-1 font-mono tabular-nums">
+        <td className="px-1 py-[2.5px] text-center align-top" style={cellBorder}>
+          2
+        </td>
+        <td className="px-1.5 py-[2.5px] align-top uppercase" style={cellBorder}>
+          NIP
+        </td>
+        <td className="px-1.5 py-[2.5px] align-top tabular-nums" style={cellBorder}>
           {skp.pegawaiNip || '-'}
         </td>
-        <td className="border border-black px-1.5 py-1 text-center">2</td>
-        <td className="border border-black px-2 py-1 font-semibold">NIP</td>
-        <td className="border border-black px-2 py-1 font-mono tabular-nums">
+        <td className="px-1 py-[2.5px] text-center align-top" style={cellBorder}>
+          2
+        </td>
+        <td className="px-1.5 py-[2.5px] align-top uppercase" style={cellBorder}>
+          NIP
+        </td>
+        <td className="px-1.5 py-[2.5px] align-top tabular-nums" style={cellBorder}>
           {skp.penilaiNip || '-'}
         </td>
       </tr>
       <tr>
-        <td className="border border-black px-1.5 py-1 text-center">3</td>
-        <td className="border border-black px-2 py-1 font-semibold">PANGKAT/GOL. RUANG</td>
-        <td className="border border-black px-2 py-1">{skp.pegawaiPangkatGol || '-'}</td>
-        <td className="border border-black px-1.5 py-1 text-center">3</td>
-        <td className="border border-black px-2 py-1 font-semibold">PANGKAT/GOL. RUANG</td>
-        <td className="border border-black px-2 py-1">{skp.penilaiPangkatGol || '-'}</td>
+        <td className="px-1 py-[2.5px] text-center align-top" style={cellBorder}>
+          3
+        </td>
+        <td className="px-1.5 py-[2.5px] align-top uppercase" style={cellBorder}>
+          PANGKAT/ GOL. RUANG
+        </td>
+        <td className="px-1.5 py-[2.5px] align-top" style={cellBorder}>
+          {skp.pegawaiPangkatGol || '-'}
+        </td>
+        <td className="px-1 py-[2.5px] text-center align-top" style={cellBorder}>
+          3
+        </td>
+        <td className="px-1.5 py-[2.5px] align-top uppercase" style={cellBorder}>
+          PANGKAT/ GOL. RUANG
+        </td>
+        <td className="px-1.5 py-[2.5px] align-top" style={cellBorder}>
+          {skp.penilaiPangkatGol || '-'}
+        </td>
       </tr>
       <tr>
-        <td className="border border-black px-1.5 py-1 text-center">4</td>
-        <td className="border border-black px-2 py-1 font-semibold">JABATAN</td>
-        <td className="border border-black px-2 py-1">{skp.pegawaiJabatan}</td>
-        <td className="border border-black px-1.5 py-1 text-center">4</td>
-        <td className="border border-black px-2 py-1 font-semibold">JABATAN</td>
-        <td className="border border-black px-2 py-1">{skp.penilaiJabatan}</td>
+        <td className="px-1 py-[2.5px] text-center align-top" style={cellBorder}>
+          4
+        </td>
+        <td className="px-1.5 py-[2.5px] align-top uppercase" style={cellBorder}>
+          JABATAN
+        </td>
+        <td className="px-1.5 py-[2.5px] align-top" style={cellBorder}>
+          {skp.pegawaiJabatan || '-'}
+        </td>
+        <td className="px-1 py-[2.5px] text-center align-top" style={cellBorder}>
+          4
+        </td>
+        <td className="px-1.5 py-[2.5px] align-top uppercase" style={cellBorder}>
+          JABATAN
+        </td>
+        <td className="px-1.5 py-[2.5px] align-top" style={cellBorder}>
+          {skp.penilaiJabatan || '-'}
+        </td>
       </tr>
       <tr>
-        <td className="border border-black px-1.5 py-1 text-center">5</td>
-        <td className="border border-black px-2 py-1 font-semibold">UNIT KERJA</td>
-        <td className="border border-black px-2 py-1">{skp.pegawaiUnitKerja}</td>
-        <td className="border border-black px-1.5 py-1 text-center">5</td>
-        <td className="border border-black px-2 py-1 font-semibold">UNIT KERJA</td>
-        <td className="border border-black px-2 py-1">{skp.penilaiUnitKerja}</td>
+        <td className="px-1 py-[2.5px] text-center align-top" style={cellBorder}>
+          5
+        </td>
+        <td className="px-1.5 py-[2.5px] align-top uppercase" style={cellBorder}>
+          UNIT KERJA
+        </td>
+        <td className="px-1.5 py-[2.5px] align-top" style={cellBorder}>
+          {skp.pegawaiUnitKerja || '-'}
+        </td>
+        <td className="px-1 py-[2.5px] text-center align-top" style={cellBorder}>
+          5
+        </td>
+        <td className="px-1.5 py-[2.5px] align-top uppercase" style={cellBorder}>
+          UNIT KERJA
+        </td>
+        <td className="px-1.5 py-[2.5px] align-top" style={cellBorder}>
+          {skp.penilaiUnitKerja || '-'}
+        </td>
       </tr>
     </tbody>
   </table>
 );
 
-const renderRhkRows = (
+/**
+ * Dual bottom signature block matching PDF 1, PDF 2 & PDF 3.
+ * Supports optional Kepala Sekolah TTD + Stempel overlay.
+ */
+const DualSignatureBlock: React.FC<{
+  skp: SkpDocumentRecord;
+  kota: string;
+  tanggalLabel: string;
+  showDateOnLeft?: boolean;
+  leftTitle?: string;
+  rightTitle?: string;
+  tampilkanTtdStempel: boolean;
+  ttdKsUrl: string;
+  stempelUrl: string;
+  compactTopMargin?: boolean;
+}> = ({
+  skp,
+  kota,
+  tanggalLabel,
+  showDateOnLeft = false,
+  leftTitle = 'Pegawai yang Dinilai',
+  rightTitle = 'Pejabat Penilai Kinerja',
+  tampilkanTtdStempel,
+  ttdKsUrl,
+  stempelUrl,
+  compactTopMargin = false
+}) => (
+  <div
+    className={`skp-avoid-break grid grid-cols-2 gap-6 text-[8.8pt] leading-[1.35] text-black ${
+      compactTopMargin ? 'mt-7' : 'mt-9'
+    }`}
+  >
+    {/* Kiri: Pegawai yang Dinilai */}
+    <div className="text-center flex flex-col items-center">
+      <div className="h-[13pt]">{showDateOnLeft ? `${kota}, ${tanggalLabel}` : ''}</div>
+      <div>{leftTitle}</div>
+      <div className="h-[22mm]" />
+      <div>{skp.pegawaiNama}</div>
+      <div className="tabular-nums">{skp.pegawaiNip || '-'}</div>
+    </div>
+
+    {/* Kanan: Pejabat Penilai Kinerja */}
+    <div className="text-center flex flex-col items-center">
+      <div>
+        {kota}, {tanggalLabel}
+      </div>
+      <div>{rightTitle}</div>
+      <div className="relative h-[22mm] w-full flex items-center justify-center">
+        {tampilkanTtdStempel && (ttdKsUrl || stempelUrl) && (
+          <div className="relative flex items-center justify-center w-[48mm] h-[22mm] pointer-events-none">
+            {stempelUrl && (
+              <img
+                src={stempelUrl}
+                alt="Stempel Sekolah"
+                referrerPolicy="no-referrer"
+                className="w-[24mm] h-[24mm] object-contain opacity-85 mix-blend-multiply -mr-7"
+              />
+            )}
+            {ttdKsUrl && (
+              <img
+                src={ttdKsUrl}
+                alt="Tanda Tangan Kepala Sekolah"
+                referrerPolicy="no-referrer"
+                className="w-[34mm] h-[18mm] object-contain mix-blend-multiply relative z-10"
+              />
+            )}
+          </div>
+        )}
+      </div>
+      <div>{skp.penilaiNama}</div>
+      <div className="tabular-nums">{skp.penilaiNip || '-'}</div>
+    </div>
+  </div>
+);
+
+/**
+ * Vector SVG Distribution Curve matching PDF 2 (Form Penilaian SKP):
+ * Y-axis: Frekuensi Pegawai (0 - 25000)
+ * X-axis: Predikat Kinerja Pegawai (Sangat Kurang, Kurang/Misconduct, Butuh Perbaikan, Baik, Sangat Baik)
+ * Kurva Ideal (green dashed) & Kurva Real (blue solid)
+ */
+const DistributionCurveSvg: React.FC<{
+  capaianOrganisasi: SkpCapaianOrganisasi;
+  predikatPegawai: SkpPredikatKinerja;
+}> = ({ capaianOrganisasi, predikatPegawai }) => {
+  const w = 520;
+  const h = 215;
+  const padL = 62;
+  const padR = 24;
+  const padT = 22;
+  const padB = 56;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+
+  // Ideal curve points [Sangat Kurang, Kurang/Misconduct, Butuh Perbaikan, Baik, Sangat Baik] (max 25000)
+  const idealMap: Record<SkpCapaianOrganisasi, number[]> = {
+    Istimewa: [400, 1200, 4000, 12500, 23800],
+    Baik: [1100, 3200, 9600, 24000, 9800],
+    'Butuh Perbaikan': [2000, 6200, 21000, 10500, 2800],
+    Kurang: [5500, 20000, 9000, 3200, 900],
+    'Sangat Kurang': [21500, 9500, 3500, 1200, 350]
+  };
+
+  // Real curve reflects overall distribution anchored smoothly around the employee's predicate
+  const realMap: Record<SkpPredikatKinerja, number[]> = {
+    'Sangat Baik': [200, 200, 1600, 10800, 13200],
+    Baik: [150, 150, 1500, 10400, 12200],
+    'Butuh Perbaikan': [400, 2400, 12800, 6200, 1800],
+    Kurang: [1800, 12600, 5600, 1800, 400],
+    'Sangat Kurang': [12400, 5200, 1400, 350, 150]
+  };
+
+  const idealPts = idealMap[capaianOrganisasi] || idealMap.Baik;
+  const realPts = realMap[predikatPegawai] || realMap.Baik;
+
+  const toCoords = (vals: number[]) =>
+    vals.map((v, i) => ({
+      x: padL + (i / (vals.length - 1)) * plotW,
+      y: padT + plotH - (Math.max(0, Math.min(25000, v)) / 25000) * plotH
+    }));
+
+  // Smooth Catmull-Rom to cubic Bezier path
+  const smoothPath = (pts: { x: number; y: number }[]) => {
+    if (pts.length < 2) return '';
+    let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[Math.max(0, i - 1)];
+      const p1 = pts[i];
+      const p2 = pts[i + 1];
+      const p3 = pts[Math.min(pts.length - 1, i + 2)];
+      const cp1x = p1.x + (p2.x - p0.x) / 6;
+      const cp1y = Math.min(padT + plotH, Math.max(padT, p1.y + (p2.y - p0.y) / 6));
+      const cp2x = p2.x - (p3.x - p1.x) / 6;
+      const cp2y = Math.min(padT + plotH, Math.max(padT, p2.y - (p3.y - p1.y) / 6));
+      d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+    }
+    return d;
+  };
+
+  const yTicks = [0, 5000, 10000, 15000, 20000, 25000];
+  const xLabels: [string, string][] = [
+    ['Sangat', 'Kurang'],
+    ['Kurang/', 'Misconduct'],
+    ['Butuh Perbaikan', ''],
+    ['Baik', ''],
+    ['Sangat', 'Baik']
+  ];
+
+  const idealCoords = toCoords(idealPts);
+  const realCoords = toCoords(realPts);
+
+  return (
+    <div className="flex flex-col items-center py-2">
+      <div className="text-center text-[8.8pt] uppercase tracking-[0.02em] leading-[1.35] mb-1.5">
+        <div>KURVA DISTRIBUSI PREDIKAT KINERJA PEGAWAI DENGAN</div>
+        <div>CAPAIAN KINERJA ORGANISASI {capaianOrganisasi.toUpperCase()}</div>
+      </div>
+
+      <div className="bg-white px-3 pt-2 pb-1.5 border border-[#e5e7eb]">
+        <svg
+          viewBox={`0 0 ${w} ${h}`}
+          className="w-[148mm] max-w-full h-auto block"
+          role="img"
+          aria-label={`Kurva Distribusi Predikat Kinerja Pegawai dengan Capaian Kinerja Organisasi ${capaianOrganisasi}`}
+        >
+          {/* Horizontal grid lines */}
+          {yTicks.map(t => {
+            const y = padT + plotH - (t / 25000) * plotH;
+            return (
+              <g key={`y-${t}`}>
+                <line
+                  x1={padL}
+                  y1={y}
+                  x2={padL + plotW}
+                  y2={y}
+                  stroke={t === 0 ? '#666666' : '#e2e8f0'}
+                  strokeWidth={t === 0 ? 1 : 0.7}
+                  strokeDasharray={t === 0 ? undefined : '2 2'}
+                />
+                <line x1={padL - 4} y1={y} x2={padL} y2={y} stroke="#444444" strokeWidth={0.9} />
+                <text
+                  x={padL - 7}
+                  y={y + 3}
+                  textAnchor="end"
+                  fontSize="9.5"
+                  fill="#222222"
+                  fontFamily="Bookman Old Style, Georgia, serif"
+                >
+                  {t}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Vertical grid lines */}
+          {xLabels.map((lbl, i) => {
+            const x = padL + (i / (xLabels.length - 1)) * plotW;
+            return (
+              <g key={`x-${i}-${lbl[0]}-${lbl[1]}`}>
+                <line
+                  x1={x}
+                  y1={padT}
+                  x2={x}
+                  y2={padT + plotH}
+                  stroke={i === 0 ? '#666666' : '#e2e8f0'}
+                  strokeWidth={i === 0 ? 1 : 0.7}
+                  strokeDasharray={i === 0 ? undefined : '2 2'}
+                />
+                <line
+                  x1={x}
+                  y1={padT + plotH}
+                  x2={x}
+                  y2={padT + plotH + 4}
+                  stroke="#444444"
+                  strokeWidth={0.9}
+                />
+                <text
+                  x={x}
+                  y={padT + plotH + 15}
+                  textAnchor="middle"
+                  fontSize="9.5"
+                  fill="#222222"
+                  fontFamily="Bookman Old Style, Georgia, serif"
+                >
+                  {lbl[0]}
+                </text>
+                {lbl[1] && (
+                  <text
+                    x={x}
+                    y={padT + plotH + 26}
+                    textAnchor="middle"
+                    fontSize="9.5"
+                    fill="#222222"
+                    fontFamily="Bookman Old Style, Georgia, serif"
+                  >
+                    {lbl[1]}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+
+          {/* Right & top box edges */}
+          <rect
+            x={padL}
+            y={padT}
+            width={plotW}
+            height={plotH}
+            fill="none"
+            stroke="#d1d5db"
+            strokeWidth="0.7"
+          />
+
+          {/* Y axis title */}
+          <text
+            transform={`translate(18, ${padT + plotH / 2}) rotate(-90)`}
+            textAnchor="middle"
+            fontSize="9.5"
+            fill="#111111"
+            fontFamily="Bookman Old Style, Georgia, serif"
+          >
+            Frekuensi Pegawai
+          </text>
+
+          {/* X axis title */}
+          <text
+            x={padL + plotW / 2}
+            y={padT + plotH + 44}
+            textAnchor="middle"
+            fontSize="9.5"
+            fill="#111111"
+            fontFamily="Bookman Old Style, Georgia, serif"
+          >
+            Predikat Kinerja Pegawai
+          </text>
+
+          {/* Kurva Ideal (green dashed) */}
+          <path
+            d={smoothPath(idealCoords)}
+            fill="none"
+            stroke="#6bb36b"
+            strokeWidth="1.6"
+            strokeDasharray="4 3"
+          />
+          {idealCoords.map((pt, i) => (
+            <circle key={`ic-${i}`} cx={pt.x} cy={pt.y} r="1.8" fill="#6bb36b" />
+          ))}
+
+          {/* Kurva Real (blue solid) */}
+          <path
+            d={smoothPath(realCoords)}
+            fill="none"
+            stroke="#1e22aa"
+            strokeWidth="1.5"
+          />
+          {realCoords.map((pt, i) => (
+            <circle key={`rc-${i}`} cx={pt.x} cy={pt.y} r="1.8" fill="#1e22aa" />
+          ))}
+        </svg>
+
+        {/* Legend centered bottom */}
+        <div className="flex items-center justify-center gap-4 text-[8pt] mt-0.5 text-black">
+          <span className="inline-flex items-center gap-1">
+            <span
+              className="inline-block w-2 h-2"
+              style={{ backgroundColor: '#6bb36b' }}
+            />
+            Kurva Ideal
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span
+              className="inline-block w-2 h-2"
+              style={{ backgroundColor: '#1e22aa' }}
+            />
+            Kurva Real
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Renders RHK rows for either Rencana SKP (6 cols) or Evaluasi Kinerja (8 cols).
+ * Matches exact official PDF layout including `Indikator : ...` inside column (2).
+ */
+const renderRhkRowsOfficial = (
   list: SkpRhkItem[],
   mode: 'rencana' | 'evaluasi',
-  emptyColSpan: number
+  startIndex: number
 ) => {
+  const colSpan = mode === 'rencana' ? 6 : 8;
   if (list.length === 0) {
     return (
       <tr>
-        <td colSpan={emptyColSpan} className="border border-black px-2 py-1.5 text-center italic text-slate-600">
+        <td
+          colSpan={colSpan}
+          className="px-2 py-2 text-center italic text-[#333333]"
+          style={cellBorder}
+        >
           - Tidak ada rencana hasil kerja pada kategori ini -
         </td>
       </tr>
@@ -96,72 +532,108 @@ const renderRhkRows = (
   }
 
   return list.map((rhk, idx) => {
-    const rows = rhk.indikatorList.length > 0 ? rhk.indikatorList : [null];
-    return rows.map((ind, iIdx) => (
-      <tr key={`${mode}-${rhk.id}-${iIdx}`}>
-        {iIdx === 0 && (
-          <>
-            <td
-              rowSpan={rows.length}
-              className="border border-black px-1.5 py-1.5 text-center align-top font-mono tabular-nums"
-            >
-              {idx + 1}
-            </td>
-            <td
-              rowSpan={rows.length}
-              className="border border-black px-2 py-1.5 align-top"
-            >
-              {rhk.rhkAtasan}
-            </td>
-            <td
-              rowSpan={rows.length}
-              className="border border-black px-2 py-1.5 align-top font-semibold"
-            >
-              {rhk.rencanaHasilKerja}
-            </td>
-          </>
-        )}
-        <td className="border border-black px-1.5 py-1.5 align-top">
-          {ind ? ind.aspek : '-'}
-        </td>
-        <td className="border border-black px-2 py-1.5 align-top">
-          {ind ? ind.indikator : '-'}
-        </td>
-        <td className="border border-black px-1.5 py-1.5 align-top font-mono tabular-nums">
-          {ind ? ind.target : '-'}
-        </td>
+    const indicators =
+      rhk.indikatorList.length > 0
+        ? rhk.indikatorList
+        : [
+            {
+              id: `${rhk.id}-empty`,
+              aspek: 'Kualitas' as const,
+              indikator: '-',
+              target: '100%',
+              realisasi: '',
+              capaianPersen: 100,
+              umpanBalik: ''
+            }
+          ];
 
-        {mode === 'evaluasi' && (
-          <>
-            <td className="border border-black px-2 py-1.5 align-top">
-              {ind ? (
-                <div className="font-semibold font-mono tabular-nums">
-                  {ind.realisasi} ({ind.capaianPersen}%)
+    return indicators.map((ind, iIdx) => {
+      const verifiedCount = rhk.buktiDukungList.filter(
+        b => b.statusVerifikasi === 'Terbaca & Valid'
+      ).length;
+      const customRealisasi = (ind.realisasi || '').trim();
+      const realisasiDisplay =
+        customRealisasi && customRealisasi !== '-'
+          ? customRealisasi
+          : 'Realisasi berdasarkan capaian yang disetujui atasan dalam platform';
+
+      const umpanBalikText = (ind.umpanBalik || '').replace(/^[👍\s]+/, '').trim();
+
+      return (
+        <tr key={`${rhk.id}-${ind.id}-${iIdx}`} className="skp-avoid-split align-top">
+          {iIdx === 0 && (
+            <>
+              <td
+                rowSpan={indicators.length}
+                className="px-1 py-1.5 text-center align-top"
+                style={cellBorder}
+              >
+                {startIndex + idx + 1}
+              </td>
+              <td
+                rowSpan={indicators.length}
+                className="px-1.5 py-1.5 align-top leading-[1.32]"
+                style={cellBorder}
+              >
+                <div>{rhk.rhkAtasan || '-'}</div>
+                {rhk.indikatorAtasan?.trim() && (
+                  <div className="mt-2.5">
+                    Indikator : {rhk.indikatorAtasan.trim()}
+                  </div>
+                )}
+              </td>
+              <td
+                rowSpan={indicators.length}
+                className="px-1.5 py-1.5 align-top leading-[1.32]"
+                style={cellBorder}
+              >
+                {rhk.rencanaHasilKerja}
+              </td>
+            </>
+          )}
+
+          <td className="px-1.5 py-1.5 text-center align-top" style={cellBorder}>
+            {ind.aspek}
+          </td>
+          <td className="px-1.5 py-1.5 align-top leading-[1.32]" style={cellBorder}>
+            {ind.indikator}
+          </td>
+          <td className="px-1.5 py-1.5 text-center align-top" style={cellBorder}>
+            {ind.target}
+          </td>
+
+          {mode === 'evaluasi' && (
+            <>
+              <td
+                className="px-1.5 py-1.5 text-center align-top leading-[1.28]"
+                style={cellBorder}
+              >
+                <div>{realisasiDisplay}</div>
+                {verifiedCount > 0 && (
+                  <div className="text-[7.2pt] text-[#333333] mt-1">
+                    ({verifiedCount} bukti dukung disetujui)
+                  </div>
+                )}
+              </td>
+              <td
+                className="px-1.5 py-1.5 align-top leading-[1.28]"
+                style={cellBorder}
+              >
+                <div className="font-bold">
+                  Pimpinan:{' '}
+                  <span aria-hidden="true" className="font-normal">
+                    &#128077;
+                  </span>
                 </div>
-              ) : (
-                '-'
-              )}
-              {iIdx === 0 && rhk.buktiDukungList.length > 0 && (
-                <div className="mt-1 pt-1 border-t border-slate-300 text-[9.5px] space-y-0.5">
-                  <div className="font-bold">Berdasarkan Bukti Dukung:</div>
-                  {rhk.buktiDukungList.map((b, bi) => (
-                    <div key={b.id}>
-                      {bi + 1}. {b.judul}
-                      {b.nomorDokumen ? ` (${b.nomorDokumen})` : ''}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </td>
-            <td className="border border-black px-2 py-1.5 align-top">
-              {ind?.umpanBalik?.trim()
-                ? ind.umpanBalik
-                : '👍 Sesuai ekspektasi, bukti dukung lengkap dan terverifikasi.'}
-            </td>
-          </>
-        )}
-      </tr>
-    ));
+                {umpanBalikText && (
+                  <div className="mt-0.5 text-[7.8pt]">{umpanBalikText}</div>
+                )}
+              </td>
+            </>
+          )}
+        </tr>
+      );
+    });
   });
 };
 
@@ -175,569 +647,718 @@ export const SkpOfficialFormsPrint: React.FC<SkpOfficialFormsPrintProps> = ({
   fallbackTtdKsUrl,
   fallbackStempelUrl
 }) => {
-  const utamaList = skp.rhkList.filter(r => r.jenis === 'Utama');
-  const tambahanList = skp.rhkList.filter(r => r.jenis === 'Tambahan');
-  const jenisJabatan =
-    skp.jenisJabatan ||
-    (skp.pegawaiSourceType === 'tendik'
-      ? 'Jabatan Pelaksana'
-      : 'Jabatan Fungsional');
   const kota = profile.kota || 'Surabaya';
+  const periodeHeader = formatPeriodePenilaianHeader(skp.periode, skp.tahun);
+  const periodeEvaluasi = (skp.periodeEvaluasiLabel || 'Final').trim() || 'Final';
+  const pendekatanUpper = (skp.pendekatan || 'Kuantitatif').toUpperCase();
   const tglPenetapan = formatTanggalIndoId(
     skp.tanggalPenetapanSkp,
-    `5 Januari ${skp.tahun}`
+    `2 Januari ${skp.tahun}`
   );
   const tglEvaluasi = formatTanggalIndoId(
     skp.tanggalEvaluasiSkp,
     `31 Desember ${skp.tahun}`
   );
-  const capaianOrganisasi = skp.capaianKinerjaOrganisasi || 'Baik';
 
-  const ttdKsSrc = resolveDirectImageUrl(fallbackTtdKsUrl || '');
-  const stempelSrc = resolveDirectImageUrl(fallbackStempelUrl || '');
+  const rhkUtama = skp.rhkList.filter(r => r.jenis === 'Utama');
+  const rhkTambahan = skp.rhkList.filter(r => r.jenis === 'Tambahan');
+  const capaianOrganisasi: SkpCapaianOrganisasi =
+    skp.capaianKinerjaOrganisasi || 'Baik';
 
-  const renderPejabatSignatureGraphic = () => (
-    <div className="h-16 relative flex items-center justify-center">
-      {tampilkanTtdStempel && stempelSrc && (
-        <img
-          src={stempelSrc}
-          alt="Stempel Sekolah"
-          className="h-16 w-auto object-contain opacity-80 -ml-10"
-        />
-      )}
-      {tampilkanTtdStempel && ttdKsSrc && (
-        <img
-          src={ttdKsSrc}
-          alt="TTD Kepala Sekolah"
-          className="h-14 w-auto object-contain"
-        />
-      )}
-    </div>
+  const ttdKsUrl = resolveDirectImageUrl(
+    profile.ttdKsUrl || fallbackTtdKsUrl || ''
   );
+  const stempelUrl = resolveDirectImageUrl(
+    profile.stempelUrl || fallbackStempelUrl || ''
+  );
+
+  const atasanNama = skp.atasanPenilaiNama || DEFAULT_ATASAN_PENILAI.nama;
+  const atasanNip = skp.atasanPenilaiNip || DEFAULT_ATASAN_PENILAI.nip;
+  const atasanPangkat =
+    skp.atasanPenilaiPangkatGol || DEFAULT_ATASAN_PENILAI.pangkatGol;
+  const atasanJabatan =
+    skp.atasanPenilaiJabatan || DEFAULT_ATASAN_PENILAI.jabatan;
+  const atasanUnitKerja =
+    skp.atasanPenilaiUnitKerja || DEFAULT_ATASAN_PENILAI.unitKerja;
+
+  const hasAfterRencana = showEvaluasiKinerja || showDokumenEvaluasi;
+  const hasAfterEvaluasi = showDokumenEvaluasi;
 
   return (
     <div className="space-y-6">
-      {/* FORM 1: SASARAN KINERJA PEGAWAI (PERENCANAAN / KONTRAK KINERJA) */}
+      {/* ====================================================================
+          DOKUMEN 1: SASARAN KINERJA PEGAWAI (RENCANA SKP) — A4 LANDSCAPE
+          Persis sesuai format PDF "Rencana SKP 2026"
+          ==================================================================== */}
       {showRencanaSkp && (
         <div
-          className={`print-container bg-white border border-slate-200 rounded-lg p-6 md:p-8 text-black text-[10.5px] leading-snug space-y-3 ${
-            showEvaluasiKinerja || showDokumenEvaluasi ? 'print-page-break' : ''
+          className={`print-container skp-print-landscape-wrap ${
+            hasAfterRencana ? 'skp-page-break-after' : ''
           }`}
         >
-          <div className="text-center space-y-0.5 pb-1">
-            <div className="text-xs font-extrabold uppercase tracking-wide">
-              SASARAN KINERJA PEGAWAI
+          <div className="skp-a4-sheet-landscape skp-official-serif text-[8.4pt]">
+            {/* Judul Resmi 3 Baris */}
+            <div className="text-center text-[10pt] leading-[1.35] uppercase mb-3">
+              <div>SASARAN KINERJA PEGAWAI</div>
+              <div>PENDEKATAN HASIL KERJA {pendekatanUpper}</div>
+              <div>BAGI PEJABAT ADMINISTRASI DAN PEJABAT FUNGSIONAL</div>
             </div>
-            <div className="text-[11px] font-bold uppercase">
-              PENDEKATAN HASIL KERJA {skp.pendekatan.toUpperCase()} — BAGI {jenisJabatan.toUpperCase()}
+
+            {/* Baris Meta Instansi & Periode */}
+            <div className="flex items-end justify-between gap-4 text-[8.6pt] uppercase mb-1">
+              <div>PEMERINTAH PROVINSI JAWA TIMUR</div>
+              <div className="text-right">PERIODE PENILAIAN: {periodeHeader}</div>
             </div>
-          </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-bold uppercase border-b border-black pb-1">
-            <span>PEMERINTAH PROVINSI JAWA TIMUR · {skp.pegawaiUnitKerja}</span>
-            <span>PERIODE PENILAIAN: {skp.periode.toUpperCase()}</span>
-          </div>
+            {/* Tabel Identitas Pegawai & Pejabat Penilai */}
+            <DualIdentityTable skp={skp} />
 
-          <IdentityMatrixTable skp={skp} />
+            {/* Tabel HASIL KERJA (6 Kolom, header berulang di setiap halaman A4 Landscape) */}
+            <table
+              className="skp-repeat-table text-[8.2pt] leading-[1.3]"
+              style={{ ...cellBorder, borderTop: 'none' }}
+            >
+              <thead>
+                <tr className="skp-header-tint">
+                  <th
+                    colSpan={6}
+                    className="px-1.5 py-[2.5px] text-left font-normal uppercase"
+                    style={cellBorder}
+                  >
+                    HASIL KERJA
+                  </th>
+                </tr>
+                <tr className="skp-header-tint">
+                  <th
+                    className="px-1 py-[3px] text-center font-normal uppercase"
+                    style={{ ...cellBorder, width: '3.8%' }}
+                  >
+                    NO
+                  </th>
+                  <th
+                    className="px-1.5 py-[3px] text-center font-normal uppercase"
+                    style={{ ...cellBorder, width: '28.2%' }}
+                  >
+                    RENCANA HASIL KERJA PIMPINAN YANG DIINTERVENSI
+                  </th>
+                  <th
+                    className="px-1.5 py-[3px] text-center font-normal uppercase"
+                    style={{ ...cellBorder, width: '26%' }}
+                  >
+                    RENCANA HASIL KERJA
+                  </th>
+                  <th
+                    className="px-1 py-[3px] text-center font-normal uppercase"
+                    style={{ ...cellBorder, width: '8%' }}
+                  >
+                    ASPEK
+                  </th>
+                  <th
+                    className="px-1.5 py-[3px] text-center font-normal uppercase"
+                    style={{ ...cellBorder, width: '25%' }}
+                  >
+                    INDIKATOR KINERJA INDIVIDU
+                  </th>
+                  <th
+                    className="px-1 py-[3px] text-center font-normal uppercase"
+                    style={{ ...cellBorder, width: '9%' }}
+                  >
+                    TARGET
+                  </th>
+                </tr>
+                <tr className="skp-header-tint">
+                  {['(1)', '(2)', '(3)', '(4)', '(5)', '(6)'].map(num => (
+                    <th
+                      key={num}
+                      className="px-1 py-[1.5px] text-center font-normal"
+                      style={cellBorder}
+                    >
+                      {num}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                <tr className="skp-header-tint">
+                  <td colSpan={6} className="px-1.5 py-[2px] uppercase" style={cellBorder}>
+                    UTAMA
+                  </td>
+                </tr>
+                {renderRhkRowsOfficial(rhkUtama, 'rencana', 0)}
+                <tr className="skp-header-tint">
+                  <td colSpan={6} className="px-1.5 py-[2px] uppercase" style={cellBorder}>
+                    TAMBAHAN
+                  </td>
+                </tr>
+                {renderRhkRowsOfficial(rhkTambahan, 'rencana', rhkUtama.length)}
+              </tbody>
+            </table>
 
-          {/* HASIL KERJA (KONTRAK SKP - 6 KOLOM BAKU) */}
-          <table className="w-full border-collapse border border-black text-[10px]">
-            <thead>
-              <tr className="bg-slate-100 font-bold text-left">
-                <th colSpan={6} className="border border-black px-2 py-1 uppercase">
-                  HASIL KERJA
-                </th>
-              </tr>
-              <tr className="bg-slate-100 font-bold text-center">
-                <th className="border border-black px-1.5 py-1.5 w-7">NO</th>
-                <th className="border border-black px-2 py-1.5 w-1/4">
-                  RENCANA HASIL KERJA PIMPINAN YANG DIINTERVENSI
-                </th>
-                <th className="border border-black px-2 py-1.5 w-1/4">
-                  RENCANA HASIL KERJA
-                </th>
-                <th className="border border-black px-1.5 py-1.5 w-16">ASPEK</th>
-                <th className="border border-black px-2 py-1.5">
-                  INDIKATOR KINERJA INDIVIDU
-                </th>
-                <th className="border border-black px-1.5 py-1.5 w-24">TARGET</th>
-              </tr>
-              <tr className="bg-slate-50 font-bold text-center text-[9.5px]">
-                <th className="border border-black px-1 py-0.5">(1)</th>
-                <th className="border border-black px-1 py-0.5">(2)</th>
-                <th className="border border-black px-1 py-0.5">(3)</th>
-                <th className="border border-black px-1 py-0.5">(4)</th>
-                <th className="border border-black px-1 py-0.5">(5)</th>
-                <th className="border border-black px-1 py-0.5">(6)</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr className="bg-slate-50 font-bold">
-                <td colSpan={6} className="border border-black px-2 py-1 uppercase">
-                  A. UTAMA
-                </td>
-              </tr>
-              {renderRhkRows(utamaList, 'rencana', 6)}
-              <tr className="bg-slate-50 font-bold">
-                <td colSpan={6} className="border border-black px-2 py-1 uppercase">
-                  B. TAMBAHAN
-                </td>
-              </tr>
-              {renderRhkRows(tambahanList, 'rencana', 6)}
-            </tbody>
-          </table>
-
-          {/* PERILAKU KERJA (KONTRAK SKP - 3 KOLOM BAKU + PANDUAN PERILAKU) */}
-          <table className="w-full border-collapse border border-black text-[10px]">
-            <thead>
-              <tr className="bg-slate-100 font-bold text-left">
-                <th colSpan={3} className="border border-black px-2 py-1 uppercase">
-                  PERILAKU KERJA
-                </th>
-              </tr>
-              <tr className="bg-slate-100 font-bold">
-                <th className="border border-black px-1.5 py-1 text-center w-7">NO</th>
-                <th className="border border-black px-2 py-1 text-left w-1/2">
-                  PERILAKU KERJA BERAKHLAK
-                </th>
-                <th className="border border-black px-2 py-1 text-left w-1/2">
-                  EKSPEKTASI KHUSUS PIMPINAN
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {skp.perilakuList.map((p, idx) => {
-                const panduan = getPanduanPerilakuBerakhlak(p.aspek);
+            {/* Tabel PERILAKU KERJA (BerAKHLAK, tanpa terpotong di pergantian halaman) */}
+            <table
+              className="skp-repeat-table text-[8.2pt] leading-[1.3]"
+              style={{ ...cellBorder, borderTop: 'none' }}
+            >
+              <thead>
+                <tr className="skp-header-tint">
+                  <th
+                    colSpan={3}
+                    className="px-1.5 py-[2.5px] text-left font-normal uppercase"
+                    style={cellBorder}
+                  >
+                    PERILAKU KERJA
+                  </th>
+                </tr>
+              </thead>
+              {skp.perilakuList.map((item, idx) => {
+                const panduan = getPanduanPerilakuBerakhlak(item.aspek);
                 return (
-                  <tr key={`rencana-p-${p.aspek}`}>
-                    <td className="border border-black px-1.5 py-1 text-center align-top font-mono">
-                      {idx + 1}
-                    </td>
-                    <td className="border border-black px-2 py-1 align-top">
-                      <div className="font-bold">{p.aspek}</div>
-                      {panduan.length > 0 && (
-                        <ul className="mt-0.5 space-y-0.5 text-[9.5px] text-slate-800">
-                          {panduan.map((bullet, bi) => (
-                            <li key={bi}>- {bullet}</li>
-                          ))}
-                        </ul>
-                      )}
-                    </td>
-                    <td className="border border-black px-2 py-1 align-top">
-                      {p.ekspektasiKhusus}
-                    </td>
-                  </tr>
+                  <tbody key={`rp-${item.aspek}`} className="skp-avoid-split">
+                    <tr>
+                      <td
+                        rowSpan={2}
+                        className="px-1 py-1 text-center align-top"
+                        style={{ ...cellBorder, width: '3.8%' }}
+                      >
+                        {idx + 1}
+                      </td>
+                      <td
+                        colSpan={2}
+                        className="px-1.5 py-1 align-top"
+                        style={{ ...cellBorder, width: '96.2%' }}
+                      >
+                        {cleanAspekLabel(item.aspek)}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td
+                        className="px-1.5 py-1 align-top"
+                        style={{ ...cellBorder, width: '48.1%' }}
+                      >
+                        {panduan.length > 0 ? (
+                          <div className="space-y-0">
+                            {panduan.map(line => (
+                              <div key={line}>- {line}</div>
+                            ))}
+                          </div>
+                        ) : (
+                          <span>-</span>
+                        )}
+                      </td>
+                      <td
+                        className="px-1.5 py-1 align-top"
+                        style={{ ...cellBorder, width: '48.1%' }}
+                      >
+                        <div>Ekspektasi Khusus Pimpinan:</div>
+                        <div>{item.ekspektasiKhusus || '-'}</div>
+                      </td>
+                    </tr>
+                  </tbody>
                 );
               })}
-            </tbody>
-          </table>
+            </table>
 
-          {/* TANDA TANGAN RENCANA SKP */}
-          <div className="grid grid-cols-2 gap-8 pt-4 text-[10.5px] print-card-avoid">
-            <div className="text-center space-y-0.5">
-              <div>&nbsp;</div>
-              <div>Pegawai yang Dinilai,</div>
-              <div className="h-16" />
-              <div className="font-bold underline">{skp.pegawaiNama}</div>
-              <div className="font-mono tabular-nums">
-                NIP. {skp.pegawaiNip || '-'}
-              </div>
-            </div>
-
-            <div className="text-center space-y-0.5 relative">
-              <div>
-                {kota}, {tglPenetapan}
-              </div>
-              <div>Pejabat Penilai Kinerja,</div>
-              {renderPejabatSignatureGraphic()}
-              <div className="font-bold underline">{skp.penilaiNama}</div>
-              <div className="font-mono tabular-nums">
-                NIP. {skp.penilaiNip || '-'}
-              </div>
-            </div>
+            {/* Tanda Tangan Ganda Bawah */}
+            <DualSignatureBlock
+              skp={skp}
+              kota={kota}
+              tanggalLabel={tglPenetapan}
+              showDateOnLeft={false}
+              tampilkanTtdStempel={tampilkanTtdStempel}
+              ttdKsUrl={ttdKsUrl}
+              stempelUrl={stempelUrl}
+            />
           </div>
         </div>
       )}
 
-      {/* FORM 2: EVALUASI KINERJA PEGAWAI (LAMPIRAN PERMENPANRB NO. 6/2022) */}
+      {/* ====================================================================
+          DOKUMEN 2: EVALUASI KINERJA PEGAWAI (FORM PENILAIAN SKP) — A4 LANDSCAPE
+          Persis sesuai format PDF "Form Penilaian SKP - Final 2026"
+          ==================================================================== */}
       {showEvaluasiKinerja && (
         <div
-          className={`print-container bg-white border border-slate-200 rounded-lg p-6 md:p-8 text-black text-[10.5px] leading-snug space-y-3 ${
-            showDokumenEvaluasi ? 'print-page-break' : ''
+          className={`print-container skp-print-landscape-wrap ${
+            hasAfterEvaluasi ? 'skp-page-break-after' : ''
           }`}
         >
-          <div className="text-center space-y-0.5 pb-1">
-            <div className="text-xs font-extrabold uppercase tracking-wide">
-              EVALUASI KINERJA PEGAWAI
+          <div className="skp-a4-sheet-landscape skp-official-serif text-[8.2pt]">
+            {/* Judul Resmi */}
+            <div className="text-center text-[10pt] leading-[1.35] mb-3">
+              <div className="uppercase">EVALUASI KINERJA PEGAWAI</div>
+              <div className="uppercase">PENDEKATAN HASIL KERJA {pendekatanUpper}</div>
+              <div className="mt-2.5">PERIODE: {periodeEvaluasi}</div>
             </div>
-            <div className="text-[11px] font-bold uppercase">
-              PENDEKATAN HASIL KERJA {skp.pendekatan.toUpperCase()} — BAGI {jenisJabatan.toUpperCase()}
+
+            {/* Baris Meta Instansi & Periode */}
+            <div className="flex items-end justify-between gap-4 text-[8.6pt] uppercase mb-1">
+              <div>PEMERINTAH PROVINSI JAWA TIMUR</div>
+              <div className="text-right">PERIODE PENILAIAN: {periodeHeader}</div>
             </div>
-          </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-bold uppercase border-b border-black pb-1">
-            <span>PEMERINTAH PROVINSI JAWA TIMUR · {skp.pegawaiUnitKerja}</span>
-            <span>PERIODE PENILAIAN: {skp.periode.toUpperCase()}</span>
-          </div>
+            {/* Tabel Identitas Pegawai & Pejabat Penilai */}
+            <DualIdentityTable skp={skp} />
 
-          <IdentityMatrixTable skp={skp} />
+            {/* Blok CAPAIAN KINERJA ORGANISASI & POLA DISTRIBUSI */}
+            <table
+              className="w-full border-collapse text-[8.2pt] leading-[1.3]"
+              style={{ ...cellBorder, borderTop: 'none' }}
+            >
+              <tbody>
+                <tr className="skp-header-tint">
+                  <td className="px-1.5 py-[3px]" style={cellBorder}>
+                    <div className="font-bold uppercase">CAPAIAN KINERJA ORGANISASI</div>
+                    <div className="uppercase">{capaianOrganisasi.toUpperCase()}</div>
+                  </td>
+                </tr>
+                <tr className="skp-header-tint skp-avoid-split">
+                  <td className="px-1.5 pt-1 pb-2" style={cellBorder}>
+                    <div className="font-bold uppercase mb-1">POLA DISTRIBUSI:</div>
+                    <DistributionCurveSvg
+                      capaianOrganisasi={capaianOrganisasi}
+                      predikatPegawai={skp.predikatKinerja}
+                    />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
 
-          {/* CAPAIAN KINERJA ORGANISASI */}
-          <table className="w-full border-collapse border border-black text-[10.5px]">
-            <tbody>
-              <tr className="bg-slate-50 font-bold">
-                <td className="border border-black px-2 py-1.5 w-60 uppercase">
-                  CAPAIAN KINERJA ORGANISASI
-                </td>
-                <td className="border border-black px-2 py-1.5 uppercase">
-                  {capaianOrganisasi}
-                </td>
-              </tr>
-              <tr>
-                <td className="border border-black px-2 py-1 font-semibold">
-                  POLA DISTRIBUSI
-                </td>
-                <td className="border border-black px-2 py-1 text-[10px]">
-                  Mengikuti kurva distribusi capaian kinerja organisasi predikat{' '}
-                  <strong>{capaianOrganisasi.toUpperCase()}</strong> (PermenPANRB No. 6 Tahun 2022).
-                </td>
-              </tr>
-            </tbody>
-          </table>
+            {/* Pemisah halaman bersih sebelum tabel 8 kolom HASIL KERJA jika muat 1 halaman untuk kurva */}
+            <div className="skp-page-break-after" />
 
-          {/* HASIL KERJA (EVALUASI KINERJA - 8 KOLOM BAKU) */}
-          <table className="w-full border-collapse border border-black text-[9.8px]">
-            <thead>
-              <tr className="bg-slate-100 font-bold text-left">
-                <th colSpan={8} className="border border-black px-2 py-1 uppercase">
-                  HASIL KERJA
-                </th>
-              </tr>
-              <tr className="bg-slate-100 font-bold text-center">
-                <th className="border border-black px-1 py-1.5 w-6">NO</th>
-                <th className="border border-black px-1.5 py-1.5 w-[16%]">
-                  RENCANA HASIL KERJA PIMPINAN YANG DIINTERVENSI
-                </th>
-                <th className="border border-black px-1.5 py-1.5 w-[17%]">
-                  RENCANA HASIL KERJA
-                </th>
-                <th className="border border-black px-1 py-1.5 w-14">ASPEK</th>
-                <th className="border border-black px-1.5 py-1.5 w-[18%]">
-                  INDIKATOR KINERJA INDIVIDU
-                </th>
-                <th className="border border-black px-1 py-1.5 w-16">TARGET</th>
-                <th className="border border-black px-1.5 py-1.5 w-[20%]">
-                  REALISASI BERDASARKAN BUKTI DUKUNG
-                </th>
-                <th className="border border-black px-1.5 py-1.5 w-[16%]">
-                  UMPAN BALIK BERKELANJUTAN BERDASARKAN BUKTI DUKUNG
-                </th>
-              </tr>
-              <tr className="bg-slate-50 font-bold text-center text-[9px]">
-                <th className="border border-black px-1 py-0.5">(1)</th>
-                <th className="border border-black px-1 py-0.5">(2)</th>
-                <th className="border border-black px-1 py-0.5">(3)</th>
-                <th className="border border-black px-1 py-0.5">(4)</th>
-                <th className="border border-black px-1 py-0.5">(5)</th>
-                <th className="border border-black px-1 py-0.5">(6)</th>
-                <th className="border border-black px-1 py-0.5">(7)</th>
-                <th className="border border-black px-1 py-0.5">(8)</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr className="bg-slate-50 font-bold">
-                <td colSpan={8} className="border border-black px-2 py-1 uppercase">
-                  A. UTAMA
-                </td>
-              </tr>
-              {renderRhkRows(utamaList, 'evaluasi', 8)}
-              <tr className="bg-slate-50 font-bold">
-                <td colSpan={8} className="border border-black px-2 py-1 uppercase">
-                  B. TAMBAHAN
-                </td>
-              </tr>
-              {renderRhkRows(tambahanList, 'evaluasi', 8)}
-              <tr className="bg-slate-100 font-bold">
-                <td colSpan={6} className="border border-black px-2 py-1.5 uppercase">
-                  RATING HASIL KERJA
-                </td>
-                <td colSpan={2} className="border border-black px-2 py-1.5 uppercase font-extrabold">
-                  {skp.ratingHasilKerja}
-                </td>
-              </tr>
-            </tbody>
-          </table>
+            {/* Tabel HASIL KERJA (8 Kolom, header berulang di setiap halaman A4 Landscape) */}
+            <table
+              className="skp-repeat-table text-[7.9pt] leading-[1.28]"
+              style={cellBorder}
+            >
+              <thead>
+                <tr className="skp-header-tint">
+                  <th
+                    colSpan={8}
+                    className="px-1.5 py-[2.5px] text-left font-normal uppercase"
+                    style={cellBorder}
+                  >
+                    HASIL KERJA
+                  </th>
+                </tr>
+                <tr className="skp-header-tint">
+                  <th
+                    className="px-1 py-[3px] text-center font-normal uppercase"
+                    style={{ ...cellBorder, width: '3%' }}
+                  >
+                    NO
+                  </th>
+                  <th
+                    className="px-1.5 py-[3px] text-center font-normal uppercase"
+                    style={{ ...cellBorder, width: '21.5%' }}
+                  >
+                    RENCANA HASIL KERJA PIMPINAN YANG DIINTERVENSI
+                  </th>
+                  <th
+                    className="px-1.5 py-[3px] text-center font-normal uppercase"
+                    style={{ ...cellBorder, width: '17.5%' }}
+                  >
+                    RENCANA HASIL KERJA
+                  </th>
+                  <th
+                    className="px-1 py-[3px] text-center font-normal uppercase"
+                    style={{ ...cellBorder, width: '6.5%' }}
+                  >
+                    ASPEK
+                  </th>
+                  <th
+                    className="px-1.5 py-[3px] text-center font-normal uppercase"
+                    style={{ ...cellBorder, width: '17.5%' }}
+                  >
+                    INDIKATOR KINERJA INDIVIDU
+                  </th>
+                  <th
+                    className="px-1 py-[3px] text-center font-normal uppercase"
+                    style={{ ...cellBorder, width: '6.5%' }}
+                  >
+                    TARGET
+                  </th>
+                  <th
+                    className="px-1.5 py-[3px] text-center font-normal uppercase"
+                    style={{ ...cellBorder, width: '13.5%' }}
+                  >
+                    REALISASI BERDASARKAN BUKTI DUKUNG
+                  </th>
+                  <th
+                    className="px-1.5 py-[3px] text-center font-normal uppercase"
+                    style={{ ...cellBorder, width: '14%' }}
+                  >
+                    UMPAN BALIK BERKELANJUTAN BERDASARKAN BUKTI DUKUNG
+                  </th>
+                </tr>
+                <tr className="skp-header-tint">
+                  {['(1)', '(2)', '(3)', '(4)', '(5)', '(6)', '(7)', '(8)'].map(num => (
+                    <th
+                      key={num}
+                      className="px-1 py-[1.5px] text-center font-normal"
+                      style={cellBorder}
+                    >
+                      {num}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                <tr className="skp-header-tint">
+                  <td colSpan={8} className="px-1.5 py-[2px] uppercase" style={cellBorder}>
+                    UTAMA
+                  </td>
+                </tr>
+                {renderRhkRowsOfficial(rhkUtama, 'evaluasi', 0)}
+                <tr className="skp-header-tint">
+                  <td colSpan={8} className="px-1.5 py-[2px] uppercase" style={cellBorder}>
+                    TAMBAHAN
+                  </td>
+                </tr>
+                {renderRhkRowsOfficial(rhkTambahan, 'evaluasi', rhkUtama.length)}
+                <tr className="skp-header-tint skp-avoid-split">
+                  <td colSpan={8} className="px-1.5 py-[3px]" style={cellBorder}>
+                    <div className="font-bold uppercase">RATING HASIL KERJA</div>
+                    <div className="uppercase">{skp.ratingHasilKerja.toUpperCase()}</div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
 
-          {/* PERILAKU KERJA (EVALUASI KINERJA - 4 KOLOM BAKU) */}
-          <table className="w-full border-collapse border border-black text-[9.8px]">
-            <thead>
-              <tr className="bg-slate-100 font-bold text-left">
-                <th colSpan={4} className="border border-black px-2 py-1 uppercase">
-                  PERILAKU KERJA
-                </th>
-              </tr>
-              <tr className="bg-slate-100 font-bold">
-                <th className="border border-black px-1 py-1 text-center w-6">NO</th>
-                <th className="border border-black px-2 py-1 text-left w-[36%]">
-                  PERILAKU KERJA BERAKHLAK
-                </th>
-                <th className="border border-black px-2 py-1 text-left w-[32%]">
-                  EKSPEKTASI KHUSUS PIMPINAN
-                </th>
-                <th className="border border-black px-2 py-1 text-left w-[32%]">
-                  UMPAN BALIK BERKELANJUTAN BERDASARKAN BUKTI DUKUNG
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {skp.perilakuList.map((p, idx) => {
-                const panduan = getPanduanPerilakuBerakhlak(p.aspek);
+            {/* Tabel PERILAKU KERJA dengan Kolom Umpan Balik */}
+            <table
+              className="skp-repeat-table text-[8pt] leading-[1.28]"
+              style={{ ...cellBorder, borderTop: 'none' }}
+            >
+              <thead>
+                <tr className="skp-header-tint">
+                  <th
+                    colSpan={3}
+                    className="px-1.5 py-[3px] text-left font-normal uppercase align-top"
+                    style={{ ...cellBorder, width: '82%' }}
+                  >
+                    PERILAKU KERJA
+                  </th>
+                  <th
+                    className="px-1.5 py-[3px] text-center font-normal uppercase align-middle"
+                    style={{ ...cellBorder, width: '18%' }}
+                  >
+                    UMPAN BALIK BERKELANJUTAN BERDASARKAN BUKTI DUKUNG
+                  </th>
+                </tr>
+              </thead>
+              {skp.perilakuList.map((item, idx) => {
+                const panduan = getPanduanPerilakuBerakhlak(item.aspek);
                 return (
-                  <tr key={`eval-p-${p.aspek}`}>
-                    <td className="border border-black px-1 py-1 text-center align-top font-mono">
-                      {idx + 1}
-                    </td>
-                    <td className="border border-black px-2 py-1 align-top">
-                      <div className="font-bold">{p.aspek}</div>
-                      {panduan.length > 0 && (
-                        <ul className="mt-0.5 space-y-0.5 text-[9.2px] text-slate-800">
-                          {panduan.map((bullet, bi) => (
-                            <li key={bi}>- {bullet}</li>
-                          ))}
-                        </ul>
-                      )}
-                    </td>
-                    <td className="border border-black px-2 py-1 align-top">
-                      {p.ekspektasiKhusus}
-                    </td>
-                    <td className="border border-black px-2 py-1 align-top">
-                      {p.umpanBalik}
-                    </td>
-                  </tr>
+                  <tbody key={`ep-${item.aspek}`} className="skp-avoid-split">
+                    <tr>
+                      <td
+                        rowSpan={2}
+                        className="px-1 py-1 text-center align-top"
+                        style={{ ...cellBorder, width: '3%' }}
+                      >
+                        {idx + 1}
+                      </td>
+                      <td
+                        colSpan={3}
+                        className="px-1.5 py-1 align-top"
+                        style={{ ...cellBorder, width: '97%' }}
+                      >
+                        {cleanAspekLabel(item.aspek)}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td
+                        className="px-1.5 py-1 align-top"
+                        style={{ ...cellBorder, width: '41%' }}
+                      >
+                        {panduan.length > 0 ? (
+                          <div className="space-y-0">
+                            {panduan.map(line => (
+                              <div key={line}>- {line}</div>
+                            ))}
+                          </div>
+                        ) : (
+                          <span>-</span>
+                        )}
+                      </td>
+                      <td
+                        className="px-1.5 py-1 align-top"
+                        style={{ ...cellBorder, width: '38%' }}
+                      >
+                        <div>Ekspektasi Khusus Pimpinan:</div>
+                        <div>{item.ekspektasiKhusus || '-'}</div>
+                      </td>
+                      <td
+                        className="px-1.5 py-1 align-top"
+                        style={{ ...cellBorder, width: '18%' }}
+                      >
+                        {item.umpanBalik || ''}
+                      </td>
+                    </tr>
+                  </tbody>
                 );
               })}
-              <tr className="bg-slate-50 font-bold">
-                <td colSpan={3} className="border border-black px-2 py-1.5 uppercase">
-                  RATING PERILAKU KERJA
-                </td>
-                <td className="border border-black px-2 py-1.5 uppercase font-extrabold">
-                  {skp.ratingPerilaku}
-                </td>
-              </tr>
-              <tr className="bg-slate-100 font-extrabold text-[11px]">
-                <td colSpan={3} className="border border-black px-2 py-2 uppercase">
-                  PREDIKAT KINERJA PEGAWAI
-                </td>
-                <td className="border border-black px-2 py-2 uppercase">
-                  {skp.predikatKinerja}
-                </td>
-              </tr>
-            </tbody>
-          </table>
+              <tbody>
+                <tr className="skp-header-tint skp-avoid-split">
+                  <td colSpan={4} className="px-1.5 py-[3px]" style={cellBorder}>
+                    <div className="font-bold uppercase">RATING PERILAKU KERJA</div>
+                    <div className="uppercase">{skp.ratingPerilaku.toUpperCase()}</div>
+                  </td>
+                </tr>
+                <tr className="skp-header-tint skp-avoid-split">
+                  <td colSpan={4} className="px-1.5 py-[3px]" style={cellBorder}>
+                    <div className="font-bold uppercase">PREDIKAT KINERJA PEGAWAI</div>
+                    <div className="uppercase">{skp.predikatKinerja.toUpperCase()}</div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
 
-          {/* TANDA TANGAN EVALUASI KINERJA (PEJABAT PENILAI) */}
-          <div className="grid grid-cols-2 gap-8 pt-4 text-[10.5px] print-card-avoid">
-            <div />
-            <div className="text-center space-y-0.5 relative">
-              <div>
-                {kota}, {tglEvaluasi}
-              </div>
-              <div>Pejabat Penilai Kinerja,</div>
-              {renderPejabatSignatureGraphic()}
-              <div className="font-bold underline">{skp.penilaiNama}</div>
-              <div className="font-mono tabular-nums">
-                NIP. {skp.penilaiNip || '-'}
-              </div>
-            </div>
+            {/* Tanda Tangan Ganda Bawah */}
+            <DualSignatureBlock
+              skp={skp}
+              kota={kota}
+              tanggalLabel={tglEvaluasi}
+              showDateOnLeft={false}
+              tampilkanTtdStempel={tampilkanTtdStempel}
+              ttdKsUrl={ttdKsUrl}
+              stempelUrl={stempelUrl}
+            />
           </div>
         </div>
       )}
 
-      {/* FORM 3: DOKUMEN EVALUASI KINERJA PEGAWAI (DEKP) */}
+      {/* ====================================================================
+          DOKUMEN 3: DOKUMEN EVALUASI KINERJA PEGAWAI (DEKP) — A4 PORTRAIT (1 HALAMAN)
+          Persis sesuai format PDF "Dokumen Evaluasi Kinerja - Final 2026"
+          ==================================================================== */}
       {showDokumenEvaluasi && (
-        <div className="print-container bg-white border border-slate-200 rounded-lg p-6 md:p-8 text-black text-[10.5px] leading-snug space-y-4">
-          <div className="text-center space-y-1 border-b-2 border-black pb-2">
-            <div className="text-xs font-extrabold uppercase tracking-wide">
-              DOKUMEN EVALUASI KINERJA PEGAWAI
+        <div className="print-container skp-print-portrait-wrap">
+          <div className="skp-a4-sheet-portrait skp-single-a4-page skp-official-serif text-[9.4pt] leading-[1.35]">
+            {/* Lambang Negara Garuda Pancasila di Tengah Atas */}
+            <div className="flex justify-center pt-1 mb-4">
+              <GarudaEmblemImage
+                resetKey={skp.id}
+                size={96}
+                className="w-[24mm] h-[24mm] object-contain block mx-auto bg-white"
+              />
             </div>
-            <div className="text-[11px] font-bold uppercase">
-              PERIODE : {skp.periode.toUpperCase()}
+
+            {/* Judul Resmi DEKP */}
+            <div className="text-center text-[10.5pt] leading-[1.4] uppercase mb-5">
+              <div>DOKUMEN EVALUASI KINERJA PEGAWAI</div>
+              <div className="mt-3">PERIODE : {periodeEvaluasi.toUpperCase()}</div>
             </div>
-          </div>
 
-          <div className="flex flex-wrap items-center justify-between text-[10.5px] font-bold uppercase">
-            <span>PEMERINTAH PROVINSI JAWA TIMUR · DINAS PENDIDIKAN</span>
-            <span>PERIODE PENILAIAN: {skp.periode.toUpperCase()}</span>
-          </div>
-
-          <table className="w-full border-collapse border border-black text-[10.5px]">
-            <tbody>
-              {/* 1. PEGAWAI YANG DINILAI */}
-              <tr className="bg-slate-100 font-bold">
-                <td className="border border-black px-2 py-1 text-center w-8">1.</td>
-                <td colSpan={2} className="border border-black px-2 py-1 uppercase">
-                  PEGAWAI YANG DINILAI
-                </td>
-              </tr>
-              <tr>
-                <td rowSpan={5} className="border border-black" />
-                <td className="border border-black px-2 py-1 w-48 font-semibold">NAMA</td>
-                <td className="border border-black px-2 py-1 font-bold">{skp.pegawaiNama}</td>
-              </tr>
-              <tr>
-                <td className="border border-black px-2 py-1 font-semibold">NIP</td>
-                <td className="border border-black px-2 py-1 font-mono tabular-nums">{skp.pegawaiNip || '-'}</td>
-              </tr>
-              <tr>
-                <td className="border border-black px-2 py-1 font-semibold">PANGKAT / GOL. RUANG</td>
-                <td className="border border-black px-2 py-1">{skp.pegawaiPangkatGol || '-'}</td>
-              </tr>
-              <tr>
-                <td className="border border-black px-2 py-1 font-semibold">JABATAN</td>
-                <td className="border border-black px-2 py-1">{skp.pegawaiJabatan}</td>
-              </tr>
-              <tr>
-                <td className="border border-black px-2 py-1 font-semibold">UNIT KERJA</td>
-                <td className="border border-black px-2 py-1">{skp.pegawaiUnitKerja}</td>
-              </tr>
-
-              {/* 2. PEJABAT PENILAI KINERJA */}
-              <tr className="bg-slate-100 font-bold">
-                <td className="border border-black px-2 py-1 text-center">2.</td>
-                <td colSpan={2} className="border border-black px-2 py-1 uppercase">
-                  PEJABAT PENILAI KINERJA
-                </td>
-              </tr>
-              <tr>
-                <td rowSpan={5} className="border border-black" />
-                <td className="border border-black px-2 py-1 font-semibold">NAMA</td>
-                <td className="border border-black px-2 py-1 font-bold">{skp.penilaiNama}</td>
-              </tr>
-              <tr>
-                <td className="border border-black px-2 py-1 font-semibold">NIP</td>
-                <td className="border border-black px-2 py-1 font-mono tabular-nums">{skp.penilaiNip || '-'}</td>
-              </tr>
-              <tr>
-                <td className="border border-black px-2 py-1 font-semibold">PANGKAT / GOL. RUANG</td>
-                <td className="border border-black px-2 py-1">{skp.penilaiPangkatGol || '-'}</td>
-              </tr>
-              <tr>
-                <td className="border border-black px-2 py-1 font-semibold">JABATAN</td>
-                <td className="border border-black px-2 py-1">{skp.penilaiJabatan}</td>
-              </tr>
-              <tr>
-                <td className="border border-black px-2 py-1 font-semibold">UNIT KERJA</td>
-                <td className="border border-black px-2 py-1">{skp.penilaiUnitKerja}</td>
-              </tr>
-
-              {/* 3. ATASAN PEJABAT PENILAI KINERJA */}
-              <tr className="bg-slate-100 font-bold">
-                <td className="border border-black px-2 py-1 text-center">3.</td>
-                <td colSpan={2} className="border border-black px-2 py-1 uppercase">
-                  ATASAN PEJABAT PENILAI KINERJA
-                </td>
-              </tr>
-              <tr>
-                <td rowSpan={5} className="border border-black" />
-                <td className="border border-black px-2 py-1 font-semibold">NAMA</td>
-                <td className="border border-black px-2 py-1 font-bold">
-                  {skp.atasanPenilaiNama || 'Kepala Cabang Dinas Pendidikan Wil. Sidoarjo-Surabaya'}
-                </td>
-              </tr>
-              <tr>
-                <td className="border border-black px-2 py-1 font-semibold">NIP</td>
-                <td className="border border-black px-2 py-1 font-mono tabular-nums">
-                  {skp.atasanPenilaiNip || '-'}
-                </td>
-              </tr>
-              <tr>
-                <td className="border border-black px-2 py-1 font-semibold">PANGKAT / GOL. RUANG</td>
-                <td className="border border-black px-2 py-1">
-                  {skp.atasanPenilaiPangkatGol || 'Pembina Utama Muda / IV-c'}
-                </td>
-              </tr>
-              <tr>
-                <td className="border border-black px-2 py-1 font-semibold">JABATAN</td>
-                <td className="border border-black px-2 py-1">
-                  {skp.atasanPenilaiJabatan || 'Kepala Cabang Dinas Pendidikan'}
-                </td>
-              </tr>
-              <tr>
-                <td className="border border-black px-2 py-1 font-semibold">UNIT KERJA</td>
-                <td className="border border-black px-2 py-1">
-                  {skp.atasanPenilaiUnitKerja || 'Dinas Pendidikan Provinsi Jawa Timur'}
-                </td>
-              </tr>
-
-              {/* 4. EVALUASI KINERJA */}
-              <tr className="bg-slate-100 font-bold">
-                <td className="border border-black px-2 py-1 text-center">4.</td>
-                <td colSpan={2} className="border border-black px-2 py-1 uppercase">
-                  EVALUASI KINERJA
-                </td>
-              </tr>
-              <tr>
-                <td rowSpan={4} className="border border-black" />
-                <td className="border border-black px-2 py-1 font-semibold">CAPAIAN KINERJA ORGANISASI</td>
-                <td className="border border-black px-2 py-1 font-bold uppercase">{capaianOrganisasi}</td>
-              </tr>
-              <tr>
-                <td className="border border-black px-2 py-1 font-semibold">RATING HASIL KERJA</td>
-                <td className="border border-black px-2 py-1 font-bold uppercase">{skp.ratingHasilKerja}</td>
-              </tr>
-              <tr>
-                <td className="border border-black px-2 py-1 font-semibold">RATING PERILAKU KERJA</td>
-                <td className="border border-black px-2 py-1 font-bold uppercase">{skp.ratingPerilaku}</td>
-              </tr>
-              <tr className="bg-slate-50">
-                <td className="border border-black px-2 py-1.5 font-extrabold">PREDIKAT KINERJA PEGAWAI</td>
-                <td className="border border-black px-2 py-1.5 font-extrabold uppercase text-xs">
-                  {skp.predikatKinerja}
-                </td>
-              </tr>
-
-              {/* 5. CATATAN / REKOMENDASI */}
-              <tr className="bg-slate-100 font-bold">
-                <td className="border border-black px-2 py-1 text-center">5.</td>
-                <td colSpan={2} className="border border-black px-2 py-1 uppercase">
-                  CATATAN / REKOMENDASI
-                </td>
-              </tr>
-              <tr>
-                <td className="border border-black" />
-                <td colSpan={2} className="border border-black px-2 py-2 min-h-[48px]">
-                  {skp.catatanEvaluasi?.trim() ||
-                    `Pegawai telah melaksanakan seluruh Rencana Hasil Kerja dan perilaku ASN BerAKHLAK sesuai ekspektasi pimpinan pada periode ${skp.periode}.`}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-
-          {/* TANDA TANGAN PENGESAHAN DEKP */}
-          <div className="grid grid-cols-2 gap-8 pt-6 text-[10.5px] print-card-avoid">
-            <div className="text-center space-y-0.5">
-              <div>
-                7. {kota}, {tglEvaluasi}
-              </div>
-              <div>Pegawai yang Dinilai,</div>
-              <div className="h-16" />
-              <div className="font-bold underline">{skp.pegawaiNama}</div>
-              <div className="font-mono tabular-nums">
-                NIP. {skp.pegawaiNip || '-'}
+            {/* Meta Bar Kiri-Kanan */}
+            <div className="grid grid-cols-2 gap-4 text-[9pt] uppercase mb-1.5 items-end">
+              <div>PEMERINTAH PROVINSI JAWA TIMUR</div>
+              <div className="leading-[1.35]">
+                <div>PERIODE PENILAIAN:</div>
+                <div>{periodeHeader}</div>
               </div>
             </div>
 
-            <div className="text-center space-y-0.5 relative">
-              <div>
-                6. {kota}, {tglEvaluasi}
-              </div>
-              <div>Pejabat Penilai Kinerja,</div>
-              {renderPejabatSignatureGraphic()}
-              <div className="font-bold underline">{skp.penilaiNama}</div>
-              <div className="font-mono tabular-nums">
-                NIP. {skp.penilaiNip || '-'}
-              </div>
-            </div>
+            {/* Tabel Utama 4 Kolom (1. sampai 5.) persis sesuai PDF */}
+            <table className="w-full border-collapse text-[9.2pt] leading-[1.38]" style={cellBorder}>
+              <tbody>
+                {/* 1. PEGAWAI YANG DINILAI */}
+                <tr className="skp-header-tint">
+                  <td
+                    rowSpan={6}
+                    className="px-1.5 py-[3px] align-top"
+                    style={{ ...cellBorder, width: '7%' }}
+                  >
+                    1.
+                  </td>
+                  <td
+                    colSpan={3}
+                    className="px-2 py-[3px] uppercase"
+                    style={cellBorder}
+                  >
+                    PEGAWAI YANG DINILAI
+                  </td>
+                </tr>
+                {[
+                  ['NAMA', skp.pegawaiNama],
+                  ['NIP', skp.pegawaiNip || '-'],
+                  ['PANGKAT/GOL RUANG', skp.pegawaiPangkatGol || '-'],
+                  ['JABATAN', skp.pegawaiJabatan || '-'],
+                  ['UNIT KERJA', skp.pegawaiUnitKerja || '-']
+                ].map(([label, val]) => (
+                  <tr key={`dekp-p-${label}`}>
+                    <td
+                      className="px-2 py-[3px] uppercase"
+                      style={{ ...cellBorder, width: '34%' }}
+                    >
+                      {label}
+                    </td>
+                    <td
+                      className="px-1.5 py-[3px] text-center"
+                      style={{ ...cellBorder, width: '3%' }}
+                    >
+                      :
+                    </td>
+                    <td
+                      className={`px-2 py-[3px] ${label === 'NIP' ? 'tabular-nums' : ''}`}
+                      style={{ ...cellBorder, width: '56%' }}
+                    >
+                      {val}
+                    </td>
+                  </tr>
+                ))}
+
+                {/* 2. PEJABAT PENILAI KINERJA */}
+                <tr className="skp-header-tint">
+                  <td
+                    rowSpan={6}
+                    className="px-1.5 py-[3px] align-top"
+                    style={cellBorder}
+                  >
+                    2.
+                  </td>
+                  <td colSpan={3} className="px-2 py-[3px] uppercase" style={cellBorder}>
+                    PEJABAT PENILAI KINERJA
+                  </td>
+                </tr>
+                {[
+                  ['NAMA', skp.penilaiNama],
+                  ['NIP', skp.penilaiNip || '-'],
+                  ['PANGKAT/GOL RUANG', skp.penilaiPangkatGol || '-'],
+                  ['JABATAN', skp.penilaiJabatan || '-'],
+                  ['UNIT KERJA', skp.penilaiUnitKerja || '-']
+                ].map(([label, val]) => (
+                  <tr key={`dekp-k-${label}`}>
+                    <td className="px-2 py-[3px] uppercase" style={cellBorder}>
+                      {label}
+                    </td>
+                    <td className="px-1.5 py-[3px] text-center" style={cellBorder}>
+                      :
+                    </td>
+                    <td
+                      className={`px-2 py-[3px] ${label === 'NIP' ? 'tabular-nums' : ''}`}
+                      style={cellBorder}
+                    >
+                      {val}
+                    </td>
+                  </tr>
+                ))}
+
+                {/* 3. ATASAN PEJABAT PENILAI KINERJA */}
+                <tr className="skp-header-tint">
+                  <td
+                    rowSpan={6}
+                    className="px-1.5 py-[3px] align-top"
+                    style={cellBorder}
+                  >
+                    3.
+                  </td>
+                  <td colSpan={3} className="px-2 py-[3px] uppercase" style={cellBorder}>
+                    ATASAN PEJABAT PENILAI KINERJA
+                  </td>
+                </tr>
+                {[
+                  ['NAMA', atasanNama],
+                  ['NIP', atasanNip],
+                  ['PANGKAT/GOL RUANG', atasanPangkat],
+                  ['JABATAN', atasanJabatan],
+                  ['UNIT KERJA', atasanUnitKerja]
+                ].map(([label, val]) => (
+                  <tr key={`dekp-a-${label}`}>
+                    <td className="px-2 py-[3px] uppercase" style={cellBorder}>
+                      {label}
+                    </td>
+                    <td className="px-1.5 py-[3px] text-center" style={cellBorder}>
+                      :
+                    </td>
+                    <td
+                      className={`px-2 py-[3px] ${label === 'NIP' ? 'tabular-nums' : ''}`}
+                      style={cellBorder}
+                    >
+                      {val}
+                    </td>
+                  </tr>
+                ))}
+
+                {/* 4. EVALUASI KINERJA */}
+                <tr className="skp-header-tint">
+                  <td
+                    rowSpan={3}
+                    className="px-1.5 py-[3px] align-top"
+                    style={cellBorder}
+                  >
+                    4.
+                  </td>
+                  <td colSpan={3} className="px-2 py-[3px] uppercase" style={cellBorder}>
+                    EVALUASI KINERJA
+                  </td>
+                </tr>
+                <tr>
+                  <td className="px-2 py-[3px] uppercase" style={cellBorder}>
+                    CAPAIAN KINERJA ORGANISASI
+                  </td>
+                  <td className="px-1.5 py-[3px] text-center" style={cellBorder}>
+                    :
+                  </td>
+                  <td className="px-2 py-[3px] uppercase" style={cellBorder}>
+                    {capaianOrganisasi.toUpperCase()}
+                  </td>
+                </tr>
+                <tr>
+                  <td className="px-2 py-[3px] uppercase" style={cellBorder}>
+                    PREDIKAT KINERJA PEGAWAI
+                  </td>
+                  <td className="px-1.5 py-[3px] text-center" style={cellBorder}>
+                    :
+                  </td>
+                  <td className="px-2 py-[3px] uppercase" style={cellBorder}>
+                    {skp.predikatKinerja.toUpperCase()}
+                  </td>
+                </tr>
+
+                {/* 5. CATATAN/REKOMENDASI */}
+                <tr className="skp-header-tint">
+                  <td
+                    rowSpan={2}
+                    className="px-1.5 py-[3px] align-top"
+                    style={cellBorder}
+                  >
+                    5.
+                  </td>
+                  <td colSpan={3} className="px-2 py-[3px] uppercase" style={cellBorder}>
+                    CATATAN/REKOMENDASI
+                  </td>
+                </tr>
+                <tr>
+                  <td
+                    colSpan={3}
+                    className="px-2 py-2 align-top"
+                    style={{ ...cellBorder, height: '28mm' }}
+                  >
+                    {skp.catatanEvaluasi ? (
+                      <div className="whitespace-pre-wrap">{skp.catatanEvaluasi}</div>
+                    ) : (
+                      <span>&nbsp;</span>
+                    )}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+
+            {/* Tanda Tangan Ganda DEKP (7. Pegawai kiri, 6. Pejabat Penilai kanan) */}
+            <DualSignatureBlock
+              skp={skp}
+              kota={kota}
+              tanggalLabel={tglEvaluasi}
+              showDateOnLeft={true}
+              leftTitle="7. Pegawai yang Dinilai"
+              rightTitle="6. Pejabat Penilai Kinerja"
+              tampilkanTtdStempel={tampilkanTtdStempel}
+              ttdKsUrl={ttdKsUrl}
+              stempelUrl={stempelUrl}
+              compactTopMargin={true}
+            />
           </div>
         </div>
       )}

@@ -56,8 +56,8 @@ export const BERAKHLAK_PANDUAN_PERILAKU: Record<string, string[]> = {
     'Melakukan perbaikan tiada henti'
   ],
   '2. Akuntabel': [
-    'Melaksanakan tugas dengan jujur, bertanggung jawab, cermat, disiplin, dan berintegritas tinggi',
-    'Menggunakan kekayaan dan barang milik negara secara bertanggung jawab, efektif, dan efisien',
+    'Melaksanakan tugas dengan jujur bertanggung jawab cermat disiplin dan berintegritas tinggi',
+    'Menggunakan kekayaan dan BMN secara bertanggung jawab efektif dan efisien',
     'Tidak menyalahgunakan kewenangan jabatan'
   ],
   '3. Kompeten': [
@@ -71,8 +71,8 @@ export const BERAKHLAK_PANDUAN_PERILAKU: Record<string, string[]> = {
     'Membangun lingkungan kerja yang kondusif'
   ],
   '5. Loyal': [
-    'Memegang teguh ideologi Pancasila, UUD Negara RI Tahun 1945, setia kepada NKRI serta pemerintahan yang sah',
-    'Menjaga nama baik sesama ASN, Pimpinan, Instansi, dan Negara',
+    'Memegang teguh ideologi Pancasila, Undang-Undang Dasar Negara Republik Indonesia Tahun 1945, setia pada NKRI serta pemerintahan yang sah',
+    'Menjaga nama baik sesama ASN, Pimpinan, Instansi dan Negara',
     'Menjaga rahasia jabatan dan negara'
   ],
   '6. Adaptif': [
@@ -85,6 +85,26 @@ export const BERAKHLAK_PANDUAN_PERILAKU: Record<string, string[]> = {
     'Terbuka dalam bekerja sama untuk menghasilkan nilai tambah',
     'Menggerakkan pemanfaatan berbagai sumberdaya untuk tujuan bersama'
   ]
+};
+
+export const DEFAULT_ATASAN_PENILAI = {
+  nama: 'Dr. KISWANTO, S.Pd, M.Pd.',
+  nip: '196907111993041001',
+  pangkatGol: 'Pembina Tingkat I / IV/b',
+  jabatan: 'Plt. Kepala Cabang Dinas',
+  unitKerja: 'Cabang Dinas Pendidikan Wilayah Sidoarjo'
+};
+
+export const formatPeriodePenilaianHeader = (periode?: string, tahun?: number): string => {
+  const y = tahun || 2026;
+  const raw = (periode || '').trim();
+  if (!raw || /1\s+januari.*31\s+desember/i.test(raw)) {
+    return `1 JANUARI SD 31 DESEMBER TAHUN ${y}`;
+  }
+  return raw
+    .replace(/s\.?\s*d\.?/gi, 'SD')
+    .replace(/\s+/g, ' ')
+    .toUpperCase();
 };
 
 export const getPanduanPerilakuBerakhlak = (aspek: string): string[] => {
@@ -418,15 +438,16 @@ export const createInitialSkpRecords = (
       penilaiPangkatGol: profile.pangkatKepsek || 'Pembina Utama Muda / IV-c',
       penilaiJabatan: 'Kepala Sekolah',
       penilaiUnitKerja: profile.namaSekolah || 'SMAN 9 Surabaya',
-      atasanPenilaiNama: 'Kepala Cabang Dinas Pendidikan Wil. Sidoarjo-Surabaya',
-      atasanPenilaiNip: '-',
-      atasanPenilaiPangkatGol: 'Pembina Utama Muda / IV-c',
-      atasanPenilaiJabatan: 'Kepala Cabang Dinas Pendidikan',
-      atasanPenilaiUnitKerja: 'Dinas Pendidikan Provinsi Jawa Timur',
+      atasanPenilaiNama: DEFAULT_ATASAN_PENILAI.nama,
+      atasanPenilaiNip: DEFAULT_ATASAN_PENILAI.nip,
+      atasanPenilaiPangkatGol: DEFAULT_ATASAN_PENILAI.pangkatGol,
+      atasanPenilaiJabatan: DEFAULT_ATASAN_PENILAI.jabatan,
+      atasanPenilaiUnitKerja: DEFAULT_ATASAN_PENILAI.unitKerja,
       tahun,
       periode: `1 Januari s.d. 31 Desember ${tahun}`,
+      periodeEvaluasiLabel: 'Final',
       pendekatan: 'Kuantitatif',
-      tanggalPenetapanSkp: `${tahun}-01-05`,
+      tanggalPenetapanSkp: `${tahun}-01-02`,
       tanggalEvaluasiSkp: `${tahun}-12-31`,
       capaianKinerjaOrganisasi: 'Baik',
       ratingHasilKerja: 'Sesuai Ekspektasi',
@@ -554,15 +575,16 @@ export const createInitialSkpRecords = (
       penilaiPangkatGol: profile.pangkatKepsek || 'Pembina Utama Muda / IV-c',
       penilaiJabatan: 'Kepala Sekolah',
       penilaiUnitKerja: profile.namaSekolah || 'SMAN 9 Surabaya',
-      atasanPenilaiNama: 'Kepala Cabang Dinas Pendidikan Wil. Sidoarjo-Surabaya',
-      atasanPenilaiNip: '-',
-      atasanPenilaiPangkatGol: 'Pembina Utama Muda / IV-c',
-      atasanPenilaiJabatan: 'Kepala Cabang Dinas Pendidikan',
-      atasanPenilaiUnitKerja: 'Dinas Pendidikan Provinsi Jawa Timur',
+      atasanPenilaiNama: DEFAULT_ATASAN_PENILAI.nama,
+      atasanPenilaiNip: DEFAULT_ATASAN_PENILAI.nip,
+      atasanPenilaiPangkatGol: DEFAULT_ATASAN_PENILAI.pangkatGol,
+      atasanPenilaiJabatan: DEFAULT_ATASAN_PENILAI.jabatan,
+      atasanPenilaiUnitKerja: DEFAULT_ATASAN_PENILAI.unitKerja,
       tahun,
       periode: `1 Januari s.d. 31 Desember ${tahun}`,
+      periodeEvaluasiLabel: 'Final',
       pendekatan: 'Kuantitatif',
-      tanggalPenetapanSkp: `${tahun}-01-05`,
+      tanggalPenetapanSkp: `${tahun}-01-02`,
       tanggalEvaluasiSkp: `${tahun}-12-31`,
       capaianKinerjaOrganisasi: 'Baik',
       ratingHasilKerja: 'Sesuai Ekspektasi',

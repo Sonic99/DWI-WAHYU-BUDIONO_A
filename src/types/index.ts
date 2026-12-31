@@ -1268,6 +1268,7 @@ export interface SkpRhkItem {
   id: string;
   jenis: 'Utama' | 'Tambahan';
   rhkAtasan: string;
+  indikatorAtasan?: string;
   rencanaHasilKerja: string;
   periodeLabel: string;
   indikatorList: SkpIndikatorKinerja[];
@@ -1323,6 +1324,7 @@ export interface SkpDocumentRecord {
   atasanPenilaiUnitKerja?: string;
   tahun: number;
   periode: string;
+  periodeEvaluasiLabel?: string;
   pendekatan: 'Kuantitatif' | 'Kualitatif';
   tanggalPenetapanSkp?: string;
   tanggalEvaluasiSkp?: string;

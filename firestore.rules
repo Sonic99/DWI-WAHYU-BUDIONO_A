@@ -869,7 +869,8 @@ service cloud.firestore {
           isOwner(repoOwnerId);
 
         allow list: if isVerifiedUser() &&
-          isOwner(repoOwnerId);
+          isOwner(repoOwnerId) &&
+          existing().uid == request.auth.uid;
 
         allow create: if isVerifiedUser() &&
           isValidId(repoOwnerId) &&
@@ -918,7 +919,8 @@ service cloud.firestore {
         isValidWorkspaceMeta(incoming(), workspaceId) &&
         incoming().ownerId == request.auth.uid &&
         incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid));
 
       allow update: if isVerifiedUser() &&
         isValidId(workspaceId) &&
@@ -946,11 +948,12 @@ service cloud.firestore {
               'updatedAt'
             ])
           ) || (
+            // Non-owner editors cannot trigger full workspace clear/reset (isCleared)
+            incoming().isCleared == existing().isCleared &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'checksum',
               'totalRecords',
               'moduleCount',
-              'isCleared',
               'deviceId',
               'lastSyncEpochMs',
               'revision',
@@ -1254,10 +1257,10 @@ service cloud.firestore {
     }
 
     match /pairingSessions/{pairId} {
-      // Exact-ID get only; pairId is a 128-bit SHA-256 hash of a CSPRNG pairing code,
-      // document contains zero PII, and payload chunks are AES-256-GCM encrypted client-side.
+      // Strictly scoped to the authenticated owner so users can only read their own pairing sessions.
       allow get: if isVerifiedUser() &&
-        isValidId(pairId);
+        isValidId(pairId) &&
+        existing().ownerId == request.auth.uid;
 
       // Sender can list only their own active pairing sessions (no cross-user scraping).
       allow list: if isVerifiedUser() &&
@@ -1273,16 +1276,18 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
 
-      // Action-based terminal state locking: only 'ready' sessions can transition once to 'claimed' or 'revoked'.
+      // Action-based terminal state locking: only owner's 'ready' sessions can transition once to 'claimed' (before expiry) or 'revoked'.
       allow update: if isVerifiedUser() &&
         isValidId(pairId) &&
         isValidPairingSession(incoming(), pairId) &&
+        existing().ownerId == request.auth.uid &&
         existing().status == 'ready' &&
         incoming().ownerId == existing().ownerId &&
         incoming().pairId == existing().pairId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
           (
+            request.time.toMillis() < existing().expiresAtMs &&
             incoming().status == 'claimed' &&
             incoming().claimedByUid == request.auth.uid &&
             incoming().claimedAtMs is int &&
@@ -1294,7 +1299,6 @@ service cloud.firestore {
               'updatedAt'
             ])
           ) || (
-            existing().ownerId == request.auth.uid &&
             incoming().status == 'revoked' &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'status',
@@ -1310,7 +1314,8 @@ service cloud.firestore {
       match /chunks/{chunkId} {
         allow get: if isVerifiedUser() &&
           isValidId(pairId) &&
-          isValidId(chunkId);
+          isValidId(chunkId) &&
+          existing().ownerId == request.auth.uid;
 
         allow list: if isVerifiedUser() &&
           existing().ownerId == request.auth.uid;

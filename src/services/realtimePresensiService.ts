@@ -3,10 +3,12 @@ import {
   doc,
   documentId,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
   orderBy,
   query,
+  QueryConstraint,
   serverTimestamp,
   where,
   writeBatch
@@ -399,7 +401,6 @@ export async function pushGeofenceConfigToServer(cfg: PresensiGeofenceConfig): P
 
 export async function clearRealtimeLogsByDate(tanggal?: string): Promise<void> {
   const local = getStoredRealtimePresensiLogs();
-  const toClear = tanggal ? local.filter(l => l.tanggal === tanggal) : local;
   const remaining = tanggal ? local.filter(l => l.tanggal !== tanggal) : [];
   saveStoredRealtimePresensiLogs(remaining);
   postBroadcastEvent('reset', { tanggal });
@@ -410,22 +411,28 @@ export async function clearRealtimeLogsByDate(tanggal?: string): Promise<void> {
     // ignore offline error
   }
   const user = auth.currentUser;
-  if (user?.emailVerified && toClear.length > 0) {
+  if (user?.emailVerified) {
     const uid = user.uid;
     try {
       const parentRef = doc(db, 'repositories', uid);
-      const parentSnap = await getDoc(parentRef);
-      if (parentSnap.exists()) {
+      const constraints: QueryConstraint[] = [
+        where('ownerId', '==', uid),
+        where('isCleared', '==', false)
+      ];
+      if (tanggal) {
+        constraints.push(where('tanggal', '==', tanggal));
+      }
+      constraints.push(orderBy('timestampMs', 'desc'), orderBy(documentId()), limit(150));
+
+      const [parentSnap, targetSnap] = await Promise.all([
+        getDoc(parentRef),
+        getDocs(query(collection(db, 'repositories', uid, 'realtimePresensiLogs'), ...constraints))
+      ]);
+      if (parentSnap.exists() && !targetSnap.empty) {
         const batch = writeBatch(db);
         batch.update(parentRef, { updatedAt: serverTimestamp() });
-        const slice = toClear.slice(0, 150);
-        const snaps = await Promise.all(
-          slice.map(item => getDoc(doc(db, 'repositories', uid, 'realtimePresensiLogs', item.logId)))
-        );
-        snaps.forEach(s => {
-          if (s.exists()) {
-            batch.update(s.ref, { isCleared: true, updatedAt: serverTimestamp() });
-          }
+        targetSnap.forEach(docSnap => {
+          batch.update(docSnap.ref, { isCleared: true, updatedAt: serverTimestamp() });
         });
         await batch.commit();
       }
@@ -443,7 +450,8 @@ export interface RealtimeSubscriptionHandlers {
 
 export function subscribeRealtimePresensiHub(
   handlers: RealtimeSubscriptionHandlers,
-  currentUid: string | null
+  currentUid: string | null,
+  options?: { tanggal?: string; maxDocs?: number }
 ): () => void {
   let active = true;
   let sseConnected = false;
@@ -563,17 +571,26 @@ export function subscribeRealtimePresensiHub(
     }
   }
 
-  // 3. Firestore live listener (only when authenticated & email verified)
+  // 3. Firestore live listener (bounded & date-filterable; only when authenticated & email verified)
   let unsubFirestore: (() => void) | null = null;
   if (currentUid && auth.currentUser?.emailVerified) {
     const colPath = `repositories/${currentUid}/realtimePresensiLogs`;
-    const liveQuery = query(
-      collection(db, 'repositories', currentUid, 'realtimePresensiLogs'),
+    const maxDocs = Math.min(100, Math.max(10, options?.maxDocs ?? 50));
+    const liveConstraints: QueryConstraint[] = [
       where('ownerId', '==', currentUid),
-      where('isCleared', '==', false),
+      where('isCleared', '==', false)
+    ];
+    if (options?.tanggal) {
+      liveConstraints.push(where('tanggal', '==', options.tanggal));
+    }
+    liveConstraints.push(
       orderBy('timestampMs', 'desc'),
       orderBy(documentId()),
-      limit(100)
+      limit(maxDocs)
+    );
+    const liveQuery = query(
+      collection(db, 'repositories', currentUid, 'realtimePresensiLogs'),
+      ...liveConstraints
     );
     unsubFirestore = onSnapshot(
       liveQuery,
@@ -582,8 +599,15 @@ export function subscribeRealtimePresensiHub(
         firestoreConnected = true;
         emitConnection();
         const cloudItems: RealtimePresensiLogEntry[] = [];
+        const toIso = (val: unknown, fallbackMs: number): string => {
+          if (val && typeof (val as { toDate?: () => Date }).toDate === 'function') {
+            return (val as { toDate: () => Date }).toDate().toISOString();
+          }
+          return new Date(fallbackMs).toISOString();
+        };
         snapshot.forEach(docSnap => {
           const d = docSnap.data();
+          const tsMs = Number(d.timestampMs) || Date.now();
           cloudItems.push({
             id: docSnap.id,
             logId: String(d.logId || docSnap.id),
@@ -608,9 +632,9 @@ export function subscribeRealtimePresensiHub(
             inGeofence: Boolean(d.inGeofence),
             geofenceLabel: String(d.geofenceLabel || 'SMAN 9 Surabaya'),
             deviceLabel: String(d.deviceLabel || 'Cloud Sync'),
-            timestampMs: Number(d.timestampMs) || Date.now(),
-            createdAtIso: new Date().toISOString(),
-            updatedAtIso: new Date().toISOString(),
+            timestampMs: tsMs,
+            createdAtIso: toIso(d.createdAt, tsMs),
+            updatedAtIso: toIso(d.updatedAt, tsMs),
             isCleared: Boolean(d.isCleared)
           });
         });

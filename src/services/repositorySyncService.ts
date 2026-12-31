@@ -1694,11 +1694,23 @@ class RepositorySyncEngine {
         candidateLogs.push({ id: logId, raw: rawLog });
       }
 
-      const uncachedLogIds = candidateLogs
-        .map(c => c.id)
-        .filter(id => !this.knownCloudDocsExist.has(`log:${id}`));
-      for (let start = 0; start < uncachedLogIds.length; start += 10) {
-        const slice = uncachedLogIds.slice(start, start + 10);
+      // Skip getDoc existence probes for logs strictly newer than lastCloudSyncEpochMs
+      // (already guaranteed brand-new); only probe older uncached IDs so immutable createdAt rules stay intact.
+      const uncachedOlderLogIds = candidateLogs
+        .filter(c => {
+          if (this.knownCloudDocsExist.has(`log:${c.id}`)) return false;
+          if (snap.isCleared) return true;
+          const parsedTs = Date.parse(String(c.raw?.timestamp || '').trim());
+          return (
+            !Number.isFinite(parsedTs) ||
+            this.lastCloudSyncEpochMs <= 0 ||
+            parsedTs <= this.lastCloudSyncEpochMs
+          );
+        })
+        .map(c => c.id);
+
+      for (let start = 0; start < uncachedOlderLogIds.length; start += 10) {
+        const slice = uncachedOlderLogIds.slice(start, start + 10);
         try {
           const snaps = await Promise.all(
             slice.map(id =>
@@ -1783,11 +1795,20 @@ class RepositorySyncEngine {
         });
       }
 
+      const hasMergedRemotePatches = Object.keys(mergedRemotePatches).length > 0;
+      let metaUpdatedInBatch = false;
+
       if (batchOps.length > 0) {
-        // Ensure parent meta doc is touched in the first batch chunk for ownsParentRepoAfter()
+        // Ensure parent meta doc is updated in the first batch chunk for ownsParentRepoAfter(),
+        // carrying final metadata in one single write to avoid duplicate metaRef writes & onSnapshot echoes.
         if (target.mode === 'personal') {
+          metaUpdatedInBatch = true;
           batchOps.unshift(batch => {
             batch.update(metaRef, {
+              checksum: (snap.checksum || 'v1-empty').slice(0, 128),
+              totalRecords: Math.min(1_000_000, Math.max(0, Math.trunc(snap.totalRecords))),
+              moduleCount: Math.min(50, Math.max(0, safeModules.length)),
+              isCleared: Boolean(snap.isCleared),
               deviceId,
               lastSyncEpochMs: Date.now(),
               lastActorName: actorName,
@@ -1805,7 +1826,7 @@ class RepositorySyncEngine {
       // If 3-way merge pulled concurrent changes from another operator, hydrate locally!
       let finalChecksum = snap.checksum;
       let finalTotalRecords = snap.totalRecords;
-      if (Object.keys(mergedRemotePatches).length > 0) {
+      if (hasMergedRemotePatches) {
         applyAllRepositoryModulesBundle(mergedRemotePatches);
         if (
           mergedRemotePatches.presensi_core?.employees ||
@@ -1836,8 +1857,12 @@ class RepositorySyncEngine {
         this.onHydratedCallback?.();
       }
 
-      // Update final parent meta checksum & totalRecords so other devices detect changes immediately
-      if (anyModulePushed || batchOps.length > 0 || forceMetaCheck) {
+      // Only write metaRef separately if it was not already updated in the batch,
+      // or if a 3-way merge altered the final checksum/counts.
+      const needsFinalMetaWrite =
+        (!metaUpdatedInBatch && (anyModulePushed || batchOps.length > 0 || forceMetaCheck)) ||
+        (hasMergedRemotePatches && finalChecksum !== snap.checksum);
+      if (needsFinalMetaWrite) {
         try {
           await updateDoc(metaRef, {
             checksum: (finalChecksum || 'v1-empty').slice(0, 128),
@@ -2089,56 +2114,46 @@ class RepositorySyncEngine {
       modCursor = snap.docs[snap.docs.length - 1];
     }
 
-    // 2. Paginated load of active presensiArchives subcollection
+    // 2. Bounded initial load of the latest presensiArchives page (avoid pulling every historical month upfront).
+    // Older months are loaded on-demand via fetchCloudPresensiArchivesPage().
     const hydratedArchives: any[] = [];
-    let archCursor: QueryDocumentSnapshot<DocumentData> | null = null;
-    while (true) {
-      const constraints: QueryConstraint[] = [where('ownerId', '==', target.rootId)];
-      if (target.mode === 'personal') {
-        constraints.push(
-          where('isCleared', '==', false),
-          orderBy('year', 'desc'),
-          orderBy('month', 'desc'),
-          orderBy(documentId())
-        );
-      } else {
-        constraints.push(orderBy(documentId()));
-      }
-      constraints.push(limit(ARCHIVE_PAGE_SIZE));
-      if (archCursor) constraints.push(startAfter(archCursor));
-
-      let archSnap;
-      try {
-        archSnap = await getDocs(
-          query(
-            collection(db, target.rootCollection, target.rootId, 'presensiArchives'),
-            ...constraints
-          )
-        );
-      } catch (err) {
-        handleFirestoreError(err, OperationType.LIST, `${target.metaPath}/presensiArchives`);
-      }
-
-      archSnap.forEach(docSnap => {
-        const d = docSnap.data();
-        this.knownCloudDocsExist.add(`arch:${docSnap.id}`);
-        if (!d?.isCleared && d?.payload && typeof d.payload === 'object') {
-          hydratedArchives.push(d.payload);
-          const archHash = computeDeterministicHash([
-            d.year,
-            d.month,
-            d.label,
-            d.employeeCount,
-            d.recordedDayCount,
-            Boolean(d.isCleared)
-          ]);
-          this.knownCloudArchiveChecksums[docSnap.id] = archHash;
-        }
-      });
-
-      if (archSnap.docs.length < ARCHIVE_PAGE_SIZE) break;
-      archCursor = archSnap.docs[archSnap.docs.length - 1];
+    const INITIAL_ARCHIVE_LIMIT = 6;
+    const archConstraints: QueryConstraint[] = [
+      where('ownerId', '==', target.rootId),
+      where('isCleared', '==', false),
+      orderBy('year', 'desc'),
+      orderBy('month', 'desc'),
+      orderBy(documentId()),
+      limit(INITIAL_ARCHIVE_LIMIT)
+    ];
+    let archSnap;
+    try {
+      archSnap = await getDocs(
+        query(
+          collection(db, target.rootCollection, target.rootId, 'presensiArchives'),
+          ...archConstraints
+        )
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, `${target.metaPath}/presensiArchives`);
     }
+
+    archSnap.forEach(docSnap => {
+      const d = docSnap.data();
+      this.knownCloudDocsExist.add(`arch:${docSnap.id}`);
+      if (!d?.isCleared && d?.payload && typeof d.payload === 'object') {
+        hydratedArchives.push(d.payload);
+        const archHash = computeDeterministicHash([
+          d.year,
+          d.month,
+          d.label,
+          d.employeeCount,
+          d.recordedDayCount,
+          Boolean(d.isCleared)
+        ]);
+        this.knownCloudArchiveChecksums[docSnap.id] = archHash;
+      }
+    });
 
     if (hydratedArchives.length > 0) {
       hydratedArchives.sort(
@@ -2147,19 +2162,15 @@ class RepositorySyncEngine {
       downloadedModulesMap.presensi_monthly_repo = { items: hydratedArchives };
     }
 
-    // 3. Load latest bounded page of activityLogs subcollection
+    // 3. Load latest bounded page of activityLogs subcollection (server-ordered in both personal & workspace modes)
     try {
-      const logConstraints: QueryConstraint[] = [where('ownerId', '==', target.rootId)];
-      if (target.mode === 'personal') {
-        logConstraints.push(
-          where('isCleared', '==', false),
-          orderBy('timestampMs', 'desc'),
-          orderBy(documentId()),
-          limit(30)
-        );
-      } else {
-        logConstraints.push(orderBy(documentId()), limit(60));
-      }
+      const logConstraints: QueryConstraint[] = [
+        where('ownerId', '==', target.rootId),
+        where('isCleared', '==', false),
+        orderBy('timestampMs', 'desc'),
+        orderBy(documentId()),
+        limit(30)
+      ];
       const logSnap = await getDocs(
         query(
           collection(db, target.rootCollection, target.rootId, 'activityLogs'),
@@ -2427,9 +2438,14 @@ class RepositorySyncEngine {
 
   private attachPresenceListener(user: FirebaseUser): void {
     const target = this.getActiveTarget(user);
+    const presenceConstraints: QueryConstraint[] = [];
+    if (target.mode === 'personal') {
+      presenceConstraints.push(where('uid', '==', user.uid));
+    }
+    presenceConstraints.push(orderBy('lastSeenMs', 'desc'), limit(15));
     const q = query(
       collection(db, target.rootCollection, target.rootId, 'presence'),
-      limit(15)
+      ...presenceConstraints
     );
     this.presenceUnsubscribe = onSnapshot(
       q,
@@ -2855,12 +2871,10 @@ class RepositorySyncEngine {
       where('ownerId', '==', target.rootId),
       where('isCleared', '==', false)
     ];
-    if (target.mode === 'personal') {
-      if (typeof options.year === 'number') {
-        constraints.push(where('year', '==', options.year), orderBy('month', 'desc'));
-      } else {
-        constraints.push(orderBy('year', 'desc'), orderBy('month', 'desc'));
-      }
+    if (typeof options.year === 'number') {
+      constraints.push(where('year', '==', options.year), orderBy('month', 'desc'));
+    } else {
+      constraints.push(orderBy('year', 'desc'), orderBy('month', 'desc'));
     }
     constraints.push(orderBy(documentId()), limit(size + 1));
     if (options.cursor) constraints.push(startAfter(options.cursor));
@@ -2922,10 +2936,7 @@ class RepositorySyncEngine {
     if (options.actionFilter && options.actionFilter !== 'ALL') {
       constraints.push(where('action', '==', options.actionFilter));
     }
-    if (target.mode === 'personal') {
-      constraints.push(orderBy('timestampMs', 'desc'));
-    }
-    constraints.push(orderBy(documentId()), limit(size + 1));
+    constraints.push(orderBy('timestampMs', 'desc'), orderBy(documentId()), limit(size + 1));
     if (options.cursor) constraints.push(startAfter(options.cursor));
 
     let snap;
@@ -2981,12 +2992,11 @@ class RepositorySyncEngine {
       const constraints: QueryConstraint[] = [
         where('ownerId', '==', target.rootId),
         where('isCleared', '==', false),
-        where('action', '==', action)
+        where('action', '==', action),
+        orderBy('timestampMs', 'desc'),
+        orderBy(documentId()),
+        limit(pageSize)
       ];
-      if (target.mode === 'personal') {
-        constraints.push(orderBy('timestampMs', 'desc'));
-      }
-      constraints.push(orderBy(documentId()), limit(pageSize));
       if (cursor) constraints.push(startAfter(cursor));
 
       let snap;
@@ -3031,16 +3041,14 @@ class RepositorySyncEngine {
     const target = this.getActiveTarget(user);
     const size = Math.min(25, Math.max(1, options.pageSize || 8));
     const path = `${target.metaPath}/modules`;
-    const constraints: QueryConstraint[] = [where('ownerId', '==', target.rootId)];
+    const constraints: QueryConstraint[] = [
+      where('ownerId', '==', target.rootId),
+      where('isCleared', '==', false)
+    ];
     if (options.moduleGroup && options.moduleGroup !== 'ALL') {
       constraints.push(where('moduleGroup', '==', options.moduleGroup));
-    } else {
-      constraints.push(where('isCleared', '==', false));
     }
-    if (target.mode === 'personal') {
-      constraints.push(orderBy('updatedAtMs', 'desc'));
-    }
-    constraints.push(orderBy(documentId()), limit(size + 1));
+    constraints.push(orderBy('updatedAtMs', 'desc'), orderBy(documentId()), limit(size + 1));
     if (options.cursor) constraints.push(startAfter(options.cursor));
 
     let snap;

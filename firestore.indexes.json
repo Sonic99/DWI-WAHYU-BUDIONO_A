@@ -25,6 +25,17 @@
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "ownerId", "order": "ASCENDING" },
+        { "fieldPath": "isCleared", "order": "ASCENDING" },
+        { "fieldPath": "moduleGroup", "order": "ASCENDING" },
+        { "fieldPath": "updatedAtMs", "order": "DESCENDING" },
+        { "fieldPath": "__name__", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "modules",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "ownerId", "order": "ASCENDING" },
         { "fieldPath": "updatedAtMs", "order": "DESCENDING" },
         { "fieldPath": "__name__", "order": "ASCENDING" }
       ]
@@ -79,6 +90,26 @@
         { "fieldPath": "ownerId", "order": "ASCENDING" },
         { "fieldPath": "isCleared", "order": "ASCENDING" },
         { "fieldPath": "timestampMs", "order": "DESCENDING" },
+        { "fieldPath": "__name__", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "realtimePresensiLogs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "ownerId", "order": "ASCENDING" },
+        { "fieldPath": "isCleared", "order": "ASCENDING" },
+        { "fieldPath": "tanggal", "order": "ASCENDING" },
+        { "fieldPath": "timestampMs", "order": "DESCENDING" },
+        { "fieldPath": "__name__", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "presence",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "uid", "order": "ASCENDING" },
+        { "fieldPath": "lastSeenMs", "order": "DESCENDING" },
         { "fieldPath": "__name__", "order": "ASCENDING" }
       ]
     }

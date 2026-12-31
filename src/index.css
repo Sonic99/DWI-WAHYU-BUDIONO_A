@@ -118,6 +118,174 @@
   }
 }
 
+/* ============================================================================
+ * SKP Official A4 Precision Print System (PermenPANRB No. 6 Tahun 2022)
+ * - Cover Depan SKP & DEKP: A4 Portrait (210mm x 297mm)
+ * - Rencana SKP & Evaluasi Kinerja (Form Penilaian): A4 Landscape (297mm x 210mm)
+ * ========================================================================== */
+@page skp_landscape_page {
+  size: A4 landscape;
+  margin: 8mm 10mm 9mm 10mm;
+}
+
+@page skp_portrait_page {
+  size: A4 portrait;
+  margin: 11mm 14mm 11mm 14mm;
+}
+
+.skp-official-serif {
+  font-family: 'Bookman Old Style', 'URW Bookman', Georgia, 'Times New Roman', serif;
+  color: #000000;
+}
+
+.skp-header-tint {
+  background-color: #dbe5f1 !important;
+  -webkit-print-color-adjust: exact !important;
+  print-color-adjust: exact !important;
+}
+
+.skp-a4-sheet-portrait {
+  box-sizing: border-box;
+  width: 210mm;
+  max-width: 100%;
+  min-height: 297mm;
+  padding: 12mm 14mm;
+  margin-left: auto;
+  margin-right: auto;
+  background: #ffffff;
+}
+
+.skp-a4-sheet-landscape {
+  box-sizing: border-box;
+  width: 297mm;
+  min-height: 210mm;
+  padding: 9mm 10mm;
+  margin-left: auto;
+  margin-right: auto;
+  background: #ffffff;
+}
+
+.skp-repeat-table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.skp-repeat-table thead {
+  display: table-header-group;
+}
+
+.skp-repeat-table tbody.skp-avoid-split,
+.skp-repeat-table tr.skp-avoid-split {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.skp-avoid-break {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.skp-page-break-after {
+  break-after: page;
+  page-break-after: always;
+}
+
+@media screen {
+  .skp-a4-sheet-portrait,
+  .skp-a4-sheet-landscape {
+    border: 1px solid #cbd5e1;
+    box-shadow: 0 12px 28px -12px rgba(15, 23, 42, 0.22);
+    border-radius: 4px;
+  }
+}
+
+@media print {
+  .skp-print-landscape-wrap {
+    page: skp_landscape_page;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  .skp-print-portrait-wrap {
+    page: skp_portrait_page;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  .skp-a4-sheet-portrait {
+    width: 100% !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+
+  .skp-a4-sheet-portrait.skp-single-a4-page {
+    min-height: 272mm !important;
+    max-height: 274mm !important;
+    overflow: hidden !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .skp-a4-sheet-landscape {
+    width: 100% !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+
+  .skp-official-serif,
+  .skp-official-serif * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .skp-header-tint {
+    background-color: #dbe5f1 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .skp-repeat-table {
+    page-break-inside: auto !important;
+    border-collapse: collapse !important;
+  }
+
+  .skp-repeat-table thead {
+    display: table-header-group !important;
+  }
+
+  .skp-repeat-table tfoot {
+    display: table-footer-group !important;
+  }
+
+  .skp-repeat-table tbody.skp-avoid-split,
+  .skp-repeat-table tr.skp-avoid-split {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .skp-preview-scroll {
+    overflow: visible !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+}
+
 /* Custom sleek vertical scrollbar for full-height sliding sidebar */
 .sidebar-scroll {
   scrollbar-width: thin;

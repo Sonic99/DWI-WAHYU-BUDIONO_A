@@ -1,5 +1,4 @@
 import {
-  deleteDoc,
   doc,
   getDoc,
   serverTimestamp,
@@ -400,6 +399,12 @@ export const fetchPairingSessionPreview = async (
   try {
     snap = await getDoc(docRef);
   } catch (err) {
+    const code = (err as { code?: string })?.code || '';
+    if (code === 'permission-denied') {
+      throw new Error(
+        'Kode penyandingan ini tidak dimiliki akun Google yang sedang aktif. Pastikan kedua perangkat masuk dengan akun Google yang sama.'
+      );
+    }
     handleFirestoreError(err, OperationType.GET, `pairingSessions/${pairId}`);
   }
 
@@ -448,23 +453,32 @@ export const claimAndApplyPairingSession = async (
   }
 
   onProgress?.(`Mengunduh paket terenkripsi (${preview.chunkCount} bagian)...`);
-  const parts: string[] = [];
-  for (let i = 0; i < preview.chunkCount; i++) {
-    const chunkId = `chunk_${i}`;
-    let chunkSnap;
+  const parts: string[] = new Array(preview.chunkCount);
+  const FETCH_CONCURRENCY = 4;
+  for (let start = 0; start < preview.chunkCount; start += FETCH_CONCURRENCY) {
+    const end = Math.min(start + FETCH_CONCURRENCY, preview.chunkCount);
+    const indices = Array.from({ length: end - start }, (_, k) => start + k);
+    let chunkSnaps;
     try {
-      chunkSnap = await getDoc(doc(db, 'pairingSessions', preview.pairId, 'chunks', chunkId));
+      chunkSnaps = await Promise.all(
+        indices.map(i =>
+          getDoc(doc(db, 'pairingSessions', preview.pairId, 'chunks', `chunk_${i}`))
+        )
+      );
     } catch (err) {
       handleFirestoreError(
         err,
         OperationType.GET,
-        `pairingSessions/${preview.pairId}/chunks/${chunkId}`
+        `pairingSessions/${preview.pairId}/chunks`
       );
     }
-    if (!chunkSnap.exists()) {
-      throw new Error(`Bagian paket #${i + 1} tidak ditemukan. Minta pengirim membuat kode baru.`);
-    }
-    parts.push(String(chunkSnap.data()?.ciphertext || ''));
+    chunkSnaps.forEach((chunkSnap, offset) => {
+      const i = start + offset;
+      if (!chunkSnap.exists()) {
+        throw new Error(`Bagian paket #${i + 1} tidak ditemukan. Minta pengirim membuat kode baru.`);
+      }
+      parts[i] = String(chunkSnap.data()?.ciphertext || '');
+    });
   }
 
   onProgress?.('Mendekripsi dan memverifikasi integritas data...');
@@ -541,11 +555,13 @@ export const revokeAndCleanupPairingSession = async (
     if (!snap.exists()) return;
     if (snap.data()?.ownerId !== user.uid) return;
 
-    // Hapus seluruh potongan ciphertext terlebih dahulu
+    // Hapus seluruh potongan ciphertext + dokumen induk secara atomik via writeBatch
+    const batch = writeBatch(db);
     for (let i = 0; i < session.chunkCount; i++) {
-      await deleteDoc(doc(db, 'pairingSessions', session.pairId, 'chunks', `chunk_${i}`));
+      batch.delete(doc(db, 'pairingSessions', session.pairId, 'chunks', `chunk_${i}`));
     }
-    await deleteDoc(parentRef);
+    batch.delete(parentRef);
+    await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `pairingSessions/${session.pairId}`);
   }
