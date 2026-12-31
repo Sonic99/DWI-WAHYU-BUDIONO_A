@@ -168,7 +168,9 @@ import {
   Save,
   CheckCircle2,
   X,
+  ArrowLeft,
   ArrowRightLeft,
+  ScanLine,
   ShieldCheck
 } from 'lucide-react';
 
@@ -1044,6 +1046,11 @@ export default function App() {
               tiket: p.get('tiket') || p.get('kode') || ''
             };
           }
+          if (portal === 'scanner' || portal === 'scanner-hd' || portal === 'scanner-dokumen-hd') {
+            return {
+              type: 'scanner' as const
+            };
+          }
           return null;
         })()
       : null;
@@ -1131,6 +1138,39 @@ export default function App() {
           }
         }}
       />
+    );
+  }
+
+  if (standalonePortalInfo?.type === 'scanner') {
+    return (
+      <div className="min-h-screen bg-slate-100 flex flex-col">
+        <div className="no-print print:hidden bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between gap-3 border-b border-slate-800 sticky top-0 z-30">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ScanLine className="w-4 h-4 text-cyan-400 shrink-0" />
+            <span className="text-xs sm:text-sm font-bold truncate">
+              Scanner Dokumen HD (AI) · {schoolProfile.namaSekolah || 'SMAN 9 Surabaya'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (typeof window !== 'undefined') {
+                const url = new URL(window.location.href);
+                url.search = '';
+                window.history.replaceState({}, '', url.toString());
+                window.location.reload();
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-white cursor-pointer shrink-0"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Kembali ke Aplikasi</span>
+          </button>
+        </div>
+        <main className="flex-1 p-3 sm:p-5 max-w-[1600px] w-full mx-auto">
+          <ScannerDokumenView profile={schoolProfile} />
+        </main>
+      </div>
     );
   }
 
@@ -1306,6 +1346,21 @@ export default function App() {
               <span>Ekspor CSV</span>
             </button>
           )}
+
+          {/* Quick Scanner Dokumen HD (AI) Trigger */}
+          <button
+            type="button"
+            onClick={() => setCurrentTab('scanner-dokumen-hd')}
+            className={`px-2.5 py-1 text-xs font-bold rounded-md flex items-center gap-1.5 border transition-colors cursor-pointer ${
+              currentTab === 'scanner-dokumen-hd'
+                ? 'bg-cyan-700 text-white border-cyan-700 shadow-xs'
+                : 'bg-cyan-50 text-cyan-900 border-cyan-300 hover:bg-cyan-100'
+            }`}
+            title="Buka Scanner Dokumen HD (AI) — Export PDF & Word (.DOC)"
+          >
+            <ScanLine className={`w-3.5 h-3.5 ${currentTab === 'scanner-dokumen-hd' ? 'text-amber-300' : 'text-cyan-700'}`} />
+            <span>Scanner HD</span>
+          </button>
 
           {/* Quick Print Center Trigger */}
           <button

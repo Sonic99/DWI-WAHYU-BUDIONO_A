@@ -143,6 +143,10 @@ const createDefaultRecord = (
     siswaAlamat: blankMode ? '' : 'PLOSO 8 B / 9 SURABAYA',
     siswaNamaOrtu: blankMode ? '' : 'ESA TRISNAYANTI',
     siswaPekerjaanOrtu: blankMode ? '' : 'Tidak bekerja',
+    pengajuTipe: 'siswa',
+    alumniTahunPelajaran: '',
+    namaPemohonTerkait: '',
+    hubunganPemohon: 'Orang Tua',
     keperluanKhusus: blankMode
       ? ''
       : 'Mengurus Buku Tabungan BNI ( Beasiswa PIP ) yang hilang',
@@ -349,8 +353,44 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
     ? draft.tanggalSuratText.trim()
     : formatTanggalDashIndo(draft.tanggalSurat) || '...............';
 
+  const pengajuTipe: 'siswa' | 'alumni' | 'orang_tua' = draft.pengajuTipe || 'siswa';
+  const isNonSiswaKelasKosong = pengajuTipe === 'alumni' || pengajuTipe === 'orang_tua';
+  const ALUMNI_TAHUN_PRESETS = [
+    '2025/2026',
+    '2024/2025',
+    '2023/2024',
+    '2022/2023',
+    '2021/2022',
+    '2020/2021'
+  ];
+
   const handlePatch = (patch: Partial<SuketPipRecord>) => {
-    setDraft(prev => ({ ...prev, ...patch }));
+    setDraft(prev => {
+      const next = { ...prev, ...patch };
+      if (next.pengajuTipe === 'alumni' || next.pengajuTipe === 'orang_tua') {
+        next.kelas = '';
+      }
+      return next;
+    });
+  };
+
+  const handleSelectPengajuTipe = (nextType: 'siswa' | 'alumni' | 'orang_tua') => {
+    setDraft(prev => {
+      const isNonSiswa = nextType === 'alumni' || nextType === 'orang_tua';
+      return {
+        ...prev,
+        pengajuTipe: nextType,
+        kelas: isNonSiswa ? '' : prev.kelas,
+        hubunganPemohon:
+          nextType === 'orang_tua' ? prev.hubunganPemohon || 'Orang Tua' : prev.hubunganPemohon || '',
+        namaPemohonTerkait:
+          nextType === 'alumni'
+            ? prev.namaPemohonTerkait || prev.siswaNama || ''
+            : nextType === 'orang_tua'
+              ? prev.namaPemohonTerkait || prev.siswaNamaOrtu || ''
+              : prev.namaPemohonTerkait || ''
+      };
+    });
   };
 
   const handleRowPatch = (rowId: string, field: keyof SuketPipRowItem, val: string) => {
@@ -402,23 +442,35 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
         if (!tempat && parts[0]) tempat = parts[0];
         if (!tgl && parts[1]) tgl = parts.slice(1).join(', ');
       }
-      setDraft(prev => ({
-        ...prev,
-        siswaNama: (s.nama || '').toUpperCase(),
-        siswaNis: s.nis || '',
-        nisn: s.nisn || prev.nisn,
-        siswaTempatLahir: tempat.toUpperCase(),
-        siswaTanggalLahir: tgl,
-        kelas: s.kelas || prev.kelas,
-        siswaProgram: s.jurusan ? `( ${s.jurusan.toUpperCase()} ) KUR. MERDEKA` : prev.siswaProgram,
-        siswaAlamat: (s.alamat || '').toUpperCase(),
-        siswaNamaOrtu: (s.namaOrtu || '').toUpperCase()
-      }));
+      setDraft(prev => {
+        const prevTipe = prev.pengajuTipe || 'siswa';
+        const autoClearKelas = prevTipe === 'alumni' || prevTipe === 'orang_tua';
+        return {
+          ...prev,
+          siswaNama: (s.nama || '').toUpperCase(),
+          siswaNis: s.nis || '',
+          nisn: s.nisn || prev.nisn,
+          siswaTempatLahir: tempat.toUpperCase(),
+          siswaTanggalLahir: tgl,
+          kelas: autoClearKelas ? '' : s.kelas || prev.kelas,
+          siswaProgram: s.jurusan ? `( ${s.jurusan.toUpperCase()} ) KUR. MERDEKA` : prev.siswaProgram,
+          siswaAlamat: (s.alamat || '').toUpperCase(),
+          siswaNamaOrtu: (s.namaOrtu || '').toUpperCase(),
+          namaPemohonTerkait:
+            prevTipe === 'alumni'
+              ? (s.nama || '').toUpperCase()
+              : prevTipe === 'orang_tua'
+                ? prev.namaPemohonTerkait || (s.namaOrtu || '').toUpperCase()
+                : prev.namaPemohonTerkait
+        };
+      });
       showToast(`Data siswa ${(s.nama || '').toUpperCase()} dimuat ke Surat Keterangan.`);
       return;
     }
 
     setDraft(prev => {
+      const prevTipe = prev.pengajuTipe || 'siswa';
+      const autoClearKelas = prevTipe === 'alumni' || prevTipe === 'orang_tua';
       const nextRows = [...prev.rows];
       if (nextRows.length > 0 && !nextRows[0].namaSiswa.trim()) {
         nextRows[0] = {
@@ -433,8 +485,14 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
       }
       return {
         ...prev,
-        kelas: s.kelas || prev.kelas,
+        kelas: autoClearKelas ? '' : s.kelas || prev.kelas,
         nisn: s.nisn || prev.nisn,
+        namaPemohonTerkait:
+          prevTipe === 'alumni'
+            ? (s.nama || '').toUpperCase()
+            : prevTipe === 'orang_tua'
+              ? prev.namaPemohonTerkait || (s.namaOrtu || '').toUpperCase()
+              : prev.namaPemohonTerkait,
         rows: nextRows
       };
     });
@@ -611,8 +669,12 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
         ? `${draft.judulSurat} - ${draft.keperluanKhusus || 'Siswa Aktif'} (${studentNames})`
         : `${draft.judulSurat} - ${draft.jenisLayanan} ${draft.namaBank} (${studentNames || draft.kelas || 'PIP'})`,
       isiRingkas: isAktif
-        ? `Suket siswa aktif a.n. ${studentNames} (NIS/NISN: ${draft.siswaNis || '-'}/${draft.nisn || '-'}, Kelas ${draft.kelas || '-'}) untuk keperluan: ${draft.keperluanKhusus || '-'}`
-        : `${draft.keteranganSkPip} No. SK: ${draft.nomorSkPip || '-'} | Kelas: ${draft.kelas || '-'} | NISN: ${draft.nisn || '-'}`,
+        ? pengajuTipe === 'alumni'
+          ? `Suket Alumni (TP ${draft.alumniTahunPelajaran || '-'}) a.n. ${draft.namaPemohonTerkait || studentNames} (NIS/NISN: ${draft.siswaNis || '-'}/${draft.nisn || '-'}, Kelas: -) untuk keperluan: ${draft.keperluanKhusus || '-'}`
+          : pengajuTipe === 'orang_tua'
+            ? `Suket Pengaju ${draft.hubunganPemohon || 'Orang Tua'} a.n. ${draft.namaPemohonTerkait || draft.siswaNamaOrtu || '-'} (Siswa terkait: ${studentNames}, Kelas: -) untuk keperluan: ${draft.keperluanKhusus || '-'}`
+            : `Suket siswa aktif a.n. ${studentNames} (NIS/NISN: ${draft.siswaNis || '-'}/${draft.nisn || '-'}, Kelas ${draft.kelas || '-'}) untuk keperluan: ${draft.keperluanKhusus || '-'}`
+        : `${draft.keteranganSkPip} No. SK: ${draft.nomorSkPip || '-'} | Status: ${pengajuTipe === 'alumni' ? `Alumni TP ${draft.alumniTahunPelajaran || '-'}` : pengajuTipe === 'orang_tua' ? `Orang Tua/Wali (${draft.namaPemohonTerkait || '-'})` : 'Siswa Aktif'} | Kelas: ${isNonSiswaKelasKosong ? '-' : draft.kelas || '-'} | NISN: ${draft.nisn || '-'}`,
       kodeKlasifikasi: draft.nomorKodeDepan || (isAktif ? '400.3.8' : '400.3.8.8'),
       namaKlasifikasi: isAktif ? 'Surat Keterangan Siswa Aktif' : 'Surat Keterangan PIP / Bank',
       penandatangan: draft.pejabatNama || profile.kepalaSekolah,
@@ -1136,10 +1198,168 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
                 </div>
               )}
 
+              {/* Pilihan Status Pengaju: Siswa Aktif / Alumni / Orang Tua Siswa */}
+              <div className="space-y-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-[11px] uppercase tracking-wider text-slate-700">
+                    Template Status Pengaju Surat
+                  </span>
+                  {isNonSiswaKelasKosong && (
+                    <span className="text-[10px] font-bold text-amber-800 bg-amber-100 border border-amber-200 px-2 py-0.5 rounded-full">
+                      Kelas Otomatis Kosong
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectPengajuTipe('siswa')}
+                    className={`px-2 py-2 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                      pengajuTipe === 'siswa'
+                        ? 'bg-blue-700 text-white border-blue-700 shadow-sm'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-blue-50'
+                    }`}
+                  >
+                    Siswa Aktif
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectPengajuTipe('alumni')}
+                    className={`px-2 py-2 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                      pengajuTipe === 'alumni'
+                        ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-amber-50'
+                    }`}
+                  >
+                    Alumni
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectPengajuTipe('orang_tua')}
+                    className={`px-2 py-2 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                      pengajuTipe === 'orang_tua'
+                        ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-emerald-50'
+                    }`}
+                  >
+                    Orang Tua Siswa
+                  </button>
+                </div>
+
+                {pengajuTipe === 'alumni' && (
+                  <div className="space-y-2 p-2.5 rounded-lg bg-amber-50 border border-amber-200">
+                    <div className="text-[11px] font-bold text-amber-900">
+                      Template Alumni (Kelas otomatis dikosongkan)
+                    </div>
+                    <div>
+                      <label className="block text-[10.5px] font-semibold text-amber-900 mb-0.5">
+                        Nama Alumni (ybs)
+                      </label>
+                      <input
+                        type="text"
+                        value={draft.namaPemohonTerkait || draft.siswaNama || ''}
+                        onChange={e => {
+                          const val = e.target.value.toUpperCase();
+                          handlePatch({
+                            namaPemohonTerkait: val,
+                            ...(activeMode === 'siswa_aktif' ? { siswaNama: val } : {})
+                          });
+                        }}
+                        placeholder="Masukkan nama lengkap alumni ybs..."
+                        className="w-full px-2.5 py-1.5 bg-white border border-amber-300 rounded-md font-bold uppercase text-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10.5px] font-semibold text-amber-900 mb-0.5">
+                        Alumni Tahun Pelajaran
+                      </label>
+                      <input
+                        type="text"
+                        value={draft.alumniTahunPelajaran || ''}
+                        onChange={e => handlePatch({ alumniTahunPelajaran: e.target.value })}
+                        placeholder="Contoh: 2024/2025"
+                        className="w-full px-2.5 py-1.5 bg-white border border-amber-300 rounded-md font-semibold text-slate-900"
+                      />
+                      <div className="flex flex-wrap gap-1 mt-1.5">
+                        {ALUMNI_TAHUN_PRESETS.map(tp => (
+                          <button
+                            key={tp}
+                            type="button"
+                            onClick={() => handlePatch({ alumniTahunPelajaran: tp })}
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer transition ${
+                              draft.alumniTahunPelajaran === tp
+                                ? 'bg-amber-600 text-white border-amber-600'
+                                : 'bg-white text-amber-900 border-amber-300 hover:bg-amber-100'
+                            }`}
+                          >
+                            {tp}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {pengajuTipe === 'orang_tua' && (
+                  <div className="space-y-2 p-2.5 rounded-lg bg-emerald-50 border border-emerald-200">
+                    <div className="text-[11px] font-bold text-emerald-900">
+                      Template Orang Tua / Wali Siswa (Kelas otomatis dikosongkan)
+                    </div>
+                    <div>
+                      <label className="block text-[10.5px] font-semibold text-emerald-900 mb-0.5">
+                        Nama Orang Tua / Wali (Pengaju ybs)
+                      </label>
+                      <input
+                        type="text"
+                        value={draft.namaPemohonTerkait || draft.siswaNamaOrtu || ''}
+                        onChange={e => {
+                          const val = e.target.value.toUpperCase();
+                          handlePatch({
+                            namaPemohonTerkait: val,
+                            siswaNamaOrtu: val
+                          });
+                        }}
+                        placeholder="Masukkan nama lengkap orang tua / wali ybs..."
+                        className="w-full px-2.5 py-1.5 bg-white border border-emerald-300 rounded-md font-bold uppercase text-slate-900"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10.5px] font-semibold text-emerald-900 mb-0.5">
+                          Hubungan
+                        </label>
+                        <select
+                          value={draft.hubunganPemohon || 'Orang Tua'}
+                          onChange={e => handlePatch({ hubunganPemohon: e.target.value })}
+                          className="w-full px-2.5 py-1.5 bg-white border border-emerald-300 rounded-md font-semibold text-slate-900"
+                        >
+                          <option value="Orang Tua">Orang Tua</option>
+                          <option value="Ayah">Ayah</option>
+                          <option value="Ibu">Ibu</option>
+                          <option value="Wali">Wali</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10.5px] font-semibold text-emerald-900 mb-0.5">
+                          Pekerjaan Orang Tua / Wali
+                        </label>
+                        <input
+                          type="text"
+                          value={draft.siswaPekerjaanOrtu || ''}
+                          onChange={e => handlePatch({ siswaPekerjaanOrtu: e.target.value })}
+                          placeholder="Contoh: Wiraswasta / PNS"
+                          className="w-full px-2.5 py-1.5 bg-white border border-emerald-300 rounded-md text-slate-900"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {activeMode === 'siswa_aktif' ? (
                 <div className="space-y-2 pt-2 border-t border-slate-100">
                   <div className="font-bold text-[11px] uppercase tracking-wider text-slate-500">
-                    3. Identitas Peserta Didik &amp; Keperluan
+                    3. {pengajuTipe === 'alumni' ? 'Identitas Alumni & Keperluan' : pengajuTipe === 'orang_tua' ? 'Data Siswa Terkait & Keperluan' : 'Identitas Peserta Didik & Keperluan'}
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div className="sm:col-span-2">
@@ -1210,14 +1430,24 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
                     </div>
                     <div>
                       <label className="block text-[10.5px] font-semibold text-slate-600 mb-0.5">
-                        Kelas
+                        Kelas{' '}
+                        {isNonSiswaKelasKosong && (
+                          <span className="text-amber-700 font-normal">(otomatis kosong)</span>
+                        )}
                       </label>
                       <input
                         type="text"
-                        value={draft.kelas}
+                        disabled={isNonSiswaKelasKosong}
+                        value={isNonSiswaKelasKosong ? '' : draft.kelas}
                         onChange={e => handlePatch({ kelas: e.target.value })}
-                        placeholder="XII-C4"
-                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md font-semibold"
+                        placeholder={
+                          isNonSiswaKelasKosong ? 'Otomatis kosong (Alumni / Orang Tua)' : 'XII-C4'
+                        }
+                        className={`w-full px-2.5 py-1.5 border rounded-md font-semibold ${
+                          isNonSiswaKelasKosong
+                            ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+                            : 'border-slate-300'
+                        }`}
                       />
                     </div>
                     <div>
@@ -1344,13 +1574,27 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-[10.5px] font-semibold text-blue-700 mb-0.5">Kelas</label>
+                    <label className="block text-[10.5px] font-semibold text-blue-700 mb-0.5">
+                      Kelas{' '}
+                      {isNonSiswaKelasKosong && (
+                        <span className="text-amber-700 font-normal">(otomatis kosong)</span>
+                      )}
+                    </label>
                     <input
                       type="text"
-                      value={draft.kelas}
+                      disabled={isNonSiswaKelasKosong}
+                      value={isNonSiswaKelasKosong ? '' : draft.kelas}
                       onChange={e => handlePatch({ kelas: e.target.value })}
-                      placeholder="..... (mis: XI-C2)"
-                      className="w-full px-2.5 py-1.5 border border-blue-300 bg-blue-50/30 rounded-md font-semibold"
+                      placeholder={
+                        isNonSiswaKelasKosong
+                          ? 'Otomatis kosong (Alumni / Orang Tua)'
+                          : '..... (mis: XI-C2)'
+                      }
+                      className={`w-full px-2.5 py-1.5 border rounded-md font-semibold ${
+                        isNonSiswaKelasKosong
+                          ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+                          : 'border-blue-300 bg-blue-50/30'
+                      }`}
                     />
                   </div>
                   <div>
@@ -1904,18 +2148,70 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
                     </div>
 
                     {activeMode === 'siswa_aktif' ? (
-                      /* =========== FORMAT SUKET SISWA AKTIF / KEPERLUAN KHUSUS =========== */
+                      /* =========== FORMAT SUKET SISWA AKTIF / ALUMNI / ORANG TUA =========== */
                       <div className={`${gapPreset.sectionCls} px-1`}>
                         <p>Menerangkan bahwa yang tersebut di bawah ini :</p>
                         <table className="w-full" style={{ fontSize: `${fontSizePt}pt` }}>
                           <tbody>
+                            {pengajuTipe === 'orang_tua' && (
+                              <>
+                                <tr>
+                                  <td className={`w-[195px] ${gapPreset.rowPy} pl-4 align-top`}>
+                                    Nama Orang Tua / Wali
+                                  </td>
+                                  <td className={`w-4 ${gapPreset.rowPy} align-top font-bold`}>:</td>
+                                  <td className={`${gapPreset.rowPy} align-top font-bold uppercase`}>
+                                    {renderField(draft.namaPemohonTerkait || draft.siswaNamaOrtu, 26, true)}
+                                  </td>
+                                </tr>
+                                <tr>
+                                  <td className={`${gapPreset.rowPy} pl-4 align-top`}>Status / Hubungan</td>
+                                  <td className={`${gapPreset.rowPy} align-top font-bold`}>:</td>
+                                  <td className={`${gapPreset.rowPy} align-top font-bold`}>
+                                    {draft.hubunganPemohon || 'Orang Tua'} dari peserta didik di bawah ini
+                                  </td>
+                                </tr>
+                                <tr>
+                                  <td className={`${gapPreset.rowPy} pl-4 align-top`}>
+                                    Pekerjaan Orang Tua / Wali
+                                  </td>
+                                  <td className={`${gapPreset.rowPy} align-top font-bold`}>:</td>
+                                  <td className={`${gapPreset.rowPy} align-top font-bold`}>
+                                    {renderField(draft.siswaPekerjaanOrtu, 20, true)}
+                                  </td>
+                                </tr>
+                              </>
+                            )}
                             <tr>
-                              <td className={`w-[195px] ${gapPreset.rowPy} pl-4 align-top`}>Nama</td>
+                              <td className={`w-[195px] ${gapPreset.rowPy} pl-4 align-top`}>
+                                {pengajuTipe === 'alumni'
+                                  ? 'Nama Alumni'
+                                  : pengajuTipe === 'orang_tua'
+                                    ? 'Nama Siswa / Putra-Putri'
+                                    : 'Nama'}
+                              </td>
                               <td className={`w-4 ${gapPreset.rowPy} align-top font-bold`}>:</td>
                               <td className={`${gapPreset.rowPy} align-top font-bold uppercase`}>
-                                {renderField(draft.siswaNama, 26, true)}
+                                {renderField(
+                                  pengajuTipe === 'alumni'
+                                    ? draft.namaPemohonTerkait || draft.siswaNama
+                                    : draft.siswaNama,
+                                  26,
+                                  true
+                                )}
                               </td>
                             </tr>
+                            {pengajuTipe === 'alumni' && (
+                              <tr>
+                                <td className={`${gapPreset.rowPy} pl-4 align-top`}>
+                                  Alumni Tahun Pelajaran
+                                </td>
+                                <td className={`${gapPreset.rowPy} align-top font-bold`}>:</td>
+                                <td className={`${gapPreset.rowPy} align-top font-bold`}>
+                                  {renderField(draft.alumniTahunPelajaran, 16, true)}
+                                </td>
+                              </tr>
+                            )}
                             <tr>
                               <td className={`${gapPreset.rowPy} pl-4 align-top`}>No. Induk / NISN</td>
                               <td className={`${gapPreset.rowPy} align-top font-bold`}>:</td>
@@ -1934,7 +2230,13 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
                               <td className={`${gapPreset.rowPy} pl-4 align-top`}>Kelas / Program</td>
                               <td className={`${gapPreset.rowPy} align-top font-bold`}>:</td>
                               <td className={`${gapPreset.rowPy} align-top font-bold`}>
-                                {renderField(draft.kelas, 10, true)} / {renderField(draft.siswaProgram, 20, true)}
+                                {isNonSiswaKelasKosong ? (
+                                  <span></span>
+                                ) : (
+                                  <>
+                                    {renderField(draft.kelas, 10, true)} / {renderField(draft.siswaProgram, 20, true)}
+                                  </>
+                                )}
                               </td>
                             </tr>
                             <tr>
@@ -1944,30 +2246,53 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
                                 {renderField(draft.siswaAlamat, 28, true)}
                               </td>
                             </tr>
-                            <tr>
-                              <td className={`${gapPreset.rowPy} pl-4 align-top`}>Nama Orang Tua / Wali</td>
-                              <td className={`${gapPreset.rowPy} align-top font-bold`}>:</td>
-                              <td className={`${gapPreset.rowPy} align-top font-bold uppercase`}>
-                                {renderField(draft.siswaNamaOrtu, 24, true)}
-                              </td>
-                            </tr>
-                            <tr>
-                              <td className={`${gapPreset.rowPy} pl-4 align-top`}>Pekerjaan Orang Tua / Wali</td>
-                              <td className={`${gapPreset.rowPy} align-top font-bold`}>:</td>
-                              <td className={`${gapPreset.rowPy} align-top font-bold`}>
-                                {renderField(draft.siswaPekerjaanOrtu, 20, true)}
-                              </td>
-                            </tr>
+                            {pengajuTipe !== 'orang_tua' && (
+                              <>
+                                <tr>
+                                  <td className={`${gapPreset.rowPy} pl-4 align-top`}>Nama Orang Tua / Wali</td>
+                                  <td className={`${gapPreset.rowPy} align-top font-bold`}>:</td>
+                                  <td className={`${gapPreset.rowPy} align-top font-bold uppercase`}>
+                                    {renderField(draft.siswaNamaOrtu, 24, true)}
+                                  </td>
+                                </tr>
+                                <tr>
+                                  <td className={`${gapPreset.rowPy} pl-4 align-top`}>Pekerjaan Orang Tua / Wali</td>
+                                  <td className={`${gapPreset.rowPy} align-top font-bold`}>:</td>
+                                  <td className={`${gapPreset.rowPy} align-top font-bold`}>
+                                    {renderField(draft.siswaPekerjaanOrtu, 20, true)}
+                                  </td>
+                                </tr>
+                              </>
+                            )}
                           </tbody>
                         </table>
 
-                        <p className="pt-3 text-justify">
-                          Benar-benar Peserta Didik {draft.namaSekolahIsi || 'SMA Negeri 9 Surabaya'},{' '}
-                          <strong className="underline">
-                            Tahun Pelajaran : {draft.tahunPelajaran || '2026 – 2027'}
-                          </strong>
-                          , dan masih aktif. Dengan ini memberikan keterangan untuk Keperluan :
-                        </p>
+                        {pengajuTipe === 'alumni' ? (
+                          <p className="pt-3 text-justify">
+                            Adalah benar-benar <strong>Alumni {draft.namaSekolahIsi || 'SMA Negeri 9 Surabaya'}</strong>,{' '}
+                            <strong className="underline">
+                              Alumni Tahun Pelajaran : {draft.alumniTahunPelajaran || draft.tahunPelajaran || '2024/2025'}
+                            </strong>
+                            . Dengan ini memberikan keterangan untuk Keperluan :
+                          </p>
+                        ) : pengajuTipe === 'orang_tua' ? (
+                          <p className="pt-3 text-justify">
+                            Adalah benar-benar <strong>{draft.hubunganPemohon || 'Orang Tua'}</strong> dari peserta didik tersebut di atas pada{' '}
+                            {draft.namaSekolahIsi || 'SMA Negeri 9 Surabaya'},{' '}
+                            <strong className="underline">
+                              Tahun Pelajaran : {draft.tahunPelajaran || '2026 – 2027'}
+                            </strong>
+                            . Dengan ini memberikan keterangan untuk Keperluan :
+                          </p>
+                        ) : (
+                          <p className="pt-3 text-justify">
+                            Benar-benar Peserta Didik {draft.namaSekolahIsi || 'SMA Negeri 9 Surabaya'},{' '}
+                            <strong className="underline">
+                              Tahun Pelajaran : {draft.tahunPelajaran || '2026 – 2027'}
+                            </strong>
+                            , dan masih aktif. Dengan ini memberikan keterangan untuk Keperluan :
+                          </p>
+                        )}
 
                         <p className="py-2 pl-2 font-bold text-left">
                           &ldquo;{' '}
@@ -1980,18 +2305,51 @@ export const SuketPipView: React.FC<SuketPipViewProps> = ({
                       </div>
                     ) : (
                       <>
-                    {/* PERNYATAAN PESERTA DIDIK */}
+                    {/* PERNYATAAN PESERTA DIDIK / ALUMNI / ORANG TUA */}
                     <div className={`${gapPreset.sectionCls} px-1`}>
                       <p>Menerangkan bahwa yang tersebut di bawah ini :</p>
-                      <p className="text-justify">
-                        Adalah Peserta Didik{' '}
-                        <strong>
-                          {draft.namaSekolahIsi || 'SMA Negeri 9 Surabaya'}, Tahun Pelajaran{' '}
-                          {draft.tahunPelajaran || '2026 - 2027'},
-                        </strong>
-                      </p>
+                      {pengajuTipe === 'alumni' ? (
+                        <p className="text-justify">
+                          Adalah Alumni{' '}
+                          <strong>
+                            {draft.namaSekolahIsi || 'SMA Negeri 9 Surabaya'}, Alumni Tahun Pelajaran{' '}
+                            {draft.alumniTahunPelajaran || draft.tahunPelajaran || '2024/2025'}
+                          </strong>
+                          {draft.namaPemohonTerkait?.trim() && (
+                            <>
+                              {' '}a.n. <strong className="uppercase">{draft.namaPemohonTerkait.trim()}</strong>
+                            </>
+                          )}
+                          ,
+                        </p>
+                      ) : pengajuTipe === 'orang_tua' ? (
+                        <p className="text-justify">
+                          Adalah{' '}
+                          <strong>
+                            {draft.hubunganPemohon || 'Orang Tua'}
+                            {draft.namaPemohonTerkait?.trim()
+                              ? ` (${draft.namaPemohonTerkait.trim().toUpperCase()})`
+                              : ''}
+                          </strong>{' '}
+                          dari Peserta Didik{' '}
+                          <strong>
+                            {draft.namaSekolahIsi || 'SMA Negeri 9 Surabaya'}, Tahun Pelajaran{' '}
+                            {draft.tahunPelajaran || '2026 - 2027'},
+                          </strong>
+                        </p>
+                      ) : (
+                        <p className="text-justify">
+                          Adalah Peserta Didik{' '}
+                          <strong>
+                            {draft.namaSekolahIsi || 'SMA Negeri 9 Surabaya'}, Tahun Pelajaran{' '}
+                            {draft.tahunPelajaran || '2026 - 2027'},
+                          </strong>
+                        </p>
+                      )}
                       <div className="font-bold flex flex-wrap items-baseline gap-x-8 gap-y-1">
-                        <span>Kelas : {renderField(draft.kelas, 12, true)}</span>
+                        <span>
+                          Kelas : {isNonSiswaKelasKosong ? '' : renderField(draft.kelas, 12, true)}
+                        </span>
                         <span>
                           dengan Nomor Induk Siswa Nasional (NISN) : {renderField(draft.nisn, 16, true)}
                         </span>

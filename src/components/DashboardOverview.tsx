@@ -18,6 +18,7 @@ import {
   Globe,
   Pause,
   Play,
+  ScanLine,
   X
 } from 'lucide-react';
 import { SuratMasuk, SuratKeluar, User, SchoolProfile } from '../types';
@@ -179,6 +180,15 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
         isExternal: true
       },
       {
+        id: 'scanner-dokumen-hd',
+        badge: 'Scanner HD AI',
+        title: 'Scanner Dokumen Dinas HD (Export PDF & Word .DOC)',
+        url: `${origin}/?portal=scanner`,
+        description: 'Foto atau unggah dokumen untuk luruskan perspektif 4 sudut, perapihan AI, lalu simpan HD ke PDF atau Word (.doc).',
+        isExternal: true,
+        internalTab: 'scanner-dokumen-hd'
+      },
+      {
         id: 'presensi-realtime',
         badge: 'Presensi GPS & QR',
         title: 'Portal Presensi Realtime & Kartu Digital GTK/KS/Tendik',
@@ -299,6 +309,15 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                 </button>
               </>
             )}
+            <button
+              type="button"
+              onClick={() => onNavigate('scanner-dokumen-hd')}
+              className="btn-3d px-3.5 py-2 text-xs font-bold text-white bg-cyan-600 hover:bg-cyan-500 border border-cyan-300/60 rounded-lg flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              title="Buka Scanner Dokumen HD (AI) untuk foto & konversi PDF / Word"
+            >
+              <ScanLine className="w-3.5 h-3.5 text-amber-200" />
+              <span>Scanner Dokumen HD</span>
+            </button>
             <button
               onClick={onTriggerEmailBackup}
               className="btn-3d px-3.5 py-2 text-xs font-semibold text-white bg-white/12 hover:bg-white/20 border border-white/25 backdrop-blur-sm rounded-lg flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"

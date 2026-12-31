@@ -2113,6 +2113,10 @@ export interface SuketPipRecord {
   siswaAlamat?: string;
   siswaNamaOrtu?: string;
   siswaPekerjaanOrtu?: string;
+  pengajuTipe?: 'siswa' | 'alumni' | 'orang_tua';
+  alumniTahunPelajaran?: string;
+  namaPemohonTerkait?: string;
+  hubunganPemohon?: string;
   keperluanKhusus?: string;
   jenisLayanan: string; // e.g. 'Pembuatan buku tabungan'
   namaBank: string; // e.g. 'Bank BNI / Aktivasi Bank'

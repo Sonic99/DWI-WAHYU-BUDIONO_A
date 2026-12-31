@@ -23,6 +23,7 @@ import {
   MessageCircle,
   QrCode,
   RefreshCw,
+  ScanLine,
   ShieldAlert,
   ShieldCheck,
   Upload,
@@ -1139,6 +1140,20 @@ export const EmailAuthGate: React.FC<EmailAuthGateProps> = ({
             >
               <QrCode className="w-3.5 h-3.5" />
               Survei TU
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== 'undefined') {
+                  const url = new URL(window.location.href);
+                  url.search = '?portal=scanner';
+                  window.location.href = url.toString();
+                }
+              }}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-extrabold cursor-pointer transition"
+            >
+              <ScanLine className="w-3.5 h-3.5" />
+              Scanner HD
             </button>
           </div>
         </div>

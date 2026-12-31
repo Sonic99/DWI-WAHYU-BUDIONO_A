@@ -159,6 +159,18 @@ export const PelayananSuratPortalView: React.FC<PelayananSuratPortalViewProps> =
   const [pemohonNama, setPemohonNama] = useState('');
   const [identitasNomor, setIdentitasNomor] = useState('');
   const [kelasAtauUnit, setKelasAtauUnit] = useState('');
+  const [alumniTahunPelajaran, setAlumniTahunPelajaran] = useState('');
+  const [hubunganOrtu, setHubunganOrtu] = useState('Orang Tua');
+  const [namaTerkaitOrtuSiswa, setNamaTerkaitOrtuSiswa] = useState('');
+  const isAlumniOrOrtu = pemohonTipe === 'Alumni' || pemohonTipe === 'Orang Tua / Wali';
+  const ALUMNI_TAHUN_PRESETS = [
+    '2025/2026',
+    '2024/2025',
+    '2023/2024',
+    '2022/2023',
+    '2021/2022',
+    '2020/2021'
+  ];
   const [noHp, setNoHp] = useState('');
   const [email, setEmail] = useState('');
   const [keperluan, setKeperluan] = useState('');
@@ -422,17 +434,24 @@ export const PelayananSuratPortalView: React.FC<PelayananSuratPortalViewProps> =
     setNotice(null);
     setSubmitting(true);
     try {
+      const templateNote =
+        pemohonTipe === 'Alumni'
+          ? `[Template Alumni] Nama Alumni (ybs): ${pemohonNama.trim() || '-'} | Alumni Tahun Pelajaran: ${alumniTahunPelajaran.trim() || '-'} | Kelas: (dikosongkan)`
+          : pemohonTipe === 'Orang Tua / Wali'
+            ? `[Template Orang Tua/Wali] Nama ${hubunganOrtu}: ${pemohonNama.trim() || '-'} | Nama Siswa/Putra-Putri: ${namaTerkaitOrtuSiswa.trim() || '-'} | Kelas: (dikosongkan)`
+            : '';
+      const combinedCatatan = [templateNote, catatanPemohon.trim()].filter(Boolean).join(' • ');
       const res = await submitServiceTicket({
         jenisSuratId: selectedJenis.id,
         jenisSuratNama: selectedJenis.nama,
         pemohonTipe,
         pemohonNama: pemohonNama.trim(),
         identitasNomor: identitasNomor.trim(),
-        kelasAtauUnit: kelasAtauUnit.trim(),
+        kelasAtauUnit: isAlumniOrOrtu ? '' : kelasAtauUnit.trim(),
         noHp: noHp.trim(),
         email: email.trim(),
         keperluan: keperluan.trim(),
-        catatanPemohon: catatanPemohon.trim(),
+        catatanPemohon: combinedCatatan,
         prioritas
       });
       setCreatedResult({ ticket: res.ticket, pin: res.pin });
@@ -459,6 +478,12 @@ export const PelayananSuratPortalView: React.FC<PelayananSuratPortalViewProps> =
     setCreatedResult(null);
     setKeperluan('');
     setCatatanPemohon('');
+    setAlumniTahunPelajaran('');
+    setHubunganOrtu('Orang Tua');
+    setNamaTerkaitOrtuSiswa('');
+    if (pemohonTipe === 'Alumni' || pemohonTipe === 'Orang Tua / Wali') {
+      setKelasAtauUnit('');
+    }
     setPrioritas('Normal');
   };
 
@@ -957,7 +982,13 @@ export const PelayananSuratPortalView: React.FC<PelayananSuratPortalViewProps> =
                       </label>
                       <select
                         value={pemohonTipe}
-                        onChange={e => setPemohonTipe(e.target.value as ServiceApplicantType)}
+                        onChange={e => {
+                          const nextType = e.target.value as ServiceApplicantType;
+                          setPemohonTipe(nextType);
+                          if (nextType === 'Alumni' || nextType === 'Orang Tua / Wali') {
+                            setKelasAtauUnit('');
+                          }
+                        }}
                         className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-sky-500 outline-none bg-white"
                       >
                         {SERVICE_APPLICANT_TYPES.map(t => (
@@ -969,17 +1000,138 @@ export const PelayananSuratPortalView: React.FC<PelayananSuratPortalViewProps> =
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Nama Lengkap Pemohon *
+                        {pemohonTipe === 'Alumni'
+                          ? 'Nama Alumni (ybs) *'
+                          : pemohonTipe === 'Orang Tua / Wali'
+                            ? 'Nama Orang Tua / Wali (ybs) *'
+                            : 'Nama Lengkap Pemohon *'}
                       </label>
                       <input
                         type="text"
                         required
                         value={pemohonNama}
                         onChange={e => setPemohonNama(e.target.value)}
-                        placeholder="Contoh: Budi Santoso"
+                        placeholder={
+                          pemohonTipe === 'Alumni'
+                            ? 'Contoh: Ahmad Fauzan (Alumni)'
+                            : pemohonTipe === 'Orang Tua / Wali'
+                              ? 'Contoh: Budi Santoso (Orang Tua)'
+                              : 'Contoh: Budi Santoso'
+                        }
                         className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-sky-500 outline-none"
                       />
                     </div>
+
+                    {pemohonTipe === 'Alumni' && (
+                      <div className="sm:col-span-2 p-3.5 rounded-xl bg-amber-50 border border-amber-200 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-amber-900">
+                            Template Pemohon Alumni
+                          </span>
+                          <span className="text-[10px] font-bold text-amber-800 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-full">
+                            Keterangan Kelas Otomatis Kosong
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-bold text-amber-900 mb-1">
+                              Nama Alumni (ybs)
+                            </label>
+                            <input
+                              type="text"
+                              value={pemohonNama}
+                              onChange={e => setPemohonNama(e.target.value)}
+                              placeholder="Nama lengkap alumni ybs"
+                              className="w-full px-3 py-2 text-xs bg-white border border-amber-300 rounded-lg focus:ring-2 focus:ring-amber-500 outline-none font-semibold"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-amber-900 mb-1">
+                              Alumni Tahun Pelajaran *
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={alumniTahunPelajaran}
+                              onChange={e => setAlumniTahunPelajaran(e.target.value)}
+                              placeholder="Contoh: 2024/2025"
+                              className="w-full px-3 py-2 text-xs bg-white border border-amber-300 rounded-lg focus:ring-2 focus:ring-amber-500 outline-none font-semibold"
+                            />
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {ALUMNI_TAHUN_PRESETS.map(tp => (
+                            <button
+                              key={tp}
+                              type="button"
+                              onClick={() => setAlumniTahunPelajaran(tp)}
+                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition cursor-pointer ${
+                                alumniTahunPelajaran === tp
+                                  ? 'bg-amber-600 text-white border-amber-600'
+                                  : 'bg-white text-amber-900 border-amber-300 hover:bg-amber-100'
+                              }`}
+                            >
+                              {tp}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {pemohonTipe === 'Orang Tua / Wali' && (
+                      <div className="sm:col-span-2 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-emerald-900">
+                            Template Pemohon Orang Tua / Wali Siswa
+                          </span>
+                          <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded-full">
+                            Keterangan Kelas Otomatis Kosong
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-bold text-emerald-900 mb-1">
+                              Nama Orang Tua / Wali (ybs)
+                            </label>
+                            <input
+                              type="text"
+                              value={pemohonNama}
+                              onChange={e => setPemohonNama(e.target.value)}
+                              placeholder="Nama orang tua / wali"
+                              className="w-full px-3 py-2 text-xs bg-white border border-emerald-300 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none font-semibold"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-emerald-900 mb-1">
+                              Hubungan
+                            </label>
+                            <select
+                              value={hubunganOrtu}
+                              onChange={e => setHubunganOrtu(e.target.value)}
+                              className="w-full px-3 py-2 text-xs bg-white border border-emerald-300 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none font-semibold"
+                            >
+                              <option value="Orang Tua">Orang Tua</option>
+                              <option value="Ayah">Ayah</option>
+                              <option value="Ibu">Ibu</option>
+                              <option value="Wali">Wali</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-emerald-900 mb-1">
+                              Nama Siswa / Putra-Putri *
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={namaTerkaitOrtuSiswa}
+                              onChange={e => setNamaTerkaitOrtuSiswa(e.target.value)}
+                              placeholder="Nama lengkap siswa terkait"
+                              className="w-full px-3 py-2 text-xs bg-white border border-emerald-300 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none font-semibold"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -995,14 +1147,26 @@ export const PelayananSuratPortalView: React.FC<PelayananSuratPortalViewProps> =
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Kelas / Tahun Lulus / Unit
+                        Kelas / Unit{' '}
+                        {isAlumniOrOrtu && (
+                          <span className="text-amber-700 font-normal">(otomatis kosong)</span>
+                        )}
                       </label>
                       <input
                         type="text"
-                        value={kelasAtauUnit}
+                        disabled={isAlumniOrOrtu}
+                        value={isAlumniOrOrtu ? '' : kelasAtauUnit}
                         onChange={e => setKelasAtauUnit(e.target.value)}
-                        placeholder="Contoh: XII IPA 2 / Alumni 2024"
-                        className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-sky-500 outline-none"
+                        placeholder={
+                          isAlumniOrOrtu
+                            ? 'Otomatis kosong untuk Alumni / Orang Tua'
+                            : 'Contoh: XII IPA 2 / Unit Kerja'
+                        }
+                        className={`w-full px-3 py-2 text-xs border rounded-xl outline-none ${
+                          isAlumniOrOrtu
+                            ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+                            : 'border-slate-300 focus:ring-2 focus:ring-sky-500'
+                        }`}
                       />
                     </div>
 

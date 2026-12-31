@@ -147,6 +147,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
             shortLabel: 'Beranda',
             icon: LayoutDashboard,
             roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
+          },
+          {
+            id: 'scanner-dokumen-hd',
+            label: 'Scanner Dokumen HD (AI)',
+            shortLabel: 'Scanner HD',
+            icon: ScanLine,
+            roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
           }
         ]
       },
@@ -227,13 +234,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             label: 'Survei & Saran TU (QR)',
             shortLabel: 'Survei TU',
             icon: ClipboardCheck,
-            roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
-          },
-          {
-            id: 'scanner-dokumen-hd',
-            label: 'Scanner Dokumen HD (AI)',
-            shortLabel: 'Scanner HD',
-            icon: ScanLine,
             roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
           }
         ]
