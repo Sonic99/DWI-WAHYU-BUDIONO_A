@@ -50,6 +50,7 @@ import {
   UserMinus,
   ArrowLeftRight,
   Medal,
+  Mic,
   Radio
 } from 'lucide-react';
 import { UserRole } from '../types';
@@ -212,6 +213,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
             shortLabel: 'Agenda',
             icon: BookOpen,
             roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek']
+          },
+          {
+            id: 'pelayanan-surat',
+            label: 'Pelayanan & Tiket Surat',
+            shortLabel: 'Layanan Surat',
+            icon: Mail,
+            roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
           }
         ]
       },
@@ -357,6 +365,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
             label: 'Notulen, Undangan & Daftar Hadir Rapat',
             shortLabel: 'Rapat',
             icon: ClipboardList,
+            roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
+          },
+          {
+            id: 'rekaman-analisa-ai',
+            label: 'Rekaman & Analisa Suara (AI)',
+            shortLabel: 'Rekam & AI',
+            icon: Mic,
             roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
           },
           {

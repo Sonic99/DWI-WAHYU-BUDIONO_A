@@ -20,6 +20,7 @@ import {
   KeyRound,
   Lock,
   Mail,
+  MessageCircle,
   QrCode,
   RefreshCw,
   ShieldAlert,
@@ -1098,6 +1099,32 @@ export const EmailAuthGate: React.FC<EmailAuthGateProps> = ({
               </form>
             )}
           </div>
+        </div>
+
+        <div className="bg-white/10 backdrop-blur-sm border border-white/15 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-white">
+          <div className="text-left">
+            <div className="text-xs font-extrabold flex items-center gap-1.5">
+              <MessageCircle className="w-4 h-4 text-emerald-300" />
+              Butuh Surat / Lacak Tiket / Chat TU?
+            </div>
+            <div className="text-[11px] text-slate-300">
+              Siswa, orang tua, alumni &amp; tamu dapat mengajukan surat, cetak tiket QR, dan chat langsung tanpa login.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (typeof window !== 'undefined') {
+                const url = new URL(window.location.href);
+                url.search = '?portal=layanan-surat';
+                window.location.href = url.toString();
+              }
+            }}
+            className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold cursor-pointer transition"
+          >
+            <Mail className="w-3.5 h-3.5" />
+            Buka Portal Layanan
+          </button>
         </div>
 
         <p className="text-center text-[11px] text-slate-400">

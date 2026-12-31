@@ -22,17 +22,28 @@ const PORT = Number(portArg) || 3000;
 
 app.use(express.json({ limit: '10mb' }));
 app.use((_req, res, next) => {
-  res.setHeader('Permissions-Policy', 'camera=(self), geolocation=(self)');
+  res.setHeader('Permissions-Policy', 'camera=(self), geolocation=(self), microphone=(self)');
   next();
 });
 
 // Initialize Google GenAI SDK (Server-Side)
 const apiKey = process.env.GEMINI_API_KEY;
 let ai: GoogleGenAI | null = null;
+let audioAi: GoogleGenAI | null = null;
 
 if (apiKey) {
   ai = new GoogleGenAI({
     apiKey: apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+  // Audio transcription (gemini-3.5-transcribe) requires v1beta on @google/genai.
+  audioAi = new GoogleGenAI({
+    apiKey: apiKey,
+    apiVersion: 'v1beta',
     httpOptions: {
       headers: {
         'User-Agent': 'aistudio-build',
@@ -979,6 +990,279 @@ function broadcastRealtimeEvent(eventName: string, data: unknown) {
     }
   });
 }
+
+// ================= AI AUDIO TRANSCRIPTION & MEETING ANALYSIS =================
+
+const formatGeminiErrorForClient = (err: unknown): { status: number; message: string } => {
+  const rawMsg = err instanceof Error ? err.message : String(err || 'Terjadi kesalahan pada layanan AI.');
+  const lower = rawMsg.toLowerCase();
+
+  if (lower.includes('api_key_invalid') || lower.includes('permission_denied') || lower.includes('403')) {
+    return {
+      status: 403,
+      message: 'Akses API Gemini ditolak atau kunci belum valid. Silakan periksa GEMINI_API_KEY pada menu Settings > Secrets.'
+    };
+  }
+  if (lower.includes('resource_exhausted') || lower.includes('429') || lower.includes('quota')) {
+    return {
+      status: 429,
+      message: 'Kuota layanan AI sedang penuh atau habis. Coba beberapa saat lagi atau gunakan kunci API berbayar di Settings > Secrets.'
+    };
+  }
+  if (lower.includes('not_found') || lower.includes('404')) {
+    return {
+      status: 404,
+      message: 'Model transkripsi/analisa tidak ditemukan pada endpoint saat ini. Hubungi pengelola aplikasi.'
+    };
+  }
+  return {
+    status: 500,
+    message: `Gagal memproses dengan layanan AI: ${rawMsg}`
+  };
+};
+
+// Endpoint: Transkripsi Rekaman Audio -> Teks (gemini-3.5-transcribe)
+app.post('/api/ai/transcribe-audio', express.json({ limit: '30mb' }), async (req, res) => {
+  try {
+    if (!audioAi) {
+      return res.status(503).json({
+        success: false,
+        error: 'Kunci GEMINI_API_KEY belum tersedia di Settings > Secrets. Silakan atur terlebih dahulu untuk mengubah suara menjadi teks.'
+      });
+    }
+
+    const { audioBase64, mimeType, contextTitle, languageHint } = req.body || {};
+    if (!audioBase64 || typeof audioBase64 !== 'string') {
+      return res.status(400).json({
+        success: false,
+        error: 'Data audio tidak ditemukan atau kosong.'
+      });
+    }
+
+    const cleanBase64 = audioBase64.includes(',')
+      ? audioBase64.split(',').pop() || ''
+      : audioBase64;
+    if (!cleanBase64) {
+      return res.status(400).json({
+        success: false,
+        error: 'Format base64 audio tidak valid.'
+      });
+    }
+
+    const rawMime = typeof mimeType === 'string' && mimeType.trim() ? mimeType.trim().toLowerCase() : 'audio/webm';
+    const normalizedMime = rawMime.split(';')[0].trim() || 'audio/webm';
+
+    const promptText = [
+      `Transkripsikan rekaman suara ini secara akurat, lengkap, dan rapi dalam ${languageHint || 'Bahasa Indonesia'}.`,
+      contextTitle ? `Konteks kegiatan: ${contextTitle}.` : '',
+      'Jika terdapat beberapa pembicara, tandai pergantian pembicara dengan baris baru (mis. Pembicara 1:, Pembicara 2:).',
+      'Pertahankan istilah pendidikan/kedinasan Indonesia (seperti SKP, PKB, MGMP, Kurikulum, Rapat Dinas, BOSP, NIP) dengan ejaan baku.',
+      'Jangan menambahkan komentar pengantar; langsung tulis hasil transkrip.'
+    ].filter(Boolean).join(' ');
+
+    const interaction = await audioAi.interactions.create({
+      model: 'gemini-3.5-transcribe',
+      input: [
+        {
+          type: 'audio',
+          data: cleanBase64,
+          mime_type: normalizedMime,
+        },
+        {
+          type: 'text',
+          text: promptText,
+        },
+      ],
+      store: false,
+    });
+
+    const transcript = (interaction.output_text || '').trim();
+    if (!transcript) {
+      return res.status(500).json({
+        success: false,
+        error: 'Layanan AI tidak mengembalikan teks transkrip dari audio tersebut. Pastikan rekaman berisi suara yang jelas.'
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      transcript,
+      model: 'gemini-3.5-transcribe',
+    });
+  } catch (err) {
+    console.error('Error /api/ai/transcribe-audio:', err);
+    const mapped = formatGeminiErrorForClient(err);
+    return res.status(mapped.status).json({
+      success: false,
+      error: mapped.message,
+    });
+  }
+});
+
+// Endpoint: Analisa Transkrip -> Ringkasan, Kesimpulan, Brainstorming, Notulen, & Pelaporan Resmi
+app.post('/api/ai/analyze-transcript', express.json({ limit: '5mb' }), async (req, res) => {
+  try {
+    if (!ai) {
+      return res.status(503).json({
+        success: false,
+        error: 'Kunci GEMINI_API_KEY belum tersedia di Settings > Secrets. Silakan atur terlebih dahulu untuk menganalisa transkrip.'
+      });
+    }
+
+    const {
+      transcript,
+      mode = 'paket_lengkap',
+      title,
+      category,
+      dateLabel,
+      participants,
+      schoolName,
+      instruction,
+    } = req.body || {};
+
+    const cleanTranscript = typeof transcript === 'string' ? transcript.trim() : '';
+    if (cleanTranscript.length < 10) {
+      return res.status(400).json({
+        success: false,
+        error: 'Transkrip atau catatan terlalu singkat. Rekam/unggah suara atau tempel teks minimal beberapa kalimat terlebih dahulu.'
+      });
+    }
+
+    const modeFocusMap: Record<string, string> = {
+      ringkasan: 'Prioritaskan ringkasan eksekutif yang padat, daftar poin utama, dan kesimpulan tajam. Tetap isi kolom lain secara ringkas dari isi transkrip.',
+      brainstorming: 'Prioritaskan penggalian ide brainstorming kreatif, alternatif solusi, peluang inovasi, prioritas pelaksanaan, dan risiko/catatan penting.',
+      notulen: 'Prioritaskan penyusunan notulen rapat formal (pembahasan kronologis/tematis, keputusan tegas, serta rencana tindak lanjut lengkap dengan saran PIC dan tenggat).',
+      pelaporan: 'Prioritaskan penyusunan draf Laporan Resmi Kegiatan formal bernada kedinasan dengan struktur: A. Latar Belakang & Pendahuluan, B. Pelaksanaan Kegiatan, C. Uraian Pembahasan & Hasil, D. Kesimpulan & Rekomendasi, E. Penutup.',
+      paket_lengkap: 'Hasilkan analisa menyeluruh yang lengkap untuk semua bagian: ringkasan eksekutif, poin utama, kesimpulan, brainstorming ide strategis, notulen pembahasan & keputusan, rencana tindak lanjut, risiko/catatan, serta laporan resmi kegiatan.'
+    };
+
+    const systemInstruction = [
+      `Anda adalah analis administrasi dan notulis senior di lingkungan ${schoolName || 'UPT SMA Negeri 9 Surabaya'}.`,
+      'Tugas Anda menganalisa transkrip suara rapat atau catatan kegiatan dalam Bahasa Indonesia yang baku, jelas, objektif, dan profesional.',
+      'Jangan mengarang fakta atau angka yang tidak ada di transkrip. Jika nama PIC atau tenggat tidak disebutkan secara eksplisit, tulis "Perlu ditetapkan" atau usulan peran jabatan yang relevan dengan keterangan "(saran)".',
+      modeFocusMap[String(mode)] || modeFocusMap.paket_lengkap
+    ].join(' ');
+
+    const userPrompt = [
+      `JUDUL / TOPIK: ${title || 'Rekaman Kegiatan / Rapat'}`,
+      `KATEGORI: ${category || 'Kegiatan Umum'}`,
+      dateLabel ? `TANGGAL: ${dateLabel}` : '',
+      participants ? `PESERTA / KONTEKS: ${participants}` : '',
+      instruction ? `INSTRUKSI KHUSUS PENGGUNA: ${instruction}` : '',
+      '',
+      'TRANSKRIP / CATATAN SUMBER:',
+      cleanTranscript.slice(0, 60000),
+    ].filter(Boolean).join('\n');
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      system_instruction: systemInstruction,
+      input: userPrompt,
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            ringkasanEksekutif: {
+              type: 'string',
+              description: 'Ringkasan eksekutif 1-2 paragraf padat dan jelas.'
+            },
+            poinUtama: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Daftar 4-10 poin kunci pembahasan dari transkrip.'
+            },
+            kesimpulan: {
+              type: 'string',
+              description: 'Kesimpulan utama yang merangkum hasil pembicaraan.'
+            },
+            brainstorming: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  ide: { type: 'string' },
+                  manfaat: { type: 'string' },
+                  prioritas: { type: 'string', enum: ['Tinggi', 'Sedang', 'Rendah'] },
+                  estimasiPelaksanaan: { type: 'string' }
+                },
+                required: ['ide', 'manfaat', 'prioritas', 'estimasiPelaksanaan']
+              },
+              description: 'Daftar ide brainstorming, saran solusi, atau pengembangan lanjutan.'
+            },
+            notulenPembahasan: {
+              type: 'string',
+              description: 'Narasi notulen jalannya pembahasan rapi dan terstruktur.'
+            },
+            notulenKeputusan: {
+              type: 'string',
+              description: 'Daftar bernomor keputusan atau kesepakatan akhir rapat.'
+            },
+            tindakLanjut: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  uraian: { type: 'string' },
+                  pic: { type: 'string' },
+                  tenggatSaran: { type: 'string' }
+                },
+                required: ['uraian', 'pic', 'tenggatSaran']
+              },
+              description: 'Daftar rencana tindak lanjut konkret (RTL).'
+            },
+            risikoCatatan: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Potensi kendala, catatan perhatian, atau pertanyaan terbuka yang belum terjawab.'
+            },
+            laporanResmi: {
+              type: 'string',
+              description: 'Draf pelaporan resmi kegiatan formal siap cetak dengan subjudul A. Pendahuluan, B. Pelaksanaan, C. Pembahasan dan Hasil, D. Kesimpulan dan Rekomendasi, E. Penutup.'
+            }
+          },
+          required: [
+            'ringkasanEksekutif',
+            'poinUtama',
+            'kesimpulan',
+            'brainstorming',
+            'notulenPembahasan',
+            'notulenKeputusan',
+            'tindakLanjut',
+            'risikoCatatan',
+            'laporanResmi'
+          ]
+        }
+      }
+    });
+
+    const jsonText = (interaction.output_text || '').trim();
+    if (!jsonText) {
+      return res.status(500).json({
+        success: false,
+        error: 'Layanan AI tidak mengembalikan hasil analisa.'
+      });
+    }
+
+    const analysis = JSON.parse(jsonText);
+    return res.status(200).json({
+      success: true,
+      mode,
+      model: 'gemini-helium',
+      analysis,
+      analyzedAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    console.error('Error /api/ai/analyze-transcript:', err);
+    const mapped = formatGeminiErrorForClient(err);
+    return res.status(mapped.status).json({
+      success: false,
+      error: mapped.message,
+    });
+  }
+});
 
 app.get('/api/presensi/realtime/stream', (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
@@ -2624,6 +2908,980 @@ app.post('/api/auth/my-qr/revoke', (req, res) => {
     ok: true,
     account: toPublicEmailAccount(acc),
     message: 'Kode QR Masuk Anda telah dinonaktifkan.'
+  });
+});
+
+// ================= PELAYANAN PERSURATAN, TIKET & CHAT REAL-TIME =================
+
+const PELAYANAN_STORE_PATH = path.resolve(__dirname, '.pelayanan_surat_store.json');
+
+interface PelayananSuratStore {
+  seqCounter: number;
+  inquiryCounter: number;
+  settings: {
+    namaLoket: string;
+    lokasiPengambilan: string;
+    jamLayanan: string;
+    kontakWaInfo: string;
+    catatanLoket: string;
+    autoReplyWelcome: string;
+  };
+  catalog: Array<{
+    id: string;
+    kode: string;
+    nama: string;
+    kategori: string;
+    estimasiHariKerja: number;
+    syaratDokumen: string[];
+    deskripsiSingkat: string;
+    aktif: boolean;
+  }>;
+  tickets: Array<{
+    id: string;
+    kodeTiket: string;
+    pin: string;
+    jenisSuratId: string;
+    jenisSuratNama: string;
+    pemohonTipe: string;
+    pemohonNama: string;
+    identitasNomor: string;
+    kelasAtauUnit: string;
+    noHp: string;
+    email: string;
+    keperluan: string;
+    catatanPemohon: string;
+    prioritas: 'Normal' | 'Mendesak';
+    status: string;
+    estimasiHariKerja: number;
+    estimasiSelesaiTanggal: string;
+    tanggalPengajuan: string;
+    tanggalSelesai?: string;
+    tanggalDiambil?: string;
+    nomorSuratHasil?: string;
+    waktuPengambilanInfo?: string;
+    lokasiPengambilan?: string;
+    catatanPublik?: string;
+    petugasPenanggungJawab?: string;
+    riwayatStatus: Array<{
+      id: string;
+      status: string;
+      catatan: string;
+      aktor: string;
+      timestampIso: string;
+    }>;
+    messages: Array<{
+      id: string;
+      roomType: 'ticket' | 'inquiry';
+      roomId: string;
+      senderRole: 'pemohon' | 'petugas' | 'system';
+      senderName: string;
+      text: string;
+      createdAt: string;
+    }>;
+    unreadByAdmin: number;
+    unreadByApplicant: number;
+    updatedAt: string;
+  }>;
+  inquiries: Array<{
+    id: string;
+    kodeSesi: string;
+    pin: string;
+    namaPengirim: string;
+    tipePengirim: string;
+    kontak: string;
+    topik: string;
+    status: 'Terbuka' | 'Selesai';
+    messages: Array<{
+      id: string;
+      roomType: 'ticket' | 'inquiry';
+      roomId: string;
+      senderRole: 'pemohon' | 'petugas' | 'system';
+      senderName: string;
+      text: string;
+      createdAt: string;
+    }>;
+    unreadByAdmin: number;
+    unreadByApplicant: number;
+    createdAt: string;
+    updatedAt: string;
+  }>;
+}
+
+const DEFAULT_PELAYANAN_CATALOG: PelayananSuratStore['catalog'] = [
+  {
+    id: 'cat-suket-aktif',
+    kode: 'SKA',
+    nama: 'Surat Keterangan Siswa Aktif',
+    kategori: 'Kesiswaan',
+    estimasiHariKerja: 1,
+    syaratDokumen: ['Fotokopi Kartu Pelajar / NISN', 'Menyebutkan keperluan surat'],
+    deskripsiSingkat: 'Untuk keperluan tunjangan orang tua, BPJS, bank, atau lomba.',
+    aktif: true
+  },
+  {
+    id: 'cat-suket-baik',
+    kode: 'SKB',
+    nama: 'Surat Keterangan Kelakuan Baik',
+    kategori: 'Kesiswaan',
+    estimasiHariKerja: 2,
+    syaratDokumen: ['NISN / Kartu Pelajar', 'Konfirmasi Wali Kelas / Guru BK'],
+    deskripsiSingkat: 'Surat pernyataan kelakuan baik bagi siswa atau alumni.',
+    aktif: true
+  },
+  {
+    id: 'cat-suket-pip',
+    kode: 'PIP',
+    nama: 'Surat Keterangan PIP / Beasiswa',
+    kategori: 'Kesiswaan',
+    estimasiHariKerja: 2,
+    syaratDokumen: ['Kartu KIP/KKS (jika ada)', 'Fotokopi KK'],
+    deskripsiSingkat: 'Pengantar pencairan bantuan PIP atau pengajuan beasiswa.',
+    aktif: true
+  },
+  {
+    id: 'cat-rekomendasi',
+    kode: 'REK',
+    nama: 'Surat Rekomendasi (PTN / Lomba / Beasiswa)',
+    kategori: 'Kurikulum & Prestasi',
+    estimasiHariKerja: 2,
+    syaratDokumen: ['Data diri siswa', 'Nama lembaga/PTN/ajang tujuan'],
+    deskripsiSingkat: 'Rekomendasi resmi sekolah untuk seleksi PTN, lomba, atau beasiswa.',
+    aktif: true
+  },
+  {
+    id: 'cat-legalisir',
+    kode: 'LGL',
+    nama: 'Legalisir Ijazah / Rapor / Dokumen',
+    kategori: 'Alumni & Akademik',
+    estimasiHariKerja: 2,
+    syaratDokumen: ['Dokumen asli untuk pencocokan', 'Fotokopi maks. 5 lembar'],
+    deskripsiSingkat: 'Pengesahan salinan ijazah, SKL, atau rapor oleh sekolah.',
+    aktif: true
+  },
+  {
+    id: 'cat-mutasi',
+    kode: 'MTS',
+    nama: 'Surat Keterangan Pindah / Mutasi Siswa',
+    kategori: 'Kesiswaan',
+    estimasiHariKerja: 3,
+    syaratDokumen: ['Surat diterima dari sekolah tujuan', 'Surat permohonan orang tua'],
+    deskripsiSingkat: 'Pengurusan berkas mutasi keluar atau masuk peserta didik.',
+    aktif: true
+  },
+  {
+    id: 'cat-lulus',
+    kode: 'SKL',
+    nama: 'Surat Keterangan Lulus / Pengganti Sementara',
+    kategori: 'Alumni & Akademik',
+    estimasiHariKerja: 2,
+    syaratDokumen: ['Identitas NISN / Tahun Lulus', 'Foto 3x4 bila diperlukan'],
+    deskripsiSingkat: 'Keterangan kelulusan bagi alumni/siswa kelas XII.',
+    aktif: true
+  },
+  {
+    id: 'cat-gtk',
+    kode: 'GTK',
+    nama: 'Surat Tugas / Izin / Keterangan Guru & Tendik',
+    kategori: 'Kepegawaian',
+    estimasiHariKerja: 2,
+    syaratDokumen: ['Undangan / dasar kegiatan', 'NIP & pangkat/golongan'],
+    deskripsiSingkat: 'Pelayanan persuratan dinas bagi Guru dan Tenaga Kependidikan.',
+    aktif: true
+  },
+  {
+    id: 'cat-lainnya',
+    kode: 'UMM',
+    nama: 'Permohonan Surat Lainnya',
+    kategori: 'Umum',
+    estimasiHariKerja: 3,
+    syaratDokumen: ['Jelaskan kebutuhan secara rinci di kolom keperluan'],
+    deskripsiSingkat: 'Keperluan surat khusus di luar kategori standar.',
+    aktif: true
+  }
+];
+
+function addBusinessDaysIso(startIso: string, businessDays: number): string {
+  const days = Math.max(1, Math.min(30, Math.round(Number(businessDays) || 1)));
+  const d = new Date(startIso);
+  if (Number.isNaN(d.getTime())) {
+    return new Date().toISOString().slice(0, 10);
+  }
+  let added = 0;
+  while (added < days) {
+    d.setDate(d.getDate() + 1);
+    const day = d.getDay();
+    if (day !== 0 && day !== 6) {
+      added++;
+    }
+  }
+  return d.toISOString().slice(0, 10);
+}
+
+function maskApplicantName(fullName: string): string {
+  const parts = String(fullName || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'Pemohon';
+  return parts
+    .map(p => (p.length <= 2 ? p[0] + '*' : p.slice(0, 2) + '*'.repeat(Math.min(4, p.length - 2))))
+    .join(' ');
+}
+
+function safeEqualText(a: string, b: string): boolean {
+  const sa = String(a || '').trim().toUpperCase();
+  const sb = String(b || '').trim().toUpperCase();
+  if (!sa || !sb || sa.length !== sb.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(sa), Buffer.from(sb));
+  } catch {
+    return sa === sb;
+  }
+}
+
+function createDefaultPelayananStore(): PelayananSuratStore {
+  return {
+    seqCounter: 0,
+    inquiryCounter: 0,
+    settings: {
+      namaLoket: 'Loket Pelayanan Persuratan Tata Usaha',
+      lokasiPengambilan: 'Ruang Tata Usaha (Lantai 1) UPT SMA Negeri 9 Surabaya',
+      jamLayanan: 'Senin–Kamis 07.00–15.00 WIB · Jumat 07.00–14.00 WIB',
+      kontakWaInfo: 'Gunakan fitur Chat Bagian Pelayanan pada halaman ini untuk pertanyaan cepat.',
+      catatanLoket: 'Harap membawa tiket ajuan (cetak/QR di HP) dan identitas saat mengambil surat.',
+      autoReplyWelcome:
+        'Halo! Terima kasih telah menghubungi Bagian Pelayanan Tata Usaha. Petugas kami akan membalas pesan Anda secara langsung di sini.'
+    },
+    catalog: DEFAULT_PELAYANAN_CATALOG,
+    tickets: [],
+    inquiries: []
+  };
+}
+
+let pelayananStore: PelayananSuratStore = createDefaultPelayananStore();
+
+function loadPelayananStore() {
+  try {
+    if (fs.existsSync(PELAYANAN_STORE_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(PELAYANAN_STORE_PATH, 'utf8'));
+      if (parsed && typeof parsed === 'object') {
+        pelayananStore = {
+          seqCounter: Number(parsed.seqCounter) || 0,
+          inquiryCounter: Number(parsed.inquiryCounter) || 0,
+          settings: { ...createDefaultPelayananStore().settings, ...(parsed.settings || {}) },
+          catalog: Array.isArray(parsed.catalog) && parsed.catalog.length > 0 ? parsed.catalog : DEFAULT_PELAYANAN_CATALOG,
+          tickets: Array.isArray(parsed.tickets) ? parsed.tickets : [],
+          inquiries: Array.isArray(parsed.inquiries) ? parsed.inquiries : []
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('Gagal membaca store pelayanan surat, menggunakan default:', err);
+  }
+}
+
+function savePelayananStore() {
+  try {
+    fs.writeFileSync(PELAYANAN_STORE_PATH, JSON.stringify(pelayananStore, null, 2), 'utf8');
+  } catch (err) {
+    console.error('Gagal menyimpan store pelayanan surat:', err);
+  }
+}
+
+loadPelayananStore();
+
+interface PelayananSseClient {
+  res: express.Response;
+  scope: 'admin' | 'ticket' | 'inquiry';
+  roomKey?: string;
+}
+
+const pelayananSseClients = new Set<PelayananSseClient>();
+
+function broadcastPelayananEvent(
+  eventName: string,
+  payload: unknown,
+  target?: { scope: 'admin' | 'ticket' | 'inquiry'; roomKey?: string }
+) {
+  const frame = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
+  pelayananSseClients.forEach(client => {
+    const matchAdmin = client.scope === 'admin';
+    const matchRoom =
+      target &&
+      target.scope === client.scope &&
+      target.roomKey &&
+      client.roomKey === target.roomKey;
+    if (!target || matchAdmin || matchRoom) {
+      try {
+        client.res.write(frame);
+      } catch {
+        pelayananSseClients.delete(client);
+      }
+    }
+  });
+}
+
+function verifyTicketPinOrIdentity(ticket: PelayananSuratStore['tickets'][number], pinInput: string): boolean {
+  const clean = String(pinInput || '').trim();
+  if (!clean) return false;
+  if (safeEqualText(clean, ticket.pin)) return true;
+  const phoneDigits = String(ticket.noHp || '').replace(/\D+/g, '');
+  if (phoneDigits.length >= 4 && safeEqualText(clean, phoneDigits.slice(-4))) return true;
+  const idDigits = String(ticket.identitasNomor || '').replace(/\s+/g, '');
+  if (idDigits.length >= 4 && safeEqualText(clean, idDigits.slice(-4))) return true;
+  return false;
+}
+
+function toPublicTicketView(
+  ticket: PelayananSuratStore['tickets'][number],
+  verifiedFullAccess: boolean
+) {
+  return {
+    id: ticket.id,
+    kodeTiket: ticket.kodeTiket,
+    verifiedFullAccess,
+    jenisSuratNama: ticket.jenisSuratNama,
+    pemohonTipe: ticket.pemohonTipe,
+    pemohonNama: verifiedFullAccess ? ticket.pemohonNama : maskApplicantName(ticket.pemohonNama),
+    kelasAtauUnit: verifiedFullAccess ? ticket.kelasAtauUnit : undefined,
+    keperluan: verifiedFullAccess ? ticket.keperluan : undefined,
+    prioritas: ticket.prioritas,
+    status: ticket.status,
+    estimasiHariKerja: ticket.estimasiHariKerja,
+    estimasiSelesaiTanggal: ticket.estimasiSelesaiTanggal,
+    tanggalPengajuan: ticket.tanggalPengajuan,
+    tanggalSelesai: ticket.tanggalSelesai,
+    tanggalDiambil: ticket.tanggalDiambil,
+    nomorSuratHasil: ticket.nomorSuratHasil,
+    waktuPengambilanInfo: ticket.waktuPengambilanInfo,
+    lokasiPengambilan: ticket.lokasiPengambilan || pelayananStore.settings.lokasiPengambilan,
+    catatanPublik: ticket.catatanPublik,
+    petugasPenanggungJawab: ticket.petugasPenanggungJawab,
+    riwayatStatus: ticket.riwayatStatus,
+    messages: verifiedFullAccess ? ticket.messages : undefined,
+    unreadByApplicant: verifiedFullAccess ? ticket.unreadByApplicant : undefined,
+    updatedAt: ticket.updatedAt
+  };
+}
+
+// SSE Live Stream (Admin TU & Applicant Ticket/Inquiry Rooms)
+app.get('/api/pelayanan-surat/stream', (req, res) => {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  const scopeRaw = String(req.query.scope || '').toLowerCase();
+  let client: PelayananSseClient | null = null;
+
+  if (scopeRaw === 'ticket') {
+    const kode = String(req.query.kode || '').trim().toUpperCase();
+    const pin = String(req.query.pin || '').trim();
+    const ticket = pelayananStore.tickets.find(t => t.kodeTiket.toUpperCase() === kode);
+    if (!ticket || !verifyTicketPinOrIdentity(ticket, pin)) {
+      res.write(`event: error\ndata: ${JSON.stringify({ message: 'PIN tiket tidak valid.' })}\n\n`);
+      res.end();
+      return;
+    }
+    client = { res, scope: 'ticket', roomKey: ticket.kodeTiket.toUpperCase() };
+    res.write(`event: init\ndata: ${JSON.stringify({ ticket: toPublicTicketView(ticket, true) })}\n\n`);
+  } else if (scopeRaw === 'inquiry') {
+    const threadId = String(req.query.threadId || '').trim();
+    const pin = String(req.query.pin || '').trim();
+    const thread = pelayananStore.inquiries.find(i => i.id === threadId || i.kodeSesi === threadId.toUpperCase());
+    if (!thread || !safeEqualText(pin, thread.pin)) {
+      res.write(`event: error\ndata: ${JSON.stringify({ message: 'PIN sesi chat tidak valid.' })}\n\n`);
+      res.end();
+      return;
+    }
+    client = { res, scope: 'inquiry', roomKey: thread.id };
+    res.write(`event: init\ndata: ${JSON.stringify({ inquiry: thread })}\n\n`);
+  } else {
+    client = { res, scope: 'admin' };
+    res.write(
+      `event: init\ndata: ${JSON.stringify({
+        totalTickets: pelayananStore.tickets.length,
+        totalInquiries: pelayananStore.inquiries.length
+      })}\n\n`
+    );
+  }
+
+  pelayananSseClients.add(client);
+  const heartbeat = setInterval(() => {
+    try {
+      res.write(`event: ping\ndata: ${JSON.stringify({ ts: Date.now() })}\n\n`);
+    } catch {
+      clearInterval(heartbeat);
+      if (client) pelayananSseClients.delete(client);
+    }
+  }, 25000);
+
+  req.on('close', () => {
+    clearInterval(heartbeat);
+    if (client) pelayananSseClients.delete(client);
+  });
+});
+
+// Public: Katalog jenis surat & info loket
+app.get('/api/pelayanan-surat/catalog', (_req, res) => {
+  return res.status(200).json({
+    ok: true,
+    catalog: pelayananStore.catalog.filter(c => c.aktif),
+    settings: pelayananStore.settings
+  });
+});
+
+// Public: Buat ajuan surat baru & terbitkan tiket pelayanan
+app.post('/api/pelayanan-surat/tickets', (req, res) => {
+  const b = req.body || {};
+  const pemohonNama = String(b.pemohonNama || '').trim().slice(0, 120);
+  const jenisSuratId = String(b.jenisSuratId || '').trim();
+  const keperluan = String(b.keperluan || '').trim().slice(0, 600);
+  const noHp = String(b.noHp || '').trim().slice(0, 32);
+
+  if (!pemohonNama || !keperluan) {
+    return res.status(400).json({
+      ok: false,
+      message: 'Nama pemohon dan rincian keperluan surat wajib diisi.'
+    });
+  }
+
+  const jenis =
+    pelayananStore.catalog.find(c => c.id === jenisSuratId && c.aktif) ||
+    pelayananStore.catalog[0];
+
+  pelayananStore.seqCounter += 1;
+  const year = new Date().getFullYear();
+  const seqStr = String(pelayananStore.seqCounter).padStart(4, '0');
+  const kodeTiket = `TU-${year}-${seqStr}`;
+  const pin = String(1000 + crypto.randomInt(9000));
+  const nowIso = new Date().toISOString();
+  const estimasiHariKerja = Math.max(1, Number(jenis?.estimasiHariKerja) || 2);
+  const estimasiSelesaiTanggal = addBusinessDaysIso(nowIso, estimasiHariKerja);
+  const ticketId = `tkt-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+
+  const ticket: PelayananSuratStore['tickets'][number] = {
+    id: ticketId,
+    kodeTiket,
+    pin,
+    jenisSuratId: jenis?.id || 'cat-lainnya',
+    jenisSuratNama: jenis?.nama || String(b.jenisSuratNama || 'Permohonan Surat'),
+    pemohonTipe: String(b.pemohonTipe || 'Siswa').slice(0, 40),
+    pemohonNama,
+    identitasNomor: String(b.identitasNomor || '').trim().slice(0, 40),
+    kelasAtauUnit: String(b.kelasAtauUnit || '').trim().slice(0, 80),
+    noHp,
+    email: String(b.email || '').trim().slice(0, 120),
+    keperluan,
+    catatanPemohon: String(b.catatanPemohon || '').trim().slice(0, 500),
+    prioritas: b.prioritas === 'Mendesak' ? 'Mendesak' : 'Normal',
+    status: 'Diterima',
+    estimasiHariKerja,
+    estimasiSelesaiTanggal,
+    tanggalPengajuan: nowIso,
+    lokasiPengambilan: pelayananStore.settings.lokasiPengambilan,
+    waktuPengambilanInfo: `Estimasi dapat diambil setelah selesai (${pelayananStore.settings.jamLayanan})`,
+    catatanPublik: `Ajuan surat diterima. Estimasi selesai dalam ${estimasiHariKerja} hari kerja.`,
+    riwayatStatus: [
+      {
+        id: `hist-${Date.now()}`,
+        status: 'Diterima',
+        catatan: `Tiket ${kodeTiket} diterbitkan otomatis. Estimasi selesai dalam ${estimasiHariKerja} hari kerja.`,
+        aktor: 'Sistem Pelayanan TU',
+        timestampIso: nowIso
+      }
+    ],
+    messages: [
+      {
+        id: `msg-sys-${Date.now()}`,
+        roomType: 'ticket',
+        roomId: ticketId,
+        senderRole: 'system',
+        senderName: 'Sistem Pelayanan TU',
+        text: `Tiket ${kodeTiket} berhasil dibuat. Gunakan kolom chat ini jika ingin menanyakan progres atau melengkapi berkas dengan petugas Tata Usaha.`,
+        createdAt: nowIso
+      }
+    ],
+    unreadByAdmin: 1,
+    unreadByApplicant: 0,
+    updatedAt: nowIso
+  };
+
+  pelayananStore.tickets.unshift(ticket);
+  if (pelayananStore.tickets.length > 500) {
+    pelayananStore.tickets = pelayananStore.tickets.slice(0, 500);
+  }
+  savePelayananStore();
+
+  broadcastPelayananEvent('ticket:created', { ticket }, { scope: 'admin' });
+
+  return res.status(201).json({
+    ok: true,
+    ticket: toPublicTicketView(ticket, true),
+    pin,
+    settings: pelayananStore.settings
+  });
+});
+
+// Public: Telusuri / Lacak status tiket online (verifikasi penuh jika PIN/4 digit HP cocok)
+app.get('/api/pelayanan-surat/tickets/track', (req, res) => {
+  const kode = String(req.query.kode || '').trim().toUpperCase();
+  const pin = String(req.query.pin || '').trim();
+  if (!kode) {
+    return res.status(400).json({ ok: false, message: 'Masukkan kode tiket terlebih dahulu.' });
+  }
+  const ticket = pelayananStore.tickets.find(t => t.kodeTiket.toUpperCase() === kode);
+  if (!ticket) {
+    return res.status(404).json({
+      ok: false,
+      message: `Tiket dengan kode "${kode}" tidak ditemukan. Periksa kembali kode pada bukti ajuan Anda.`
+    });
+  }
+
+  const verified = verifyTicketPinOrIdentity(ticket, pin);
+  if (verified && ticket.unreadByApplicant > 0) {
+    ticket.unreadByApplicant = 0;
+    savePelayananStore();
+  }
+
+  return res.status(200).json({
+    ok: true,
+    ticket: toPublicTicketView(ticket, verified),
+    settings: pelayananStore.settings
+  });
+});
+
+// Public: Applicant sends live chat message on their ticket (requires PIN/last 4 digits)
+app.post('/api/pelayanan-surat/tickets/:kode/messages', (req, res) => {
+  const kode = String(req.params.kode || '').trim().toUpperCase();
+  const pin = String(req.body?.pin || '').trim();
+  const text = String(req.body?.text || '').trim().slice(0, 1000);
+  const clientMsgId = String(req.body?.clientMsgId || '').trim().slice(0, 80);
+
+  if (!text) {
+    return res.status(400).json({ ok: false, message: 'Pesan tidak boleh kosong.' });
+  }
+
+  const ticket = pelayananStore.tickets.find(t => t.kodeTiket.toUpperCase() === kode);
+  if (!ticket) {
+    return res.status(404).json({ ok: false, message: 'Tiket tidak ditemukan.' });
+  }
+  if (!verifyTicketPinOrIdentity(ticket, pin)) {
+    return res.status(403).json({
+      ok: false,
+      message: 'Masukkan PIN Tiket (atau 4 digit terakhir No. HP / NISN) untuk mengirim pesan ke petugas.'
+    });
+  }
+
+  const existingMsg = clientMsgId ? ticket.messages.find(m => m.id === clientMsgId) : undefined;
+  if (existingMsg) {
+    return res.status(200).json({ ok: true, message: existingMsg });
+  }
+
+  const msg = {
+    id: clientMsgId || `msg-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+    roomType: 'ticket' as const,
+    roomId: ticket.id,
+    senderRole: 'pemohon' as const,
+    senderName: ticket.pemohonNama,
+    text,
+    createdAt: new Date().toISOString()
+  };
+
+  ticket.messages.push(msg);
+  ticket.unreadByAdmin += 1;
+  ticket.updatedAt = msg.createdAt;
+  savePelayananStore();
+
+  broadcastPelayananEvent(
+    'chat:message',
+    { roomType: 'ticket', ticketId: ticket.id, kodeTiket: ticket.kodeTiket, message: msg, unreadByAdmin: ticket.unreadByAdmin },
+    { scope: 'ticket', roomKey: ticket.kodeTiket.toUpperCase() }
+  );
+
+  return res.status(201).json({ ok: true, message: msg });
+});
+
+// Public: Mulai sesi chat umum ke Bagian Pelayanan TU (tanpa harus buat tiket dulu)
+app.post('/api/pelayanan-surat/inquiries', (req, res) => {
+  const b = req.body || {};
+  const namaPengirim = String(b.namaPengirim || '').trim().slice(0, 100);
+  const topik = String(b.topik || 'Tanya Pelayanan Persuratan').trim().slice(0, 160);
+  const pesanAwal = String(b.pesanAwal || '').trim().slice(0, 1000);
+
+  if (!namaPengirim) {
+    return res.status(400).json({ ok: false, message: 'Nama Anda wajib diisi untuk memulai chat.' });
+  }
+
+  pelayananStore.inquiryCounter += 1;
+  const kodeSesi = `CH-${String(pelayananStore.inquiryCounter).padStart(4, '0')}`;
+  const pin = String(1000 + crypto.randomInt(9000));
+  const nowIso = new Date().toISOString();
+  const threadId = `inq-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+
+  const messages: PelayananSuratStore['inquiries'][number]['messages'] = [
+    {
+      id: `sys-${Date.now()}`,
+      roomType: 'inquiry',
+      roomId: threadId,
+      senderRole: 'system',
+      senderName: 'Bagian Pelayanan TU',
+      text: pelayananStore.settings.autoReplyWelcome,
+      createdAt: nowIso
+    }
+  ];
+
+  if (pesanAwal) {
+    messages.push({
+      id: `msg-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+      roomType: 'inquiry',
+      roomId: threadId,
+      senderRole: 'pemohon',
+      senderName: namaPengirim,
+      text: pesanAwal,
+      createdAt: nowIso
+    });
+  }
+
+  const thread: PelayananSuratStore['inquiries'][number] = {
+    id: threadId,
+    kodeSesi,
+    pin,
+    namaPengirim,
+    tipePengirim: String(b.tipePengirim || 'Siswa').slice(0, 40),
+    kontak: String(b.kontak || '').trim().slice(0, 60),
+    topik,
+    status: 'Terbuka',
+    messages,
+    unreadByAdmin: pesanAwal ? 1 : 0,
+    unreadByApplicant: 0,
+    createdAt: nowIso,
+    updatedAt: nowIso
+  };
+
+  pelayananStore.inquiries.unshift(thread);
+  if (pelayananStore.inquiries.length > 300) {
+    pelayananStore.inquiries = pelayananStore.inquiries.slice(0, 300);
+  }
+  savePelayananStore();
+
+  broadcastPelayananEvent('inquiry:created', { inquiry: thread }, { scope: 'admin' });
+
+  return res.status(201).json({ ok: true, inquiry: thread });
+});
+
+app.get('/api/pelayanan-surat/inquiries/:id', (req, res) => {
+  const idOrCode = String(req.params.id || '').trim();
+  const pin = String(req.query.pin || '').trim();
+  const thread = pelayananStore.inquiries.find(
+    i => i.id === idOrCode || i.kodeSesi.toUpperCase() === idOrCode.toUpperCase()
+  );
+  if (!thread) {
+    return res.status(404).json({ ok: false, message: 'Sesi chat tidak ditemukan.' });
+  }
+  if (!safeEqualText(pin, thread.pin)) {
+    return res.status(403).json({ ok: false, message: 'PIN sesi chat tidak valid.' });
+  }
+  if (thread.unreadByApplicant > 0) {
+    thread.unreadByApplicant = 0;
+    savePelayananStore();
+  }
+  return res.status(200).json({ ok: true, inquiry: thread });
+});
+
+app.post('/api/pelayanan-surat/inquiries/:id/messages', (req, res) => {
+  const idOrCode = String(req.params.id || '').trim();
+  const pin = String(req.body?.pin || '').trim();
+  const text = String(req.body?.text || '').trim().slice(0, 1000);
+  const clientMsgId = String(req.body?.clientMsgId || '').trim().slice(0, 80);
+
+  if (!text) {
+    return res.status(400).json({ ok: false, message: 'Pesan tidak boleh kosong.' });
+  }
+
+  const thread = pelayananStore.inquiries.find(
+    i => i.id === idOrCode || i.kodeSesi.toUpperCase() === idOrCode.toUpperCase()
+  );
+  if (!thread) {
+    return res.status(404).json({ ok: false, message: 'Sesi chat tidak ditemukan.' });
+  }
+  if (!safeEqualText(pin, thread.pin)) {
+    return res.status(403).json({ ok: false, message: 'PIN sesi chat tidak valid.' });
+  }
+
+  const dup = clientMsgId ? thread.messages.find(m => m.id === clientMsgId) : undefined;
+  if (dup) return res.status(200).json({ ok: true, message: dup });
+
+  const msg = {
+    id: clientMsgId || `msg-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+    roomType: 'inquiry' as const,
+    roomId: thread.id,
+    senderRole: 'pemohon' as const,
+    senderName: thread.namaPengirim,
+    text,
+    createdAt: new Date().toISOString()
+  };
+
+  thread.messages.push(msg);
+  thread.status = 'Terbuka';
+  thread.unreadByAdmin += 1;
+  thread.updatedAt = msg.createdAt;
+  savePelayananStore();
+
+  broadcastPelayananEvent(
+    'chat:message',
+    { roomType: 'inquiry', threadId: thread.id, message: msg, unreadByAdmin: thread.unreadByAdmin },
+    { scope: 'inquiry', roomKey: thread.id }
+  );
+
+  return res.status(201).json({ ok: true, message: msg });
+});
+
+// Admin TU Endpoints
+app.get('/api/pelayanan-surat/admin/overview', (_req, res) => {
+  return res.status(200).json({
+    ok: true,
+    tickets: pelayananStore.tickets,
+    inquiries: pelayananStore.inquiries,
+    catalog: pelayananStore.catalog,
+    settings: pelayananStore.settings
+  });
+});
+
+app.patch('/api/pelayanan-surat/admin/tickets/:id', (req, res) => {
+  const id = String(req.params.id || '').trim();
+  const ticket = pelayananStore.tickets.find(t => t.id === id);
+  if (!ticket) {
+    return res.status(404).json({ ok: false, message: 'Tiket tidak ditemukan.' });
+  }
+
+  const b = req.body || {};
+  const prevStatus = ticket.status;
+  const nowIso = new Date().toISOString();
+  const aktor = String(b.petugasPenanggungJawab || b.aktor || 'Petugas Tata Usaha').slice(0, 100);
+
+  if (typeof b.status === 'string' && b.status.trim()) {
+    ticket.status = b.status.trim();
+  }
+  if (typeof b.estimasiHariKerja === 'number' && Number.isFinite(b.estimasiHariKerja)) {
+    ticket.estimasiHariKerja = Math.max(1, Math.min(30, Math.round(b.estimasiHariKerja)));
+    if (!b.estimasiSelesaiTanggal) {
+      ticket.estimasiSelesaiTanggal = addBusinessDaysIso(ticket.tanggalPengajuan, ticket.estimasiHariKerja);
+    }
+  }
+  if (typeof b.estimasiSelesaiTanggal === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.estimasiSelesaiTanggal)) {
+    ticket.estimasiSelesaiTanggal = b.estimasiSelesaiTanggal;
+  }
+  if (typeof b.nomorSuratHasil === 'string') {
+    ticket.nomorSuratHasil = b.nomorSuratHasil.trim().slice(0, 120);
+  }
+  if (typeof b.waktuPengambilanInfo === 'string') {
+    ticket.waktuPengambilanInfo = b.waktuPengambilanInfo.trim().slice(0, 240);
+  }
+  if (typeof b.lokasiPengambilan === 'string') {
+    ticket.lokasiPengambilan = b.lokasiPengambilan.trim().slice(0, 240);
+  }
+  if (typeof b.catatanPublik === 'string') {
+    ticket.catatanPublik = b.catatanPublik.trim().slice(0, 600);
+  }
+  if (typeof b.petugasPenanggungJawab === 'string') {
+    ticket.petugasPenanggungJawab = b.petugasPenanggungJawab.trim().slice(0, 100);
+  }
+  if (typeof b.prioritas === 'string' && (b.prioritas === 'Normal' || b.prioritas === 'Mendesak')) {
+    ticket.prioritas = b.prioritas;
+  }
+
+  if (ticket.status === 'Siap Diambil' && !ticket.tanggalSelesai) {
+    ticket.tanggalSelesai = nowIso;
+  }
+  if (ticket.status === 'Sudah Diambil' && !ticket.tanggalDiambil) {
+    ticket.tanggalDiambil = nowIso;
+    if (!ticket.tanggalSelesai) ticket.tanggalSelesai = nowIso;
+  }
+
+  if (b.status !== undefined && b.status !== prevStatus) {
+    const note =
+      typeof b.catatanRiwayat === 'string' && b.catatanRiwayat.trim()
+        ? b.catatanRiwayat.trim().slice(0, 400)
+        : ticket.catatanPublik || `Status diperbarui menjadi ${ticket.status}.`;
+    ticket.riwayatStatus.push({
+      id: `hist-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+      status: ticket.status,
+      catatan: note,
+      aktor,
+      timestampIso: nowIso
+    });
+    // Also notify inside ticket chat
+    const sysMsg = {
+      id: `sys-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+      roomType: 'ticket' as const,
+      roomId: ticket.id,
+      senderRole: 'system' as const,
+      senderName: 'Update Status TU',
+      text: `Status tiket diperbarui menjadi "${ticket.status}".${ticket.nomorSuratHasil ? ` No. Surat: ${ticket.nomorSuratHasil}.` : ''}${ticket.waktuPengambilanInfo ? ` ${ticket.waktuPengambilanInfo}` : ''}`,
+      createdAt: nowIso
+    };
+    ticket.messages.push(sysMsg);
+    ticket.unreadByApplicant += 1;
+  }
+
+  ticket.unreadByAdmin = 0;
+  ticket.updatedAt = nowIso;
+  savePelayananStore();
+
+  broadcastPelayananEvent(
+    'ticket:updated',
+    { ticket: toPublicTicketView(ticket, true), adminTicket: ticket },
+    { scope: 'ticket', roomKey: ticket.kodeTiket.toUpperCase() }
+  );
+
+  return res.status(200).json({ ok: true, ticket });
+});
+
+app.delete('/api/pelayanan-surat/admin/tickets/:id', (req, res) => {
+  const id = String(req.params.id || '').trim();
+  const idx = pelayananStore.tickets.findIndex(t => t.id === id);
+  if (idx === -1) {
+    return res.status(404).json({ ok: false, message: 'Tiket tidak ditemukan.' });
+  }
+  const removed = pelayananStore.tickets.splice(idx, 1)[0];
+  savePelayananStore();
+  broadcastPelayananEvent('ticket:deleted', { id: removed.id }, { scope: 'admin' });
+  return res.status(200).json({ ok: true });
+});
+
+app.post('/api/pelayanan-surat/admin/tickets/:id/messages', (req, res) => {
+  const id = String(req.params.id || '').trim();
+  const text = String(req.body?.text || '').trim().slice(0, 1000);
+  const senderName = String(req.body?.senderName || 'Petugas Tata Usaha').trim().slice(0, 100);
+  const clientMsgId = String(req.body?.clientMsgId || '').trim().slice(0, 80);
+
+  if (!text) {
+    return res.status(400).json({ ok: false, message: 'Pesan balasan tidak boleh kosong.' });
+  }
+  const ticket = pelayananStore.tickets.find(t => t.id === id);
+  if (!ticket) {
+    return res.status(404).json({ ok: false, message: 'Tiket tidak ditemukan.' });
+  }
+
+  const dup = clientMsgId ? ticket.messages.find(m => m.id === clientMsgId) : undefined;
+  if (dup) return res.status(200).json({ ok: true, message: dup });
+
+  const msg = {
+    id: clientMsgId || `msg-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+    roomType: 'ticket' as const,
+    roomId: ticket.id,
+    senderRole: 'petugas' as const,
+    senderName,
+    text,
+    createdAt: new Date().toISOString()
+  };
+
+  ticket.messages.push(msg);
+  ticket.unreadByAdmin = 0;
+  ticket.unreadByApplicant += 1;
+  ticket.updatedAt = msg.createdAt;
+  savePelayananStore();
+
+  broadcastPelayananEvent(
+    'chat:message',
+    {
+      roomType: 'ticket',
+      ticketId: ticket.id,
+      kodeTiket: ticket.kodeTiket,
+      message: msg,
+      unreadByAdmin: 0,
+      unreadByApplicant: ticket.unreadByApplicant
+    },
+    { scope: 'ticket', roomKey: ticket.kodeTiket.toUpperCase() }
+  );
+
+  return res.status(201).json({ ok: true, message: msg });
+});
+
+app.post('/api/pelayanan-surat/admin/inquiries/:id/messages', (req, res) => {
+  const id = String(req.params.id || '').trim();
+  const text = String(req.body?.text || '').trim().slice(0, 1000);
+  const senderName = String(req.body?.senderName || 'Petugas Tata Usaha').trim().slice(0, 100);
+  const clientMsgId = String(req.body?.clientMsgId || '').trim().slice(0, 80);
+
+  if (!text) {
+    return res.status(400).json({ ok: false, message: 'Pesan balasan tidak boleh kosong.' });
+  }
+  const thread = pelayananStore.inquiries.find(i => i.id === id);
+  if (!thread) {
+    return res.status(404).json({ ok: false, message: 'Sesi chat tidak ditemukan.' });
+  }
+
+  const dup = clientMsgId ? thread.messages.find(m => m.id === clientMsgId) : undefined;
+  if (dup) return res.status(200).json({ ok: true, message: dup });
+
+  const msg = {
+    id: clientMsgId || `msg-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+    roomType: 'inquiry' as const,
+    roomId: thread.id,
+    senderRole: 'petugas' as const,
+    senderName,
+    text,
+    createdAt: new Date().toISOString()
+  };
+
+  thread.messages.push(msg);
+  thread.unreadByAdmin = 0;
+  thread.unreadByApplicant += 1;
+  thread.updatedAt = msg.createdAt;
+  savePelayananStore();
+
+  broadcastPelayananEvent(
+    'chat:message',
+    {
+      roomType: 'inquiry',
+      threadId: thread.id,
+      message: msg,
+      unreadByAdmin: 0,
+      unreadByApplicant: thread.unreadByApplicant
+    },
+    { scope: 'inquiry', roomKey: thread.id }
+  );
+
+  return res.status(201).json({ ok: true, message: msg });
+});
+
+app.patch('/api/pelayanan-surat/admin/inquiries/:id', (req, res) => {
+  const id = String(req.params.id || '').trim();
+  const thread = pelayananStore.inquiries.find(i => i.id === id);
+  if (!thread) {
+    return res.status(404).json({ ok: false, message: 'Sesi chat tidak ditemukan.' });
+  }
+  if (req.body?.status === 'Terbuka' || req.body?.status === 'Selesai') {
+    thread.status = req.body.status;
+  }
+  if (req.body?.markRead) {
+    thread.unreadByAdmin = 0;
+  }
+  thread.updatedAt = new Date().toISOString();
+  savePelayananStore();
+  broadcastPelayananEvent('inquiry:updated', { inquiry: thread }, { scope: 'inquiry', roomKey: thread.id });
+  return res.status(200).json({ ok: true, inquiry: thread });
+});
+
+app.put('/api/pelayanan-surat/admin/catalog', (req, res) => {
+  if (Array.isArray(req.body?.catalog)) {
+    pelayananStore.catalog = req.body.catalog;
+  }
+  if (req.body?.settings && typeof req.body.settings === 'object') {
+    pelayananStore.settings = { ...pelayananStore.settings, ...req.body.settings };
+  }
+  savePelayananStore();
+  broadcastPelayananEvent('catalog:updated', {
+    catalog: pelayananStore.catalog,
+    settings: pelayananStore.settings
+  });
+  return res.status(200).json({
+    ok: true,
+    catalog: pelayananStore.catalog,
+    settings: pelayananStore.settings
   });
 });
 

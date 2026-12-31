@@ -115,7 +115,10 @@ import { KartuMasterGtkView } from './components/KartuMasterGtkView';
 import { DenahRuangView } from './components/DenahRuangView';
 import { SkpPegawaiView } from './components/SkpPegawaiView';
 import { AdministrasiRapatView } from './components/AdministrasiRapatView';
+import { RekamanAnalisaView } from './components/RekamanAnalisaView';
 import { PkbGuruView } from './components/PkbGuruView';
+import { PelayananSuratAdminView } from './components/PelayananSuratAdminView';
+import { PelayananSuratPortalView } from './components/PelayananSuratPortalView';
 import { CutiSkKedinasanView } from './components/CutiSkKedinasanView';
 import { KontrakKerjaView } from './components/KontrakKerjaView';
 import { DirektoriKepegawaianView } from './components/DirektoriKepegawaianView';
@@ -1025,6 +1028,13 @@ export default function App() {
               kode: p.get('kode') || ''
             };
           }
+          if (portal === 'layanan-surat' || portal === 'pelayanan-surat') {
+            return {
+              type: 'layanan-surat' as const,
+              tiket: p.get('tiket') || p.get('kode') || '',
+              pin: p.get('pin') || ''
+            };
+          }
           return null;
         })()
       : null;
@@ -1066,6 +1076,25 @@ export default function App() {
           nip: standalonePortalInfo.nip,
           kode: standalonePortalInfo.kode
         }}
+        onBackToApp={() => {
+          if (typeof window !== 'undefined') {
+            const url = new URL(window.location.href);
+            url.search = '';
+            window.history.replaceState({}, '', url.toString());
+            window.location.reload();
+          }
+        }}
+      />
+    );
+  }
+
+  if (standalonePortalInfo?.type === 'layanan-surat') {
+    return (
+      <PelayananSuratPortalView
+        profile={schoolProfile}
+        isStandalone
+        initialTicketCode={standalonePortalInfo.tiket}
+        initialPin={standalonePortalInfo.pin}
         onBackToApp={() => {
           if (typeof window !== 'undefined') {
             const url = new URL(window.location.href);
@@ -1755,6 +1784,18 @@ export default function App() {
               />
             )}
 
+            {/* View: Studio Rekaman & Analisa Suara (AI) */}
+            {currentTab === 'rekaman-analisa-ai' && (
+              <RekamanAnalisaView
+                key={`rekaman-ai-${dbRevision}`}
+                profile={schoolProfile}
+                currentUser={currentUser}
+                fallbackTtdKsUrl={defaultTtdKsUrl}
+                fallbackStempelUrl={defaultStempelUrl}
+                onNavigateToRapat={() => setCurrentTab('administrasi-rapat')}
+              />
+            )}
+
             {/* View: Form Cuti & Pembuatan SK Kedinasan */}
             {currentTab === 'cuti-sk' && (
               <CutiSkKedinasanView
@@ -1930,6 +1971,14 @@ export default function App() {
                   });
                 }}
                 onExportCSV={(type) => exportToCSV(type)}
+              />
+            )}
+
+            {/* View: Pelayanan Persuratan, Tiket Online & Live Chat TU */}
+            {currentTab === 'pelayanan-surat' && (
+              <PelayananSuratAdminView
+                profile={schoolProfile}
+                currentUser={currentUser}
               />
             )}
 

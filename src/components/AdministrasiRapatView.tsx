@@ -12,6 +12,7 @@ import {
   Link2,
   ListChecks,
   Mail,
+  Mic,
   Plus,
   Printer,
   Search,
@@ -51,6 +52,10 @@ import {
 import { OfficialKopSurat } from './OfficialKopSurat';
 import { resolveDirectImageUrl } from './ExamCardBarcode';
 import { IndexedImageView } from './IndexedMediaPreview';
+import {
+  VoiceAnalysisA4Sheet,
+  VoiceRecorderStudioPanel
+} from './VoiceRecorderStudioPanel';
 
 interface AdministrasiRapatViewProps {
   profile: SchoolProfile;
@@ -61,8 +66,8 @@ interface AdministrasiRapatViewProps {
   fallbackStempelUrl?: string;
 }
 
-type RapatSubTab = 'undangan' | 'daftar_hadir' | 'notulen' | 'dokumentasi';
-type PrintMode = 'none' | 'undangan' | 'daftar_hadir' | 'notulen' | 'dokumentasi' | 'paket_lengkap';
+type RapatSubTab = 'undangan' | 'daftar_hadir' | 'notulen' | 'dokumentasi' | 'rekaman_ai';
+type PrintMode = 'none' | 'undangan' | 'daftar_hadir' | 'notulen' | 'dokumentasi' | 'rekaman_ai' | 'paket_lengkap';
 
 const makeId = (prefix: string) =>
   `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -208,6 +213,11 @@ export const AdministrasiRapatView: React.FC<AdministrasiRapatViewProps> = ({
       for (const m of target.mediaList) {
         if (m.hasBinaryBlob) {
           await deleteMediaBlob(m.id);
+        }
+      }
+      for (const rec of target.rekamanList || []) {
+        if (rec.hasBinaryBlob) {
+          await deleteMediaBlob(rec.id);
         }
       }
     }
@@ -1170,6 +1180,11 @@ export const AdministrasiRapatView: React.FC<AdministrasiRapatViewProps> = ({
                       id: 'dokumentasi' as RapatSubTab,
                       label: `Foto & Lampiran (${selected.mediaList.length})`,
                       icon: Camera
+                    },
+                    {
+                      id: 'rekaman_ai' as RapatSubTab,
+                      label: `Rekaman & Analisa AI${(selected.rekamanList?.length || 0) > 0 ? ` (${selected.rekamanList?.length})` : ''}`,
+                      icon: Mic
                     }
                   ].map(tab => {
                     const Icon = tab.icon;
@@ -2055,6 +2070,54 @@ export const AdministrasiRapatView: React.FC<AdministrasiRapatViewProps> = ({
                     </div>
                   </div>
                 )}
+
+                {/* Tab 5: Rekaman Suara, Transkrip & Analisa AI */}
+                {activeTab === 'rekaman_ai' && (
+                  <VoiceRecorderStudioPanel
+                    profile={profile}
+                    title={selected.judulRapat}
+                    category={selected.kategoriRapat}
+                    dateIso={selected.hariTanggal}
+                    dateLabel={formatHariTanggalIndonesia(selected.hariTanggal)}
+                    tempat={selected.tempat}
+                    participantsContext={
+                      selected.pesertaList.length > 0
+                        ? `${selected.pesertaList.length} peserta (${selected.pesertaList
+                            .slice(0, 8)
+                            .map(p => p.nama)
+                            .join(', ')}${selected.pesertaList.length > 8 ? ', dll.' : ''})`
+                        : `Pimpinan: ${selected.pimpinanRapat}, Notulis: ${selected.notulis}`
+                    }
+                    rekamanList={selected.rekamanList || []}
+                    transkripSuara={selected.transkripSuara || ''}
+                    analisisAi={selected.analisisAi}
+                    onChangeRekamanList={next => updateSelected(r => ({ ...r, rekamanList: next }))}
+                    onChangeTranskrip={next => updateSelected(r => ({ ...r, transkripSuara: next }))}
+                    onChangeAnalisis={next => updateSelected(r => ({ ...r, analisisAi: next }))}
+                    onApplyToNotulen={analysis => {
+                      updateSelected(r => {
+                        const existingRtl = r.tindakLanjutList || [];
+                        const newRtl: RapatTindakLanjutItem[] = (analysis.tindakLanjut || []).map(tl => ({
+                          id: makeId('tl'),
+                          uraian: tl.uraian,
+                          pic: tl.pic,
+                          tenggat: r.hariTanggal || new Date().toISOString().slice(0, 10),
+                          status: 'Belum'
+                        }));
+                        return {
+                          ...r,
+                          pembahasan: analysis.notulenPembahasan || r.pembahasan,
+                          keputusan: analysis.notulenKeputusan || r.keputusan,
+                          tindakLanjutList: [...existingRtl, ...newRtl]
+                        };
+                      });
+                      setActiveTab('notulen');
+                      showToast('Hasil analisa berhasil diterapkan ke Notulen & Rencana Tindak Lanjut!');
+                    }}
+                    onOpenPrintA4={() => handlePrint('rekaman_ai')}
+                    onToast={showToast}
+                  />
+                )}
               </div>
             </div>
           )}
@@ -2166,6 +2229,7 @@ export const AdministrasiRapatView: React.FC<AdministrasiRapatViewProps> = ({
                 { id: 'daftar_hadir' as PrintMode, label: 'Daftar Hadir' },
                 { id: 'notulen' as PrintMode, label: 'Notulen' },
                 { id: 'dokumentasi' as PrintMode, label: 'Foto' },
+                { id: 'rekaman_ai' as PrintMode, label: 'Laporan Analisa' },
                 { id: 'paket_lengkap' as PrintMode, label: 'Paket Lengkap' }
               ].map(m => (
                 <button
@@ -2237,6 +2301,30 @@ export const AdministrasiRapatView: React.FC<AdministrasiRapatViewProps> = ({
                 }`}
               >
                 {renderDokumentasiSheet(selected)}
+              </div>
+            )}
+            {(printMode === 'rekaman_ai' || (printMode === 'paket_lengkap' && selected.analisisAi)) && (
+              <div
+                className={`shadow-lg print:shadow-none bg-white max-w-[210mm] mx-auto ${
+                  printMode === 'paket_lengkap' ? 'print:break-before-page' : ''
+                }`}
+              >
+                <VoiceAnalysisA4Sheet
+                  profile={profile}
+                  title={selected.judulRapat}
+                  category={selected.kategoriRapat}
+                  dateIso={selected.hariTanggal}
+                  tempat={selected.tempat}
+                  participantsContext={`${selected.pesertaList.length} peserta`}
+                  transcript={selected.transkripSuara}
+                  analysis={selected.analisisAi}
+                  includeTranscript={Boolean(selected.transkripSuara?.trim())}
+                  showTtdStempel={showTtdStempel}
+                  fallbackTtdKsUrl={fallbackTtdKsUrl}
+                  fallbackStempelUrl={fallbackStempelUrl}
+                  notulisName={selected.notulis}
+                  notulisNip={selected.notulisNip}
+                />
               </div>
             )}
           </div>

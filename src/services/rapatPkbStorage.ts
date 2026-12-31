@@ -2,13 +2,16 @@ import * as XLSX from 'xlsx';
 import {
   PkbGuruRecord,
   PkbJenisKegiatan,
+  RapatAiAnalysisResult,
   RapatDocumentRecord,
   RapatKategori,
-  RapatStatusKehadiran
+  RapatStatusKehadiran,
+  VoiceAnalysisRecord
 } from '../types';
 
 const STORAGE_KEY_RAPAT = 'sip_tu_administrasi_rapat_v1';
 const STORAGE_KEY_PKB = 'sip_tu_pkb_guru_v1';
+const STORAGE_KEY_VOICE = 'sip_tu_voice_analysis_v1';
 
 const MEDIA_DB_NAME = 'sip_tu_rapat_pkb_media_db_v1';
 const MEDIA_DB_VERSION = 1;
@@ -501,3 +504,200 @@ export const exportPkbGuruToExcel = (records: PkbGuruRecord[]): void => {
   XLSX.utils.book_append_sheet(wb, ws, 'Rekap PKB Guru');
   XLSX.writeFile(wb, `Rekap_PKB_Guru_${new Date().toISOString().slice(0, 10)}.xlsx`);
 };
+
+export const VOICE_KATEGORI_LIST: string[] = [
+  'Rapat Dinas',
+  'Brainstorming / Diskusi Ide',
+  'Briefing / Koordinasi Harian',
+  'Supervisi / Evaluasi Pembelajaran',
+  'Wawancara / Konsultasi',
+  'Seminar / Workshop',
+  'Memo Suara Pribadi / Catatan Lapangan',
+  'Kegiatan Lainnya'
+];
+
+export const getStoredVoiceRecords = (): VoiceAnalysisRecord[] => {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_VOICE);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+export const saveStoredVoiceRecords = (records: VoiceAnalysisRecord[]): void => {
+  try {
+    localStorage.setItem(STORAGE_KEY_VOICE, JSON.stringify(records));
+  } catch {
+    // ignore storage quota errors gracefully
+  }
+};
+
+export const formatDurationClock = (seconds: number): string => {
+  const safe = Math.max(0, Math.floor(Number(seconds) || 0));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+};
+
+export const buildAnalysisPlainText = (
+  title: string,
+  meta: { kategori?: string; tanggal?: string; tempat?: string },
+  transcript: string,
+  analysis?: RapatAiAnalysisResult
+): string => {
+  const lines: string[] = [
+    `LAPORAN ANALISA & NOTULEN REKAMAN`,
+    `================================`,
+    `Judul     : ${title || '-'}`,
+    `Kategori  : ${meta.kategori || '-'}`,
+    `Tanggal   : ${formatTanggalIndonesia(meta.tanggal)}`,
+    `Tempat    : ${meta.tempat || '-'}`,
+    ''
+  ];
+
+  if (analysis) {
+    lines.push('1. RINGKASAN EKSEKUTIF');
+    lines.push(analysis.ringkasanEksekutif || '-');
+    lines.push('');
+    lines.push('2. POIN UTAMA');
+    (analysis.poinUtama || []).forEach((p, i) => lines.push(`   ${i + 1}. ${p}`));
+    lines.push('');
+    lines.push('3. KESIMPULAN');
+    lines.push(analysis.kesimpulan || '-');
+    lines.push('');
+    if ((analysis.brainstorming || []).length > 0) {
+      lines.push('4. BRAINSTORMING & IDE STRATEGIS');
+      analysis.brainstorming.forEach((b, i) => {
+        lines.push(`   ${i + 1}. [${b.prioritas}] ${b.ide}`);
+        lines.push(`      Manfaat: ${b.manfaat}`);
+        lines.push(`      Estimasi: ${b.estimasiPelaksanaan}`);
+      });
+      lines.push('');
+    }
+    lines.push('5. NOTULEN PEMBAHASAN');
+    lines.push(analysis.notulenPembahasan || '-');
+    lines.push('');
+    lines.push('6. KEPUTUSAN RAPAT');
+    lines.push(analysis.notulenKeputusan || '-');
+    lines.push('');
+    if ((analysis.tindakLanjut || []).length > 0) {
+      lines.push('7. RENCANA TINDAK LANJUT');
+      analysis.tindakLanjut.forEach((tl, i) => {
+        lines.push(`   ${i + 1}. ${tl.uraian} | PIC: ${tl.pic} | Tenggat: ${tl.tenggatSaran}`);
+      });
+      lines.push('');
+    }
+    if ((analysis.risikoCatatan || []).length > 0) {
+      lines.push('8. RISIKO & CATATAN PERHATIAN');
+      analysis.risikoCatatan.forEach((rc, i) => lines.push(`   - ${rc}`));
+      lines.push('');
+    }
+    lines.push('9. DRAF LAPORAN RESMI KEGIATAN');
+    lines.push(analysis.laporanResmi || '-');
+    lines.push('');
+  }
+
+  if (transcript.trim()) {
+    lines.push('LAMPIRAN: TRANSKRIP SUARA');
+    lines.push('-------------------------');
+    lines.push(transcript.trim());
+  }
+
+  return lines.join('\n');
+};
+
+export const downloadTextFile = (content: string, fileName: string, mimeType = 'text/plain;charset=utf-8'): void => {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+};
+
+export const downloadAnalysisWordDoc = (
+  title: string,
+  schoolName: string,
+  meta: { kategori?: string; tanggal?: string; tempat?: string },
+  transcript: string,
+  analysis?: RapatAiAnalysisResult
+): void => {
+  const esc = (s: string) =>
+    String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  const nl2br = (s: string) => esc(s).replace(/\n/g, '<br/>');
+
+  const html = `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>${esc(title)}</title>
+<style>
+  body { font-family: "Times New Roman", serif; font-size: 11.5pt; line-height: 1.45; color: #111; }
+  h1 { font-size: 14pt; text-transform: uppercase; text-align: center; margin: 0 0 4pt; }
+  h2 { font-size: 11.5pt; text-transform: uppercase; border-bottom: 1px solid #333; padding-bottom: 2pt; margin: 14pt 0 6pt; }
+  table { border-collapse: collapse; width: 100%; margin: 6pt 0; }
+  td, th { border: 1px solid #444; padding: 5pt 7pt; font-size: 10.5pt; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; }
+</style>
+</head>
+<body>
+  <div style="text-align:center;border-bottom:2px solid #000;padding-bottom:6pt;margin-bottom:12pt;">
+    <div style="font-size:11pt;font-weight:bold;">${esc(schoolName)}</div>
+    <h1>LAPORAN ANALISA &amp; NOTULEN KEGIATAN</h1>
+    <div style="font-size:11pt;">${esc(title)}</div>
+  </div>
+  <table>
+    <tr><td style="width:140pt;"><b>Kategori</b></td><td>${esc(meta.kategori || '-')}</td></tr>
+    <tr><td><b>Tanggal</b></td><td>${esc(formatTanggalIndonesia(meta.tanggal))}</td></tr>
+    <tr><td><b>Tempat</b></td><td>${esc(meta.tempat || '-')}</td></tr>
+  </table>
+  ${analysis ? `
+    <h2>A. Ringkasan Eksekutif</h2>
+    <p>${nl2br(analysis.ringkasanEksekutif)}</p>
+    <h2>B. Poin Utama</h2>
+    <ol>${(analysis.poinUtama || []).map(p => `<li>${esc(p)}</li>`).join('')}</ol>
+    <h2>C. Kesimpulan</h2>
+    <p>${nl2br(analysis.kesimpulan)}</p>
+    ${(analysis.brainstorming || []).length > 0 ? `
+      <h2>D. Brainstorming &amp; Ide Strategis</h2>
+      <table>
+        <tr><th>No</th><th>Ide / Solusi</th><th>Manfaat</th><th>Prioritas</th><th>Estimasi</th></tr>
+        ${analysis.brainstorming.map((b, i) => `<tr><td>${i + 1}</td><td>${esc(b.ide)}</td><td>${esc(b.manfaat)}</td><td>${esc(b.prioritas)}</td><td>${esc(b.estimasiPelaksanaan)}</td></tr>`).join('')}
+      </table>
+    ` : ''}
+    <h2>E. Notulen Pembahasan &amp; Keputusan</h2>
+    <p><b>Pembahasan:</b><br/>${nl2br(analysis.notulenPembahasan)}</p>
+    <p><b>Keputusan:</b><br/>${nl2br(analysis.notulenKeputusan)}</p>
+    ${(analysis.tindakLanjut || []).length > 0 ? `
+      <h2>F. Rencana Tindak Lanjut</h2>
+      <table>
+        <tr><th>No</th><th>Uraian Tindak Lanjut</th><th>PIC</th><th>Tenggat</th></tr>
+        ${analysis.tindakLanjut.map((tl, i) => `<tr><td>${i + 1}</td><td>${esc(tl.uraian)}</td><td>${esc(tl.pic)}</td><td>${esc(tl.tenggatSaran)}</td></tr>`).join('')}
+      </table>
+    ` : ''}
+    ${(analysis.risikoCatatan || []).length > 0 ? `
+      <h2>G. Risiko &amp; Catatan Perhatian</h2>
+      <ul>${analysis.risikoCatatan.map(rc => `<li>${esc(rc)}</li>`).join('')}</ul>
+    ` : ''}
+    <h2>H. Draf Laporan Resmi Kegiatan</h2>
+    <p>${nl2br(analysis.laporanResmi)}</p>
+  ` : ''}
+  ${transcript.trim() ? `<h2>Lampiran: Transkrip Rekaman Suara</h2><p>${nl2br(transcript)}</p>` : ''}
+</body>
+</html>`;
+
+  const safeName = (title || 'Laporan_Rekaman').replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 40);
+  downloadTextFile(html, `${safeName}.doc`, 'application/msword;charset=utf-8');
+};
+

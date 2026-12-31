@@ -2429,6 +2429,73 @@ export interface RapatDocumentRecord {
   status: 'Terjadwal' | 'Berlangsung' | 'Selesai';
   catatanUndangan?: string;
   tembusan?: string[];
+  rekamanList?: RapatAudioRecordingItem[];
+  transkripSuara?: string;
+  analisisAi?: RapatAiAnalysisResult;
+  updatedAt: string;
+}
+
+// ================= REKAMAN SUARA, TRANSKRIP & ANALISA AI =================
+
+export type VoiceAnalysisMode =
+  | 'ringkasan'
+  | 'brainstorming'
+  | 'notulen'
+  | 'pelaporan'
+  | 'paket_lengkap';
+
+export interface RapatAudioRecordingItem {
+  id: string;
+  label: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  durationSec: number;
+  source: 'rekam_langsung' | 'unggah_file';
+  hasBinaryBlob: boolean;
+  recordedAt: string;
+}
+
+export interface RapatBrainstormItem {
+  ide: string;
+  manfaat: string;
+  prioritas: 'Tinggi' | 'Sedang' | 'Rendah';
+  estimasiPelaksanaan: string;
+}
+
+export interface RapatAiTindakLanjutSuggestion {
+  uraian: string;
+  pic: string;
+  tenggatSaran: string;
+}
+
+export interface RapatAiAnalysisResult {
+  mode: VoiceAnalysisMode;
+  model: string;
+  analyzedAt: string;
+  ringkasanEksekutif: string;
+  poinUtama: string[];
+  kesimpulan: string;
+  brainstorming: RapatBrainstormItem[];
+  notulenPembahasan: string;
+  notulenKeputusan: string;
+  tindakLanjut: RapatAiTindakLanjutSuggestion[];
+  risikoCatatan: string[];
+  laporanResmi: string;
+}
+
+export interface VoiceAnalysisRecord {
+  id: string;
+  judul: string;
+  kategori: string;
+  tanggal: string;
+  tempat: string;
+  pesertaKonteks: string;
+  instruksiKhusus?: string;
+  rekamanList: RapatAudioRecordingItem[];
+  transkripSuara: string;
+  analisisAi?: RapatAiAnalysisResult;
+  linkedRapatId?: string;
   updatedAt: string;
 }
 
@@ -2489,4 +2556,139 @@ export interface PkbGuruRecord {
   lampiranList: PkbAttachmentItem[];
   updatedAt: string;
 }
+
+// ================= PELAYANAN PERSURATAN, TIKET & CHAT REAL-TIME =================
+
+export type ServiceTicketStatus =
+  | 'Diterima'
+  | 'Diverifikasi'
+  | 'Diproses'
+  | 'Menunggu TTD KS'
+  | 'Siap Diambil'
+  | 'Sudah Diambil'
+  | 'Perlu Perbaikan'
+  | 'Ditolak';
+
+export type ServiceApplicantType =
+  | 'Siswa'
+  | 'Orang Tua / Wali'
+  | 'Alumni'
+  | 'Guru'
+  | 'Tendik'
+  | 'Instansi / Umum';
+
+export interface ServiceLetterTypeItem {
+  id: string;
+  kode: string;
+  nama: string;
+  kategori: string;
+  estimasiHariKerja: number;
+  syaratDokumen: string[];
+  deskripsiSingkat: string;
+  aktif: boolean;
+}
+
+export interface ServiceSettings {
+  namaLoket: string;
+  lokasiPengambilan: string;
+  jamLayanan: string;
+  kontakWaInfo: string;
+  catatanLoket: string;
+  autoReplyWelcome: string;
+}
+
+export interface ServiceTicketHistoryItem {
+  id: string;
+  status: ServiceTicketStatus;
+  catatan: string;
+  aktor: string;
+  timestampIso: string;
+}
+
+export interface ServiceChatMessage {
+  id: string;
+  roomType: 'ticket' | 'inquiry';
+  roomId: string;
+  senderRole: 'pemohon' | 'petugas' | 'system';
+  senderName: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface ServiceTicketRecord {
+  id: string;
+  kodeTiket: string;
+  pin: string;
+  jenisSuratId: string;
+  jenisSuratNama: string;
+  pemohonTipe: ServiceApplicantType;
+  pemohonNama: string;
+  identitasNomor: string; // NISN / NIP / NIK / Kelas
+  kelasAtauUnit: string;
+  noHp: string;
+  email: string;
+  keperluan: string;
+  catatanPemohon: string;
+  prioritas: 'Normal' | 'Mendesak';
+  status: ServiceTicketStatus;
+  estimasiHariKerja: number;
+  estimasiSelesaiTanggal: string; // YYYY-MM-DD
+  tanggalPengajuan: string; // ISO
+  tanggalSelesai?: string; // ISO
+  tanggalDiambil?: string; // ISO
+  nomorSuratHasil?: string;
+  waktuPengambilanInfo?: string;
+  lokasiPengambilan?: string;
+  catatanPublik?: string;
+  petugasPenanggungJawab?: string;
+  riwayatStatus: ServiceTicketHistoryItem[];
+  messages: ServiceChatMessage[];
+  unreadByAdmin: number;
+  unreadByApplicant: number;
+  updatedAt: string;
+}
+
+export interface ServicePublicTicketView {
+  id: string;
+  kodeTiket: string;
+  verifiedFullAccess: boolean;
+  jenisSuratNama: string;
+  pemohonTipe: ServiceApplicantType;
+  pemohonNama: string;
+  kelasAtauUnit?: string;
+  keperluan?: string;
+  prioritas: 'Normal' | 'Mendesak';
+  status: ServiceTicketStatus;
+  estimasiHariKerja: number;
+  estimasiSelesaiTanggal: string;
+  tanggalPengajuan: string;
+  tanggalSelesai?: string;
+  tanggalDiambil?: string;
+  nomorSuratHasil?: string;
+  waktuPengambilanInfo?: string;
+  lokasiPengambilan?: string;
+  catatanPublik?: string;
+  petugasPenanggungJawab?: string;
+  riwayatStatus: ServiceTicketHistoryItem[];
+  messages?: ServiceChatMessage[];
+  unreadByApplicant?: number;
+  updatedAt: string;
+}
+
+export interface ServiceInquiryThread {
+  id: string;
+  kodeSesi: string;
+  pin: string;
+  namaPengirim: string;
+  tipePengirim: ServiceApplicantType;
+  kontak: string;
+  topik: string;
+  status: 'Terbuka' | 'Selesai';
+  messages: ServiceChatMessage[];
+  unreadByAdmin: number;
+  unreadByApplicant: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 
