@@ -122,6 +122,7 @@ import { PelayananSuratPortalView } from './components/PelayananSuratPortalView'
 import { SurveiPelayananAdminView } from './components/SurveiPelayananAdminView';
 import { SurveiPelayananPortalView } from './components/SurveiPelayananPortalView';
 import { ScannerDokumenView } from './components/ScannerDokumenView';
+import { GoogleDriveView } from './components/GoogleDriveView';
 import { CutiSkKedinasanView } from './components/CutiSkKedinasanView';
 import { KontrakKerjaView } from './components/KontrakKerjaView';
 import { DirektoriKepegawaianView } from './components/DirektoriKepegawaianView';
@@ -170,6 +171,7 @@ import {
   X,
   ArrowLeft,
   ArrowRightLeft,
+  HardDrive,
   ScanLine,
   ShieldCheck
 } from 'lucide-react';
@@ -1362,6 +1364,21 @@ export default function App() {
             <span>Scanner HD</span>
           </button>
 
+          {/* Quick Google Drive Trigger */}
+          <button
+            type="button"
+            onClick={() => setCurrentTab('google-drive')}
+            className={`px-2.5 py-1 text-xs font-bold rounded-md flex items-center gap-1.5 border transition-colors cursor-pointer ${
+              currentTab === 'google-drive'
+                ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
+                : 'bg-emerald-50 text-emerald-900 border-emerald-300 hover:bg-emerald-100'
+            }`}
+            title="Buka Google Drive Cloud — Berkas, Folder & Cadangan Sekolah"
+          >
+            <HardDrive className={`w-3.5 h-3.5 ${currentTab === 'google-drive' ? 'text-amber-300' : 'text-emerald-700'}`} />
+            <span>Google Drive</span>
+          </button>
+
           {/* Quick Print Center Trigger */}
           <button
             onClick={() => setPrintConfig({ type: 'rekapitulasi', periodText: 'Bulan Berjalan 2026' })}
@@ -2076,6 +2093,31 @@ export default function App() {
             {currentTab === 'scanner-dokumen-hd' && (
               <ScannerDokumenView
                 profile={schoolProfile}
+              />
+            )}
+
+            {/* View: Integrasi Google Drive Cloud */}
+            {currentTab === 'google-drive' && (
+              <GoogleDriveView
+                profile={schoolProfile}
+                onExportBackupJson={() => {
+                  const stamp = new Date().toISOString().slice(0, 10);
+                  const payload = {
+                    app: 'SIP-TU SMAN 9 Surabaya',
+                    exportedAt: new Date().toISOString(),
+                    schoolProfile,
+                    suratMasuk: suratMasukList,
+                    suratKeluar: suratKeluarList,
+                    siswa: siswaList,
+                    guru: guruList,
+                    tendik: tendikList,
+                    templates
+                  };
+                  return {
+                    fileName: `Backup_SIPTU_SMAN9_${stamp}.json`,
+                    content: JSON.stringify(payload, null, 2)
+                  };
+                }}
               />
             )}
 

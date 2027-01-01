@@ -16,6 +16,7 @@ import {
   Check,
   ExternalLink,
   Globe,
+  HardDrive,
   Pause,
   Play,
   ScanLine,
@@ -189,6 +190,15 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
         internalTab: 'scanner-dokumen-hd'
       },
       {
+        id: 'google-drive',
+        badge: 'Google Drive',
+        title: 'Penyimpanan Cloud & Cadangan Google Drive',
+        url: 'https://drive.google.com/',
+        description: 'Jelajahi berkas, unggah dokumen sekolah, buat folder, dan simpan cadangan SIP-TU langsung ke Google Drive.',
+        isExternal: true,
+        internalTab: 'google-drive'
+      },
+      {
         id: 'presensi-realtime',
         badge: 'Presensi GPS & QR',
         title: 'Portal Presensi Realtime & Kartu Digital GTK/KS/Tendik',
@@ -317,6 +327,15 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
             >
               <ScanLine className="w-3.5 h-3.5 text-amber-200" />
               <span>Scanner Dokumen HD</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('google-drive')}
+              className="btn-3d px-3.5 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-600 border border-emerald-400/50 rounded-lg flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              title="Buka Google Drive untuk mengelola berkas & cadangan sekolah"
+            >
+              <HardDrive className="w-3.5 h-3.5 text-amber-200" />
+              <span>Google Drive</span>
             </button>
             <button
               onClick={onTriggerEmailBackup}

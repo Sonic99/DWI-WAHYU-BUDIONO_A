@@ -39,6 +39,7 @@ const TAB_LABELS: Record<string, string> = {
   'pelayanan-surat': 'Pelayanan & Tiket Surat',
   'survei-layanan-tu': 'Survei & Saran TU',
   'scanner-dokumen-hd': 'Scanner Dokumen HD (AI)',
+  'google-drive': 'Google Drive Cloud',
   siswa: 'Data Siswa',
   guru: 'Data Guru',
   tendik: 'Data Tendik',

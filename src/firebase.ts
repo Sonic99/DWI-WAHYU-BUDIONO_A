@@ -40,6 +40,41 @@ export const auth = getAuth(app);
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
+export const DRIVE_SCOPES: string[] = [
+  'https://www.googleapis.com/auth/drive',
+  'https://www.googleapis.com/auth/drive.activity',
+  'https://www.googleapis.com/auth/drive.activity.readonly',
+  'https://www.googleapis.com/auth/drive.appdata',
+  'https://www.googleapis.com/auth/drive.apps.readonly',
+  'https://www.googleapis.com/auth/drive.file',
+  'https://www.googleapis.com/auth/drive.install',
+  'https://www.googleapis.com/auth/drive.meet.readonly',
+  'https://www.googleapis.com/auth/drive.metadata',
+  'https://www.googleapis.com/auth/drive.metadata.readonly',
+  'https://www.googleapis.com/auth/drive.photos.readonly',
+  'https://www.googleapis.com/auth/drive.readonly',
+  'https://www.googleapis.com/auth/drive.scripts'
+];
+
+const googleDriveProvider = new GoogleAuthProvider();
+DRIVE_SCOPES.forEach(scope => googleDriveProvider.addScope(scope));
+googleDriveProvider.setCustomParameters({ prompt: 'select_account' });
+
+// Strictly in-memory OAuth access token cache (never stored in localStorage/sessionStorage)
+let cachedDriveAccessToken: string | null = null;
+let cachedDriveUserEmail: string | null = null;
+let cachedDriveUserName: string | null = null;
+let cachedDriveUserPhoto: string | null = null;
+
+onAuthStateChanged(auth, user => {
+  if (!user) {
+    cachedDriveAccessToken = null;
+    cachedDriveUserEmail = null;
+    cachedDriveUserName = null;
+    cachedDriveUserPhoto = null;
+  }
+});
+
 export enum OperationType {
   CREATE = 'create',
   UPDATE = 'update',
@@ -154,7 +189,43 @@ export const sendPasswordResetToEmail = async (email: string): Promise<void> => 
   await sendPasswordResetEmail(auth, email.trim());
 };
 
+export const connectGoogleDriveAccount = async (): Promise<{
+  user: FirebaseUser;
+  accessToken: string;
+}> => {
+  const result = await signInWithPopup(auth, googleDriveProvider);
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  if (!credential?.accessToken) {
+    throw new Error('Gagal mendapatkan token akses Google Drive dari akun Google.');
+  }
+  cachedDriveAccessToken = credential.accessToken;
+  cachedDriveUserEmail = result.user.email || null;
+  cachedDriveUserName = result.user.displayName || null;
+  cachedDriveUserPhoto = result.user.photoURL || null;
+  return { user: result.user, accessToken: credential.accessToken };
+};
+
+export const getDriveAccessToken = (): string | null => cachedDriveAccessToken;
+
+export const getDriveSessionInfo = (): {
+  email: string | null;
+  displayName: string | null;
+  photoURL: string | null;
+} => ({
+  email: cachedDriveUserEmail || auth.currentUser?.email || null,
+  displayName: cachedDriveUserName || auth.currentUser?.displayName || null,
+  photoURL: cachedDriveUserPhoto || auth.currentUser?.photoURL || null
+});
+
+export const clearDriveAccessToken = (): void => {
+  cachedDriveAccessToken = null;
+  cachedDriveUserEmail = null;
+  cachedDriveUserName = null;
+  cachedDriveUserPhoto = null;
+};
+
 export const signOutGoogleAccount = async (): Promise<void> => {
+  clearDriveAccessToken();
   await signOut(auth);
 };
 

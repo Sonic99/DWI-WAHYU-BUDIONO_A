@@ -154,6 +154,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
             shortLabel: 'Scanner HD',
             icon: ScanLine,
             roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
+          },
+          {
+            id: 'google-drive',
+            label: 'Google Drive Cloud',
+            shortLabel: 'Drive',
+            icon: HardDrive,
+            roles: ['admin_tu', 'staf_agenda', 'kepala_sekolah', 'wakasek', 'guru_staf']
           }
         ]
       },
